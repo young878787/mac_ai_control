@@ -20,7 +20,7 @@ CASES = [
     # 常用功能（前景視窗的快捷鍵）：整句命中才算完整；後面可能還有『分頁／視窗』的不能早收
     ("關閉視窗", COMPLETE), ("上一頁", COMPLETE), ("全螢幕", COMPLETE), ("存檔", COMPLETE), ("開終端機", COMPLETE),
     ("再往下滑", COMPLETE), ("往下滑一點", COMPLETE), ("往下翻", COMPLETE),
-    ("往下", UNKNOWN), ("再往下", UNKNOWN),  # 2026-11-17 決策：單獨的『往下』不收，避免『往下……一頁』停頓時被切成捲動
+    ("往下", COMPLETE), ("再往下", COMPLETE),  # 2026-12-03 fastpath-coverage E1 收進詞庫（取代 2026-11-17 不收的決定）：『往下……一頁』停頓超過 EP_SILENCE_COMPLETE_S 會被切成捲動，風險見該計畫 §8
     ("關掉這個", INCOMPLETE), ("關閉這個", INCOMPLETE), ("開新", INCOMPLETE), ("打開新", INCOMPLETE),
     # 開已知網站：整句命中才算完整；名稱還沒說完、後面還有東西的不能早收
     ("打開 YouTube", COMPLETE), ("開油管", COMPLETE), ("上 YouTube", COMPLETE), ("幫我開瀏覽器看 YouTube", COMPLETE), ("開 GitHub 首頁", COMPLETE),

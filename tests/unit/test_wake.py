@@ -62,6 +62,21 @@ def test_observed_misheard_wake_words_wake(text):
     assert (r.status, r.command) == ("command", "幫我開Google")
 
 
+@pytest.mark.parametrize("text, status, command", [
+    ("Haru西亞", "armed", ""), ("Hari", "armed", ""), ("Hari，幫我開Google", "command", "幫我開Google"),
+    ("Haru西亞，打開小算盤", "command", "打開小算盤"),  # 實測 STT 輸出（2026-12-03 fastpath-coverage N1）：只開會話或喚醒，殘渣不會送進模型
+])
+def test_haru_greeting_and_hari_misheard_wake(text, status, command):
+    r = WakeGate(clock=Clock(), enabled=True).feed(text)
+    assert (r.status, r.command) == (status, command)
+
+
+@pytest.mark.parametrize("text", ["Haru西亞", "Hari"])
+def test_haru_and_hari_residue_is_ignored_when_wake_word_is_off(text):
+    """喚醒詞停用（每句都當指令）時，整句只有喚醒詞殘渣就不當指令，不會送進模型"""
+    assert WakeGate(clock=Clock(), enabled=False).feed(text).status == "ignored"
+
+
 @pytest.mark.parametrize("text", ["不行幫我開一個檔案總管", "我跟Lucy說開Google", "你好西亞"])
 def test_common_phrases_and_non_prefix_do_not_wake(text):
     assert WakeGate(clock=Clock(), enabled=True).feed(text).status == "ignored"

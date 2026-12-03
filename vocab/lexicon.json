@@ -41,7 +41,15 @@
     {"text": "側編欄", "to": "側邊欄", "source": "seed"},
     {"text": "最小話", "to": "最小化", "source": "seed"},
     {"text": "話面", "to": "畫面", "source": "seed"},
-    {"text": "分夜", "to": "分頁", "source": "seed"}
+    {"text": "分夜", "to": "分頁", "source": "seed"},
+    {"text": "瀏覽氣", "to": "瀏覽器", "source": "seed"},
+    {"text": "申色", "to": "深色", "source": "seed"},
+    {"text": "瑩幕", "to": "螢幕", "source": "seed"},
+    {"text": "跳暗", "to": "調暗", "source": "seed"},
+    {"text": "跳亮", "to": "調亮", "source": "seed"},
+    {"text": "聲因", "to": "聲音", "source": "seed"},
+    {"text": "備望錄", "to": "備忘錄", "source": "seed"},
+    {"text": "音量條", "to": "音量調", "source": "seed"}
   ],
   "s2t": {
     "打开": "打開", "开启": "開啟", "开": "開", "关掉": "關掉", "关闭": "關閉", "关": "關",
@@ -83,7 +91,9 @@
     "verify": ["股價", "匯率", "多少錢", "價格", "價錢", "售價", "油價", "金價", "房價", "報價", "市值", "新聞", "頭條", "時事", "比分", "比數", "誰贏", "贏了嗎", "輸了嗎", "戰績", "冠軍", "得主", "營業", "開放時間", "幾點開門", "幾點關門", "打烊", "公休"],
     "timely": ["今年", "最新", "這屆", "本屆", "現在的", "目前的", "最近一場", "最近的"],
     "command_lead": ["播放", "播", "放", "聽", "關掉", "關閉", "關", "退出", "結束", "啟動", "切換", "調", "設定"],
-    "tell_lead": ["我想知道", "想知道", "知道", "請問", "告訴我", "跟我說", "和我說"]
+    "tell_lead": ["我想知道", "想知道", "知道", "請問", "告訴我", "跟我說", "和我說"],
+    "find_not_file": ["人", "工作", "對象", "朋友", "時間", "機會", "方向"],
+    "find_not_file_action": ["聊天", "聊聊", "出去玩", "出去走", "去玩", "吃飯", "約會", "見面"]
   },
   "time_words": {"今天": "today", "昨天": "yesterday", "這個禮拜": "this_week", "這禮拜": "this_week", "這個星期": "this_week", "這星期": "this_week", "這週": "this_week", "最近": "recent"},
   "known_folders": [
@@ -106,8 +116,10 @@
   },
   "other_ext": ["command", "sh", "py", "js", "ts", "json", "yaml", "yml", "toml", "zip", "dmg", "pkg", "log", "html", "css", "swift", "cpp", "java"],
   "fillers": {
-    "prefix": ["嗯", "呃", "欸", "啊", "喂", "那個", "那你", "就是", "請", "幫我", "麻煩你", "麻煩", "給我", "可以", "能不能", "你", "幫忙", "我要", "我想要", "我想", "我需要", "來", "先"],
-    "suffix": ["吧", "啦", "喔", "哦", "呢", "囉", "啊", "好嗎", "好不好", "可以嗎", "謝謝", "一下下", "一下", "看看", "就好", "就行"]
+    "prefix": ["嗯", "呃", "欸", "啊", "喂", "那個", "那你", "就是", "請", "幫我", "麻煩你", "麻煩", "給我", "可以", "可不可以", "能不能", "你", "幫忙", "我要", "我想要", "我想", "我需要", "來", "先"],
+    "suffix": ["吧", "啦", "喔", "哦", "呢", "囉", "啊", "好嗎", "好不好", "可以嗎", "謝謝", "一下下", "一下", "看看", "就好", "就行"],
+    "lead_ack": ["好的", "好", "那", "OK", "對"],
+    "lead_next": ["幫我", "麻煩", "請", "可以"]
   },
   "music": {
     "prefix": ["嗯", "呃", "請", "幫我", "麻煩你", "麻煩"],
@@ -120,14 +132,19 @@
     "inner_command": ["幫我", "打開", "開啟", "啟動", "關掉", "關閉"],
     "generic": ["歌", "歌曲", "音樂", "點歌"],
     "lead_clean": ["這首歌", "一首", "首"],
-    "tail_clean": ["的歌", "這首歌", "一下", "給我聽", "吧", "好了"]
+    "tail_clean": ["的歌", "這首歌", "一下", "給我聽", "吧", "好了"],
+    "reject_tail": ["給你聽"]
   },
   "terms": ["深色模式", "暗黑模式", "夜間模式", "靜音", "鎖定螢幕", "螢幕亮度"],
   "sites": [
+    {"name": "Gmail", "hosts": ["mail.google.com"], "search_url": "https://mail.google.com/mail/u/0/#search/{q}", "home": "https://mail.google.com", "aliases": []},
     {"name": "Google", "hosts": ["google.com", "google.com.tw"], "search_url": "https://www.google.com/search?q={q}", "home": "https://www.google.com", "aliases": ["谷歌", "估狗"]},
     {"name": "Facebook", "hosts": ["facebook.com"], "search_url": "https://www.facebook.com/search/top?q={q}", "home": "https://www.facebook.com", "aliases": ["臉書", "FB"]},
     {"name": "YouTube", "hosts": ["youtube.com"], "search_url": "https://www.youtube.com/results?search_query={q}", "home": "https://www.youtube.com", "aliases": ["油管", "YT"]},
-    {"name": "GitHub", "hosts": ["github.com"], "search_url": "https://github.com/search?q={q}", "home": "https://github.com", "aliases": []}
+    {"name": "GitHub", "hosts": ["github.com"], "search_url": "https://github.com/search?q={q}", "home": "https://github.com", "aliases": ["get hub"]},
+    {"name": "TikTok", "hosts": ["tiktok.com"], "search_url": "https://www.tiktok.com/search?q={q}", "home": "https://www.tiktok.com", "aliases": []},
+    {"name": "Instagram", "hosts": ["instagram.com"], "search_url": "https://www.instagram.com/explore/search/keyword/?q={q}", "home": "https://www.instagram.com", "aliases": []},
+    {"name": "Netflix", "hosts": ["netflix.com"], "search_url": "https://www.netflix.com/search?q={q}", "home": "https://www.netflix.com", "aliases": []}
   ],
   "app_shortcuts": [
     {"id": "close_window", "label": "關閉視窗", "scope": "一般視窗", "phrases": ["關閉視窗", "關掉視窗", "關視窗", "關閉這個視窗", "關掉這個視窗", "關閉目前的視窗", "關掉目前的視窗", "關閉窗口", "關掉窗口"],
@@ -148,9 +165,9 @@
      "bindings": [{"when": {"kind": "browser"}, "char": "]", "code": 30, "mods": ["command"]}]},
     {"id": "page_top", "label": "回到頂端", "scope": "瀏覽器", "phrases": ["回到頂端", "回頂端", "回最上面", "回到最上面", "到最上面", "捲到最上面", "滑到最上面"],
      "bindings": [{"when": {"kind": "browser"}, "code": 126, "mods": ["command"]}]},
-    {"id": "scroll_down", "label": "往下捲", "scope": "瀏覽器", "phrases": ["往下捲", "往下滑", "向下捲", "向下滑", "往下捲動", "往下拉", "下滑", "往下翻", "滑下去", "捲下去"],
+    {"id": "scroll_down", "label": "往下捲", "scope": "瀏覽器", "phrases": ["往下捲", "往下滑", "向下捲", "向下滑", "往下捲動", "往下拉", "下滑", "往下翻", "滑下去", "捲下去", "往下", "向下", "往下面滑"],
      "bindings": [{"when": {"kind": "browser"}, "code": 121, "mods": []}]},
-    {"id": "scroll_up", "label": "往上捲", "scope": "瀏覽器", "phrases": ["往上捲", "往上滑", "向上捲", "向上滑", "往上捲動", "往上拉", "上滑", "往上翻", "滑上去", "捲上去"],
+    {"id": "scroll_up", "label": "往上捲", "scope": "瀏覽器", "phrases": ["往上捲", "往上滑", "向上捲", "向上滑", "往上捲動", "往上拉", "上滑", "往上翻", "滑上去", "捲上去", "往上", "向上", "往上面滑"],
      "bindings": [{"when": {"kind": "browser"}, "code": 116, "mods": []}]},
     {"id": "play_pause", "label": "播放／暫停", "scope": "YouTube、Music、Spotify", "phrases": ["播放", "暫停", "繼續", "繼續播放", "暫停播放", "播放暫停", "暫停影片"],
      "directions": {"pause": ["暫停", "暫停播放", "暫停影片"], "resume": ["繼續", "繼續播放"]},
@@ -209,7 +226,7 @@
   },
   "wake_words": {
     "names": ["露西婭", "露醬", "露西亞"],
-    "greetings": ["嘿", "嗨", "哈囉", "哈嘍", "欸", "喂", "hey", "hi", "hello"],
-    "misheard": [{"text": "露西雅", "source": "seed"}, {"text": "露西娅", "source": "seed"}, {"text": "露酱", "source": "seed"}, {"text": "Lucy", "source": "observed"}, {"text": "西亞", "source": "observed"}, {"text": "的路線", "source": "observed"}]
+    "greetings": ["嘿", "嗨", "哈囉", "哈嘍", "欸", "喂", "hey", "hi", "hello", "Haru"],
+    "misheard": [{"text": "露西雅", "source": "seed"}, {"text": "露西娅", "source": "seed"}, {"text": "露酱", "source": "seed"}, {"text": "Lucy", "source": "observed"}, {"text": "西亞", "source": "observed"}, {"text": "的路線", "source": "observed"}, {"text": "Hari", "source": "observed"}]
   }
 }

@@ -14,14 +14,19 @@ from mac_ai.router.query_intent import QueryIntent, answer_mode_of, classify_que
 
 _PREFIX_RE = re.compile(rf"^(?:{_alt(_FILLERS.get('prefix', []))})\s*") if _FILLERS.get("prefix") else None
 _SUFFIX_RE = re.compile(rf"\s*(?:{_alt(_FILLERS.get('suffix', []))})$") if _FILLERS.get("suffix") else None
+# 句首的應聲（好、那、OK、對）只在後面接客氣的請求詞（幫我、麻煩、請、可以）時才當填充詞：『好幫我開 Safari』去掉，『好暗喔』『那邊』不動
+_ACK_RE = (re.compile(rf"^(?:(?:{_alt(_FILLERS['lead_ack'])})\s*)+(?=(?:{_alt(_FILLERS['lead_next'])}))", re.IGNORECASE)
+           if _FILLERS.get("lead_ack") and _FILLERS.get("lead_next") else None)
 _ACTION_WORDS_RE = re.compile(rf"{_VERB}|搜尋|搜索|查|調|切換|鎖|辨識|看|念")
 _BA_RE = re.compile(rf"^把\s*(?P<x>.+?)\s*(?P<v>{_VERB})$")
 _TOPIC_RE = re.compile(rf"^(?P<x>.+?)\s*(?P<v>{_LONG_VERB})$")
+_OPEN_UP_RE = re.compile(r"^(?:把\s*(?P<a>.+?)\s*開起來|叫\s*(?P<b>.+?)\s*出來)$")  # 『把 X 開起來』『叫 X 出來』＝打開 X
 
 # 安全守門：否定、敘述、提問一律不走 Fast（交給 LLM）
 _NEG_RE = re.compile(r"不要|不用|不必|不想|不能|不可以|不行|不需要|別|勿|沒有|先不")
 _NARR_RE = re.compile(rf"昨天|前天|剛剛|剛才|之前|已經|以前|上次|曾經|本來|原本|(?:{_VERB})了")
 _QUESTION_RE = re.compile(_alt(QUERY_CUES["question"]))
+_POLITE_RE = re.compile(r"^(?:能不能|可不可以|可以|能)\s*(?P<x>(?:幫我|幫忙|麻煩|請|把).+?)\s*嗎$")  # 一定要明說在請助理做事（幫我、把…）：『可以打開 Chrome 嗎』『可以存檔嗎』仍當問句
 
 # 點歌句型（詞庫 music；規則見 docs/plans/completed/2026-11-21-music-play.md §4.1）：只比對原句，不碰 IO
 _MUSIC = LEXICON["music"]
@@ -41,6 +46,7 @@ _MUSIC_GENERIC = frozenset(_MUSIC["generic"])
 _MUSIC_LEAD_RE = re.compile(rf"^(?:{_alt(_MUSIC['lead_clean'])})")
 _MUSIC_TAIL_RE = re.compile(rf"(?:{_alt(_MUSIC['tail_clean'])})$")
 _MUSIC_PENDING = frozenset(["", *_MUSIC["quantity"]])
+_MUSIC_REJECT_TAIL = tuple(_MUSIC["reject_tail"])  # 『放首歌給你聽』：歌名是殘渣，不是點歌
 
 
 def _music_split(text: str) -> Optional[Tuple[str, str]]:
@@ -69,18 +75,25 @@ def _narrative_exempt(s: str) -> bool:
 
 
 def canonicalize_clause(clause: str) -> str:
-    """只給 Fast Path 用：去疊用的前綴填充詞與語尾助詞，並把『把 X 打開』『X 打開』改寫成『打開 X』。
+    """只給 Fast Path 用：去疊用的前綴填充詞與語尾助詞，並把『把 X 打開』『X 打開』『把 X 開起來』『叫 X 出來』改寫成『打開 X』。
     送給 LLM 的仍是原句（填充詞要留給 LLM 判斷語氣）"""
     s = clause.strip()
     while True:
         t = s
         if _PREFIX_RE:
             t = _PREFIX_RE.sub("", t, count=1).strip()
+        if _ACK_RE:
+            t = _ACK_RE.sub("", t, count=1).strip()
         if _SUFFIX_RE:
             t = _SUFFIX_RE.sub("", t, count=1).strip()
         if t == s:
             break
         s = t
+    m = _OPEN_UP_RE.match(s)
+    if m:
+        x = m["a"] or m["b"]
+        if not _ACTION_WORDS_RE.search(x):
+            return f"打開{x}"
     for pattern in (_BA_RE, _TOPIC_RE):
         m = pattern.match(s)
         if m and not _ACTION_WORDS_RE.search(m["x"]):
@@ -128,8 +141,10 @@ def _route_query(q: QueryIntent) -> Match:
 _TAB = r"(?:分頁|標籤頁|標籤|頁籤)"
 _THIS_TAB = r"(?:這個|目前的?|現在的?|當前的?)?"
 _DARK = "(?:深色|暗黑|夜間|暗色|黑暗)"
+_DARK_MODE = rf"(?:{_DARK}模式|(?:暗色|黑色)主題|(?i:dark)\s*mode)"
 _LIGHT = "(?:淺色|亮色|日間)"
-_VOL_SET = r"(?:調到|調成|調整到|調整為|設為|設定為|設成|設定成|開到|改成|改為|到|成|為)?"
+_VOL_SET = r"(?:調到|調成|調整到|調整為|設為|設定為|設成|設定成|開到|降到|升到|改成|改為|到|成|為)?"
+_GIVE = r"(?:給我)?"  # 『音量給我調到最大』
 _I = re.IGNORECASE
 
 
@@ -142,11 +157,13 @@ _WHAT = r"(?:上)?(?:在)?(?:說|寫|講|有|顯示|是)(?:了)?什麼"
 class FastPathMatcher:
     # --- 讀畫面（含『什麼』問句，所以在問句守門之前判斷）---
     _read_screen_re = (
-        re.compile(r"^(?:辨識|辨認|識別|解讀|分析|看看|看|讀|念)(?:一下)?(?:目前的?|現在的?|這個?)?(?:(?:頁面|網頁|畫面|頁|螢幕)(?:上)?(?:的)?(?:內容)?|內容)$"),
-        re.compile(r"^(?:這個?)?(?:頁面|網頁|畫面|頁)(?:上)?(?:在)?(?:寫|說|講|有|顯示)(?:了)?什麼$"),
-        re.compile(r"^(?:螢幕|畫面)上(?:寫|說|講|有|顯示)(?:了)?什麼$"),
+        re.compile(r"^(?:辨識|辨認|識別|解讀|分析|看看|看|讀|念|瞄)(?:一下)?(?:目前的?|現在的?|這個?)?(?:(?:頁面|網頁|畫面|頁|螢幕)(?:上)?(?:的)?(?:內容)?|內容)$"),
+        re.compile(r"^(?:這個?)?(?:頁面|網頁|畫面|頁)(?:上)?(?:在)?(?:寫|說|講|有|顯示)(?:了)?(?:什麼|啥)$"),
+        re.compile(r"^(?:螢幕|畫面|(?i:screen)\s*)上(?:寫|說|講|有|顯示)(?:了)?(?:什麼|啥)$"),
         # 『看看畫面上寫什麼』『看一下這個網頁在寫什麼』：動詞＋頁面／畫面＋什麼問句
-        re.compile(r"^(?:看看|看一下|看|讀|念|辨識|解讀)(?:一下)?(?:目前的?|現在的?|這個?)?(?:頁面|網頁|畫面|螢幕|頁)(?:上)?(?:在)?(?:寫|說|講|有|顯示)(?:了)?什麼$"),
+        re.compile(r"^(?:看看|看一下|看|讀|念|辨識|解讀|瞄)(?:一下)?(?:目前的?|現在的?|這個?)?(?:頁面|網頁|畫面|螢幕|頁|(?i:screen))\s*(?:上)?(?:在)?(?:寫|說|講|有|顯示)(?:了)?(?:什麼|啥)$"),
+        # 『看一下這畫面是什麼』：『是什麼』一定要有看的動詞和『這個／目前的』（『網頁是什麼』『看看網頁是什麼』是在問網頁的定義）
+        re.compile(r"^(?:看看|看一下|看|讀|念|辨識|解讀|瞄)(?:一下)?(?:目前的?|現在的?|這個?)(?:頁面|網頁|畫面|螢幕|頁|(?i:screen))\s*是(?:在)?(?:寫|說|講|顯示)?(?:了)?(?:什麼|啥)$"),
         # 截圖：『截圖』『截個圖看看』『截圖看這張圖片在說什麼』『截這張圖』
         re.compile(rf"^{_SNAP}{_LOOK}(?:{_THING}(?:{_WHAT})?)?$"),
         # 『看這張圖片』『這張圖在說什麼』
@@ -155,17 +172,26 @@ class FastPathMatcher:
     )
     # --- 其餘規則 ---
     _project_re = re.compile(rf"^(?:(?:用|使用|在)\s*(?P<ed>.+?)\s*)?(?:{_OPEN})(?:一下|個)?\s*(?P<proj>.+?)\s*(?:的)?(?:專案|項目|project)$", _I)
-    _vol_level_re = re.compile(rf"^(?:把)?(?:系統)?(?:音量|聲音)\s*{_VOL_SET}\s*(?P<n>\d{{1,3}})\s*(?:%|趴|度)?$")
-    _vol_word_re = re.compile(rf"^(?:把)?(?:系統)?(?:音量|聲音)\s*{_VOL_SET}\s*(?P<w>最大|最小|最高|最低|一半)$")
-    _mute_re = re.compile(r"^(?:靜音|(?:關掉|關閉|關)(?:系統)?(?:聲音|音量))$")
+    _vol_level_re = re.compile(rf"^(?:把)?(?:系統)?(?:音量|聲音)\s*{_GIVE}\s*{_VOL_SET}\s*(?P<n>\d{{1,3}})\s*(?:%|趴|度)?$")
+    _vol_word_re = re.compile(rf"^(?:把)?(?:系統)?(?:音量|聲音)\s*{_GIVE}\s*{_VOL_SET}\s*(?P<w>最大|最小|最高|最低|一半)$")
+    # 相對音量：『大聲一點』『再小聲一點』『調大聲一點』『音量大一點』『把音量調小一點』。一定要有『一點／一些／點』：『大聲說話』『小聲點說』『聲音好大』都不收
+    _vol_step_res = (
+        re.compile(r"^(?:再|稍微)?(?:調|弄)?(?P<d>大|小)聲(?:一點|一些|點)$"),
+        re.compile(r"^(?:把)?(?:系統)?(?:音量|聲音)(?:再|稍微)?(?:調|弄)?(?P<d>大|小)(?:聲)?(?:一點|一些|點)$"),
+    )
+    _mute_re = re.compile(r"^(?:(?:把喇叭)?靜音|(?:關掉|關閉|關)(?:系統)?(?:聲音|音量|喇叭))$")
     _unmute_re = re.compile(r"^(?:取消靜音|解除靜音|(?:打開|開啟|開)(?:系統)?(?:聲音|音量))$")
     _bright_re = re.compile(
         r"^(?:把)?(?P<subj>(?:螢幕|屏幕|畫面)?(?:的)?(?:亮度)?)\s*(?:稍微|再)?(?P<verb>調整|調|弄|開|變|設定|設)?(?:得|到|成)?(?P<most>最)?(?P<d>暗|亮|低|高)\s*(?P<rest>.*)$"
     )
-    _dark_on_re = re.compile(rf"^(?:打開|開啟|開|啟用|切換到|切換成|切到|切成|換成|改成|轉成)(?:一下)?{_DARK}模式$")
-    _dark_off_re = re.compile(rf"^(?:(?:關掉|關閉|關|停用|取消|退出)(?:一下)?{_DARK}模式|(?:切換到|切換成|切到|切成|換成|改成|轉成)(?:一下)?{_LIGHT}模式|(?:打開|開啟|開|啟用){_LIGHT}模式)$")
-    _dark_toggle_re = re.compile(rf"^切換{_DARK}模式$")
-    _lock_res = (re.compile(r"^(?:鎖定|鎖)(?:螢幕|屏幕|畫面|電腦|屏)$"), re.compile(r"^(?:把)?(?:螢幕|電腦)(?:鎖定|鎖起來|鎖住)$"))
+    _bright_full_re = re.compile(r"^(?:把)?(?:(?:螢幕|屏幕|畫面)(?:的)?)?亮度拉滿$")
+    _dark_on_re = re.compile(rf"^(?:打開|開啟|開|啟用|用|切換到|切換成|切到|切成|換成|改成|轉成)(?:一下)?\s*{_DARK_MODE}$")
+    _dark_off_re = re.compile(rf"^(?:(?:關掉|關閉|關|停用|取消|退出)(?:一下)?\s*{_DARK_MODE}|(?:切換到|切換成|切到|切成|換成|改成|轉成)(?:一下)?{_LIGHT}模式|(?:打開|開啟|開|啟用){_LIGHT}模式)$")
+    _dark_toggle_re = re.compile(rf"^切換\s*{_DARK_MODE}$")
+    _lock_res = (
+        re.compile(r"^(?:鎖定|鎖|lock)\s*(?:一下)?\s*(?:電腦)?(?:螢幕|屏幕|畫面|電腦|屏)$", _I),
+        re.compile(r"^(?:把)?(?:電腦)?(?:螢幕|電腦)(?:先)?(?:幫我)?(?:鎖定|鎖起來|鎖住|鎖上|lock)(?:一下)?$", _I),
+    )
     _tab_new_re = re.compile(rf"^(?:再)?(?:{_OPEN}|新增|新建|建立|增加)(?:一下|一個|個|一張)?\s*(?:新的?|空白)?{_TAB}$|^新的?{_TAB}$")
     _tab_close_re = re.compile(rf"^(?:{_QUIT})(?:一下)?\s*{_THIS_TAB}{_TAB}$")
     _tab_reload_re = re.compile(rf"^(?:重新整理|重新載入|重新讀取|重整|刷新)(?:一下)?{_THIS_TAB}(?:{_TAB}|頁面|網頁|頁)?$")
@@ -225,7 +251,7 @@ class FastPathMatcher:
         if q is not None:
             return _route_query(q)
         if _QUESTION_RE.search(s):
-            return None
+            return self._r_polite(raw, candidates, whole, answer)
         for rule in (
             self._r_front, self._r_music_feedback, lambda _s, _c: self._r_music(raw),  # 點歌看原句：canonicalize 會吃掉『我想』『來』等開頭；常用功能的整句說法（播放、暫停）先比對
             self._r_tab, self._r_project, self._r_volume, self._r_mute,
@@ -236,6 +262,12 @@ class FastPathMatcher:
             if m is not None:
                 return m
         return None
+
+    def _r_polite(self, raw: str, candidates: bool, whole: str, answer: bool) -> Optional[Match]:
+        """客氣的請求（『可以幫我開小算盤嗎』『能不能幫我鎖螢幕嗎』）：句首是可以／能不能／可不可以／能、接著是幫我／把…、句尾是嗎，
+        去掉頭尾後整句要命中其他規則才算；否則照舊當問句（『你會開 Safari 嗎』『可以聊聊天嗎』）。去掉之後照常過一遍守門"""
+        m = _POLITE_RE.match(raw)
+        return self.match(m["x"], candidates, whole, answer) if m else None
 
     def _r_negated_command(self, s: str) -> Optional[Match]:
         if self._neg_unmute_re.match(s):
@@ -317,7 +349,7 @@ class FastPathMatcher:
     @staticmethod
     def _r_music(text: str) -> Optional[Match]:
         """『我想聽 X』『播放 X』『放一首 X』『來點 X』『聽 X 的歌』『X 的歌來一首』→ play_media(query)；query 空字串＝常聽的歌。
-        受詞是你／我、疊字『聽聽』、『聽說』、『播放』後接控制詞（播放速度、播放器…）、後面還接另一個指令（『…幫我開 Spotify』）不收。純比對，不讀前景、不做 IO"""
+        受詞是你／我、結尾是『給你聽』、疊字『聽聽』、『聽說』、『播放』後接控制詞（播放速度、播放器…）、後面還接另一個指令（『…幫我開 Spotify』）不收。純比對，不讀前景、不做 IO"""
         parts = _music_split(text)
         if parts is None:
             return None
@@ -329,6 +361,8 @@ class FastPathMatcher:
         if kind == "listen" and x.startswith("說"):
             return None
         if kind == "play" and x.startswith(_MUSIC_CONTROL):
+            return None
+        if x.endswith(_MUSIC_REJECT_TAIL):
             return None
         x = _MUSIC_LEAD_RE.sub("", x, count=1).strip()
         while True:
@@ -368,6 +402,10 @@ class FastPathMatcher:
         return Match([("open_project", args)], conf, note)
 
     def _r_volume(self, s: str, candidates: bool) -> Optional[Match]:
+        for pattern in self._vol_step_res:
+            m = pattern.match(s)
+            if m:
+                return Match([("volume_step", {"direction": "up" if m["d"] == "大" else "down"})])
         m = self._vol_level_re.match(s)
         if m:
             return Match([("set_system_volume", {"level": int(m["n"])})])
@@ -385,13 +423,16 @@ class FastPathMatcher:
         return None
 
     def _r_brightness(self, s: str, candidates: bool) -> Optional[Match]:
+        if self._bright_full_re.match(s):
+            return Match([("adjust_screen_brightness", {"direction": "up", "steps": 16})])
         m = self._bright_re.match(s)
         if not m:
             return None
         has_subject = bool(m["subj"])
         if m["d"] in ("低", "高") and not has_subject:
             return None  # 『調高』可能是音量，必須指明螢幕或亮度
-        if not has_subject and not (m["most"] and m["verb"]):
+        bare = not has_subject and not m["verb"] and not m["most"] and m["rest"].strip() in ("一點", "一些")  # 『亮一點』『再暗一些』：整句就只有這個
+        if not has_subject and not bare and not (m["most"] and m["verb"]):
             return None
         direction = "down" if m["d"] in ("暗", "低") else "up"
         rest = m["rest"].strip()

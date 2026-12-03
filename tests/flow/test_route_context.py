@@ -296,6 +296,7 @@ def test_front_action_guards_and_near_misses(text):
     ("往下滑多一點", "scroll_down"), ("往下翻", "scroll_down"), ("滑下去", "scroll_down"), ("捲下去", "scroll_down"),
     ("再往上滑一點", "scroll_up"), ("往上翻", "scroll_up"), ("再放大一點", "zoom_in"), ("稍微縮小", "zoom_out"),
     ("幫我再往下滑一下", "scroll_down"),
+    ("往下", "scroll_down"), ("往上", "scroll_up"), ("再往下", "scroll_down"),  # 短說法：2026-12-03 fastpath-coverage E1（取代 2026-11-17 不收的決定，收句風險見該計畫 §8）
 ])
 def test_front_action_with_degree_words(text, sid):
     """常用功能說法前後多了『再／多／繼續／稍微』『一點／多一點』：拿掉後整句等於詞庫說法才命中"""
@@ -304,7 +305,7 @@ def test_front_action_with_degree_words(text, sid):
 
 
 @pytest.mark.parametrize("text", [
-    "往下", "往上", "再往下", "再一點", "多", "再", "不要再往下滑", "別再往下滑了", "再往下滑嗎", "怎麼再放大一點", "再往下滑到底",
+    "再一點", "多", "再", "不要再往下滑", "別再往下滑了", "再往下滑嗎", "怎麼再放大一點", "再往下滑到底",
 ])
 def test_front_action_degree_words_near_misses(text):
     m = FastPathMatcher().match(text)

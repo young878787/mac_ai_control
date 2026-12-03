@@ -1,7 +1,10 @@
-"""系統與 App 工具：開關 App、音量、亮度、深色模式／睡眠／鎖定、開專案。LLM 看得到（TOOLS_SCHEMA）。"""
+"""系統與 App 工具：開關 App、音量、亮度、深色模式／睡眠／鎖定、開專案。LLM 看得到（TOOLS_SCHEMA）；
+volume_step 例外：本機工具（local_actions 登錄），只有 Fast Path 呼叫。"""
 import os
+import re
 from typing import Optional
 
+from mac_ai.config import VOLUME_STEP
 from mac_ai.router.exec_context import EXTERNAL_TIMEOUT_S
 from mac_ai.router.lexicon import MAC_APP_ALIASES, project_index, resolve_project
 from mac_ai.router.proc import _run
@@ -38,6 +41,33 @@ def set_system_volume(level: Optional[int] = None, mute: Optional[bool] = None) 
             return f"❌ 設定靜音失敗（{err}）"
         results.append("已靜音" if mute else "已取消靜音")
     return "✅ " + "、".join(results)
+
+
+_VOLUME_SETTINGS_RE = re.compile(r"output volume:(\d+)\b.*output muted:(true|false)")
+
+
+def volume_step(direction: str, ctx=None) -> str:
+    """相對調整系統音量（『大聲一點』『小聲一點』）：讀目前音量，加減 VOLUME_STEP，夾在 0～100 後設定。
+    靜音時調大聲會解除靜音，調小聲維持靜音。輸出裝置沒有系統音量（HDMI、部分藍牙）讀到 missing value → ❌。
+    本機工具：不在 TOOLS_SCHEMA，LLM 叫不到；ctx 只是為了符合本機工具的呼叫方式"""
+    if direction not in ("up", "down"):
+        return f"⚠️ 未知的方向：{direction}"
+    ok, out = _run(["osascript", "-e", "get volume settings"], EXTERNAL_TIMEOUT_S)
+    if not ok:
+        return f"❌ 讀取音量失敗（{out}）"
+    m = _VOLUME_SETTINGS_RE.search(out)
+    if m is None:
+        return "❌ 這個輸出裝置沒有系統音量控制，讀不到目前的音量"
+    current, muted = int(m[1]), m[2] == "true"
+    target = max(0, min(100, current + (VOLUME_STEP if direction == "up" else -VOLUME_STEP)))
+    unmute = direction == "up" and muted
+    script = f"set volume output volume {target}" + ("\nset volume output muted false" if unmute else "")
+    ok, err = _run(["osascript", "-e", script], EXTERNAL_TIMEOUT_S)
+    if not ok:
+        return f"❌ 調整音量失敗（{err}）"
+    edge = target == current and (target == 100 if direction == "up" else target == 0)
+    text = f"音量已經是{'最大' if direction == 'up' else '最小'}（{target}%）" if edge else f"音量{'調大' if direction == 'up' else '調小'}到 {target}%"
+    return f"✅ {text}" + ("，已取消靜音" if unmute else "")
 
 
 def adjust_screen_brightness(direction: str, steps: int = 3) -> str:
