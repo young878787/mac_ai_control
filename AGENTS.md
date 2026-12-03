@@ -45,7 +45,7 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 1. 常見指令先加 Fast Path 規則（`fast_path.py` 的 `_r_*`），不加 LLM 工具。Fast Path、`match()`、`classify_query`、`completeness` 不碰網路、LLM、子程序，也不讀前景。（0001、0003）〔擋：`rule:hot-path-no-io`、`contract:C4`〕
 2. `SYSTEM_PROMPT`＋`TOOLS_SCHEMA` 逐字穩定、不增大；動態資訊只放 user 訊息；LLM 呼叫只走 `llm_client._llm`。（0002）〔擋：`rule:prompt-prefix-immutable`、`rule:urlopen-only-in-clients`、`test:tests/unit/test_tools.py`〕
 3. 改 Fast Path 規則會連動端點偵測：要跑 `test_completeness.py`、`test_endpoint.py`。（0003）
-4. 安全守門在最前面：否定、敘述、提問不走 Fast；否定或敘述交給 Slow 後也不呼叫任何模型（G1）。放寬守門前先列誤觸發案例。（0007；天氣、會變的事實、查／找＋問句只豁免提問這一關，見 0021、0023）〔擋：`test:tests/unit/test_guard.py`、`test:tests/flow/test_route_guard.py`〕
+4. 安全守門在最前面：否定、敘述、提問不走 Fast；否定或敘述交給 Slow 後也不呼叫任何模型（G1）。放寬守門前先列誤觸發案例。（0007；天氣、會變的事實、查／找＋問句只豁免提問這一關，見 0021、0023；「可以／能不能／可不可以／能＋幫我／把…＋嗎」去掉頭尾後整句命中其他規則才算，見 0036）〔擋：`test:tests/unit/test_guard.py`、`test:tests/flow/test_route_guard.py`、`test:tests/flow/test_route_fast_coverage.py`〕
 5. `validate_tool_call` 是唯一的信任邊界；LLM 編出來的名稱不能直接 `open -a`。本機工具對 LLM 保持看不到（雲端只有 `front_action`、`site_search` 兩個例外，有 `BRAVE_API_KEY` 時多 `web_answer`）。（0011、0022）〔擋：`test:tests/unit/test_tools.py`〕
 6. 找檔案預設只在 Finder 顯示，危險檔一律只顯示，範圍限家目錄。（0005）〔擋：`test:tests/unit/test_find.py`〕
 7. 對象順序固定：明說 → 同句剛開 → 前景 → 預設；讀不到就退回預設，不猜。（0006）〔擋：`test:tests/flow/test_route_context.py`〕

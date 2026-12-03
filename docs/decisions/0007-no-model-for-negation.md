@@ -1,6 +1,6 @@
 # 0007 否定或敘述句不呼叫任何模型（G1）
 
-- 狀態：採用
+- 狀態：採用（Fast Path 的提問守門多了客氣請求的窄例外，被 [0036](0036-fastpath-coverage.md) 修改）
 - 日期：2026-11-15
 - 來源：[前景視窗上下文與常用功能](../plans/completed/2026-11-14-front-window-context.md) §15 D10～D12；端雲 K4
 
