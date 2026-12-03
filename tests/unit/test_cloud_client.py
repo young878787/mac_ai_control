@@ -85,33 +85,41 @@ def test_key_never_enters_os_environ_or_child_process_env(cloud):
         assert KEY not in "".join((svc.env or {}).values()) and "AI_API_KEY" not in (svc.env or {})
 
 
-# ---------- 熔斷範圍（計畫 2026-11-24-weather-city-and-answer-timeout.md T1、T3；A1）----------
+# ---------- 熔斷範圍（ADR 0037：逾時一律不熔斷，只是保險值）----------
 def _http_error(code):
     import io
     import urllib.error
     return urllib.error.HTTPError("https://cloud.test", code, "err", {}, io.BytesIO(b""))
 
 
-def test_timeout_without_trip_raises_but_keeps_the_cloud_available(cloud):
+def test_timeout_raises_but_keeps_the_cloud_available(cloud):
     cloud.reply = OSError("timed out")
     meta: dict = {}
     with pytest.raises(cloud_client.CloudError, match="逾時"):
-        cloud_client.chat([{"role": "user", "content": "x"}], meta=meta, trip_on_timeout=False)
+        cloud_client.chat([{"role": "user", "content": "x"}], meta=meta)
     assert meta["status"] == "timeout" and meta["breaker"] == "skipped" and cloud_client.available()
 
 
-@pytest.mark.parametrize("err,trip", [
-    (OSError("timed out"), True), (OSError("timed out"), None), (OSError("connection refused"), False),
-    (_http_error(429), False), (_http_error(500), False),
-])
-def test_timeout_by_default_and_other_failures_always_trip_the_breaker(cloud, err, trip):
-    """預設逾時照舊熔斷；連線失敗、429、5xx 不管 trip_on_timeout 都熔斷"""
+@pytest.mark.parametrize("err", [OSError("connection refused"), _http_error(429), _http_error(500)])
+def test_connection_429_and_5xx_still_trip_the_breaker_for_30_seconds(cloud, monkeypatch, err):
+    now = [1000.0]
+    monkeypatch.setattr(cloud_client.time, "monotonic", lambda: now[0])
     cloud.reply = err
     meta: dict = {}
-    kw = {} if trip is None else {"trip_on_timeout": trip}
     with pytest.raises(cloud_client.CloudError):
-        cloud_client.chat([{"role": "user", "content": "x"}], meta=meta, **kw)
+        cloud_client.chat([{"role": "user", "content": "x"}], meta=meta)
     assert meta["breaker"] == "tripped" and not cloud_client.available()
+    now[0] += config.BREAKER_COOLDOWN_S - 0.1
+    assert not cloud_client.available()
+    now[0] += 0.2
+    assert cloud_client.available() and config.BREAKER_COOLDOWN_S == 30.0
+
+
+def test_default_timeout_is_the_safety_value(cloud, monkeypatch):
+    seen = []
+    monkeypatch.setattr(cloud_client, "_post", lambda url, key, body, timeout: seen.append(timeout) or {"choices": [{"message": {"content": "x"}}]})
+    cloud_client.chat([{"role": "user", "content": "x"}])
+    assert seen == [config.CLOUD_SAFETY_TIMEOUT_S] == [60.0]
 
 
 def test_success_and_bad_response_have_no_breaker_field(cloud, monkeypatch):

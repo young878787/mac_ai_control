@@ -12,7 +12,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import browser_tools, chat_tools, exec_context, lexicon, llm_client, proc, screen_tools, slow_path, system_tools
+from mac_ai.router import browser_tools, exec_context, lexicon, llm_client, proc, screen_tools, slow_path, system_tools
 from support.expect import APP, CHROME, MUTE, SEARCH, VOL, VSCODE
 from support.llm import FakeLLM, forbid_llm, llm_always, tc
 from support.real import REAL_URLOPEN
@@ -334,68 +334,54 @@ def test_front_stages_are_fast():
     assert len(samples) >= 200 and p95 < 5.0
 
 
-# ---------- B8：chat call ----------
-def test_chat_reply_tool_triggers_chat_call_without_tools(monkeypatch, sh):
-    llm = FakeLLM(plan=[tc("chat_reply", "{}")], chat="Python 是一種程式語言").install(monkeypatch)
+# ---------- B8：聊天交給雲端，本機不聊天（ADR 0037）----------
+def test_chat_reply_escalates_to_the_cloud_without_a_local_chat_call(monkeypatch, sh, cloud):
+    llm = FakeLLM(plan=[tc("chat_reply", "{}")], chat="不該出現").install(monkeypatch)
+    cloud.reply = {"content": "Python 是一種程式語言"}
     out = r.process_voice_command("Python 是什麼")
-    assert len(llm.calls) == 2
-    plan_kw, chat_kw = llm.kws
-    assert plan_kw.get("tools", True) is True and plan_kw["max_tokens"] == 192
-    assert chat_kw["tools"] is False and chat_kw["max_tokens"] == 128 and chat_kw["timeout"] == config.CHAT_TIMEOUT_S
-    assert llm.chats[0][-1] == {"role": "user", "content": "Python 是什麼"}  # 原句直接送入模型
-    assert llm.chats[0][0]["content"] == chat_tools.CHAT_SYSTEM_PROMPT
-    assert out["replies"] == ["Python 是一種程式語言"]
-    assert out["steps"][0]["status"] == "ok" and out["steps"][0]["chat_ms"] >= 0
-    assert sh == []
+    (plan_kw,) = llm.kws
+    assert plan_kw.get("tools", True) is True and plan_kw["max_tokens"] == 192 and llm.chats == []
+    assert cloud.requests[0]["messages"][1]["content"].startswith("Python 是什麼")  # 原句直接送雲端
+    assert out["replies"] == ["Python 是一種程式語言"] and out["steps"][0]["status"] == "ok" and sh == []
 
 
-def test_content_only_also_triggers_chat_call(monkeypatch, sh):
-    llm = FakeLLM(plan="（規劃呼叫的文字，不採用）", chat="你好呀").install(monkeypatch)
+def test_content_only_also_escalates(monkeypatch, sh, cloud):
+    llm = FakeLLM(plan="（規劃呼叫的文字，不採用）", chat="不該出現").install(monkeypatch)
+    cloud.reply = {"content": "你好呀"}
     out = r.process_voice_command("今天心情不錯")
-    assert len(llm.calls) == 2 and llm.kws[1]["tools"] is False
-    assert llm.chats[0][-1]["content"] == "今天心情不錯"
-    assert out["replies"] == ["你好呀"]
+    assert llm.chats == [] and out["replies"] == ["你好呀"] and "規劃呼叫的文字" not in " ".join(out["replies"])
 
 
-def test_chat_reply_is_traditionalized(monkeypatch, sh):
-    FakeLLM(plan={}, chat="这是浏览器，请打开设置").install(monkeypatch)
+def test_cloud_reply_is_traditionalized(monkeypatch, sh, cloud):
+    FakeLLM(plan={}).install(monkeypatch)
+    cloud.reply = {"content": "这是浏览器，请打开设置"}
     assert r.process_voice_command("今天心情不錯")["replies"] == ["這是瀏覽器，請打開設定"]
 
 
-def test_chat_call_failure_is_recorded_not_raised(monkeypatch, sh):
-    def fake(messages, **kw):
-        if kw.get("tools", True):
-            return {"tool_calls": [tc("chat_reply", "{}")]}
-        raise urllib.error.URLError("down")
-
-    monkeypatch.setattr(llm_client, "_chat", fake)
-    out = r.process_voice_command("Python 是什麼")
-    assert out["steps"][0]["status"] == "llm_unavailable"
-    assert out["replies"][0].startswith("⚠️ AI 回覆失敗")
-
-
-def test_mixed_action_and_question(monkeypatch, sh):
-    llm = FakeLLM(plan=[tc("chat_reply", "{}")], chat="Python 是程式語言").install(monkeypatch)
+def test_mixed_action_and_question(monkeypatch, sh, cloud):
+    llm = FakeLLM(plan=[tc("chat_reply", "{}")]).install(monkeypatch)
+    cloud.reply = {"tool_calls": [tc("control_mac_app", '{"app_name":"Google Chrome","action":"open"}'),
+                                  tc("chat_reply", '{"text":"Python 是程式語言"}')]}
     out = r.process_voice_command("開 Chrome，順便告訴我 Python 是什麼")
-    assert sh == [APP(CHROME)]
-    assert [s["kind"] for s in out["steps"]] == ["fast", "slow"]
-    assert llm.chats[0][-1]["content"] == "告訴我 Python 是什麼"
+    assert sh == [APP(CHROME)]  # 雲端又提的 Chrome 被封鎖（Fast 已經開過）
+    assert [s["kind"] for s in out["steps"]] == ["fast", "slow"] and out["steps"][1]["cloud_blocked"] == ["control_mac_app"]
+    assert llm.texts == ["告訴我 Python 是什麼"] and cloud.requests[0]["messages"][1]["content"].startswith("告訴我 Python 是什麼")
     assert out["replies"] == ["Python 是程式語言"]
 
 
-def test_duplicate_chat_reply_calls_chat_once(monkeypatch, sh):
-    llm = FakeLLM(plan=[tc("chat_reply", "{}"), tc("chat_reply", "{}")], chat="這是回覆").install(monkeypatch)
+def test_duplicate_chat_reply_calls_the_cloud_once(monkeypatch, sh, cloud):
+    FakeLLM(plan=[tc("chat_reply", "{}"), tc("chat_reply", "{}")]).install(monkeypatch)
+    cloud.reply = {"content": "這是回覆"}
     out = r.process_voice_command("Python 是什麼")
-    assert len(llm.calls) == 2 and out["replies"] == ["這是回覆"]
+    assert len(cloud.requests) == 1 and out["replies"] == ["這是回覆"]
 
 
-def test_tools_and_chat_run_in_listed_order(monkeypatch, sh, installed_apps):
+def test_tools_and_chat_run_in_listed_order(monkeypatch, sh, installed_apps, cloud):
     installed_apps({"slack": "Slack"})
-    FakeLLM(plan=[tc("control_mac_app", '{"app_name":"Slack","action":"open"}'), tc("chat_reply", "{}")],
-            chat="這是回覆").install(monkeypatch)
+    FakeLLM(plan=[tc("control_mac_app", '{"app_name":"Slack","action":"open"}'), tc("chat_reply", "{}")]).install(monkeypatch)
+    cloud.reply = {"content": "嗨～"}
     out = r.process_voice_command("我想用 Slack 聊天並且跟我說聲嗨")
-    assert sh == [APP("Slack")] and out["replies"] == ["這是回覆"]
-
+    assert sh == [APP("Slack")] and out["replies"] == ["嗨～"]
 
 
 def test_hanging_command_times_out_instead_of_blocking(monkeypatch):

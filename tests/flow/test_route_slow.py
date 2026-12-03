@@ -3,7 +3,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai.router import llm_client, slow_path
-from support.llm import FakeLLM, llm_always, tc
+from support.llm import FakeLLM, forbid_llm, llm_always, tc
 
 
 # ---------- Slow Path（LLM 以假回應取代）----------
@@ -37,10 +37,12 @@ def test_execute_slow_path_does_not_run_rejected(monkeypatch, sh):
     assert sh == [] and "已拒絕" in logs[0]
 
 
-def test_execute_slow_path_plain_reply(monkeypatch, sh):
-    llm_always(monkeypatch, {"content": "你好"})
-    assert r.execute_slow_path_llm("x") == ["🤖 AI 回覆：你好"]
-    assert sh == []
+def test_execute_slow_path_plain_reply_without_cloud_is_an_error(monkeypatch, sh):
+    """本機只回文字（沒選工具）→ 需要升級；沒有雲端時不用本機模型聊天，回錯誤（ADR 0037）"""
+    llm = FakeLLM(plan={"content": "你好"}, chat="不該出現").install(monkeypatch)
+    ctx = r.ExecContext()
+    assert r.execute_slow_path_llm("x", {}, ctx) == [slow_path.NO_CLOUD_REPLY.format("x")]
+    assert sh == [] and llm.chats == [] and ctx.replies == ["⚠️ 沒有雲端 AI，這句沒有處理：「x」"]
 
 
 def test_hint_injected_only_when_alias_present(monkeypatch):
@@ -110,17 +112,41 @@ def test_pipeline_returns_timing(monkeypatch, sh):
     assert out["total_ms"] >= fast["ms"] + slow["ms"]
 
 
-# ---------- 去掉模型洩漏的思考內容 ----------
+# ---------- 沒有雲端：本機不聊天（ADR 0037）----------
+def test_chat_reply_calls_no_model(monkeypatch):
+    from mac_ai.router.chat_tools import NEED_CLOUD_REPLY, chat_reply
+    forbid_llm(monkeypatch, "chat_reply 不得呼叫模型")
+    assert chat_reply() == NEED_CLOUD_REPLY and not NEED_CLOUD_REPLY.startswith(("❌", "⚠️", "⏭️"))
 
 
-@pytest.mark.parametrize("content,expected", [
-    ("畫面上寫「A」。有其他問題嗎？</think>畫面上寫「A」。", "畫面上寫「A」。"),
-    ("只有思考</think>", "無法理解指令"),
-])
-def test_chat_reply_strips_leaked_think(monkeypatch, content, expected):
-    from mac_ai.router.chat_tools import chat_reply
-    llm_always(monkeypatch, {"content": content})
+@pytest.mark.parametrize("plan", [[tc("chat_reply")], [], {"content": "今天辛苦了"}])
+def test_no_cloud_and_nothing_done_is_an_error(monkeypatch, sh, plan):
+    llm = FakeLLM(plan=plan, chat="不該出現").install(monkeypatch)
+    out = r.process_voice_command("今天好累喔")
+    (step,) = out["steps"]
+    assert out["replies"] == ["⚠️ 沒有雲端 AI，這句沒有處理：「今天好累喔」"] and step["status"] == "exec_failed"
+    assert len(llm.plans) == 1 and llm.chats == [] and sh == [] and step["needs_cloud"] is True
+
+
+def test_no_cloud_with_local_action_reports_only_the_action(monkeypatch, sh):
+    llm = FakeLLM(plan=[tc("control_mac_app", {"app_name": "Safari", "action": "open"}), tc("chat_reply")], chat="不該出現").install(monkeypatch)
+    step, ctx = {}, r.ExecContext()
+    logs = r.execute_slow_path_llm("弄個瀏覽器出來然後跟我說聲早安", step, ctx)
+    assert sh == [["open", "-a", "Safari"]] and ctx.replies == [] and r.pipeline._step_status(ctx) == "ok"
+    assert llm.chats == [] and step["needs_cloud"] is True and step["route"] == "local" and len(logs) == 2
+
+
+def test_no_cloud_with_failed_local_action_reports_the_failure(monkeypatch, sh):
+    sh.fail(["open", "-a", "Safari"])
+    FakeLLM(plan=[tc("control_mac_app", {"app_name": "Safari", "action": "open"}), tc("chat_reply")]).install(monkeypatch)
     ctx = r.ExecContext()
-    ctx.utterance = "Python 是什麼"
-    chat_reply(ctx)
-    assert ctx.replies == [expected]
+    r.execute_slow_path_llm("弄個瀏覽器出來然後跟我說聲早安", {}, ctx)
+    assert ctx.replies == [] and r.pipeline._step_status(ctx) == "exec_failed"
+
+
+def test_no_cloud_read_screen_still_works(monkeypatch, sh):
+    FakeLLM(plan=[tc("read_screen")], chat="不該出現").install(monkeypatch)
+    monkeypatch.setattr(r.actions, "read_screen", lambda ctx=None: "✅ 畫面內容：x")
+    out = r.process_voice_command("幫我看一下這畫面是什麼")
+    (step,) = out["steps"]
+    assert step["status"] == "ok" and "needs_cloud" not in step and out["replies"] == []

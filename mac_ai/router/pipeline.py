@@ -167,8 +167,7 @@ def process_voice_command(stt_text: str) -> dict:
         text = "，".join(texts)
         step_start = time.perf_counter()
         step: Dict[str, Any] = {"kind": kind, "text": text}
-        ctx.step, ctx.utterance, ctx.results, ctx.status, ctx.chat_done = step, text, [], None, False
-        ctx.escalate, ctx.chat_hint = None, None
+        ctx.step, ctx.utterance, ctx.results, ctx.status, ctx.escalate = step, text, [], None, None
         if kind == "fast":
             logs = _run_match(run, ctx)
             step["match"] = {"confidence": run.confidence, "note": run.note}

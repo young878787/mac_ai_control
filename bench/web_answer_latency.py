@@ -32,7 +32,7 @@ QUESTIONS = [
     ("E", "杰倫是誰", None),
     ("F", "周杰倫是誰", None),
 ]
-STREAM_TIMEOUT_S = 30.0  # 單次讀取逾時（量尾端用，比正式的 WEB_ANSWER_TIMEOUT_S 長）
+STREAM_TIMEOUT_S = 30.0  # 單次讀取逾時（量尾端用）
 LIMITS = (6.0, 8.0, 10.0, 12.0)
 
 
@@ -100,7 +100,7 @@ def main() -> int:
     url, model, key = s
     only = {x.strip().upper() for x in args.only.split(",") if x.strip()}
     today = today_taipei()
-    print(f"{time.strftime('%Y-%m-%d %H:%M')}｜推理 {args.effort}｜每題 {args.runs} 次｜正式逾時上限 {config.WEB_ANSWER_TIMEOUT_S:.0f} s")
+    print(f"{time.strftime('%Y-%m-%d %H:%M')}｜推理 {args.effort}｜每題 {args.runs} 次｜正式保險逾時 {config.CLOUD_SAFETY_TIMEOUT_S:.0f} s")
     samples = []
     for tag, utterance, query in QUESTIONS:
         if only and tag not in only:

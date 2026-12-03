@@ -47,8 +47,8 @@ Fast Path 與正規化的改動，flow 層的整條路由都會跑到，所以 L
 |---|---|---|
 | `router/fast_path.py`、`normalize.py`、`lexicon.py`、`vocab/lexicon.json` | `tests/unit/test_completeness.py tests/unit/test_endpoint.py tests/unit/test_domain.py tests/unit/test_normalize.py tests/unit/test_lexicon.py tests/flow/test_route_fast.py tests/flow/test_route_fast_coverage.py tests/flow/test_typo.py tests/flow/test_route_corpus.py tests/unit/test_routing_snapshot.py` | — |
 | `router/system_tools.py` 的 `volume_step`、`config.VOLUME_STEP` | `tests/unit/test_volume_step.py tests/flow/test_route_fast_coverage.py tests/runtime/test_import_footprint.py` | 改變系統音量，要使用者同意才跑：說「大聲一點」「小聲一點」確認音量改變且不超出 0～100 |
-| `router/slow_path.py`、`llm_client.py`、`tools.py`（含 prompt） | `tests/unit/test_guard.py tests/unit/test_tools.py tests/unit/test_llm_client.py tests/flow/test_route_slow.py tests/flow/test_route_guard.py tests/flow/test_route_multistep.py` | `pytest -m live -s` |
-| `router/cloud_client.py`（含熔斷範圍 `trip_on_timeout`）、`memory.py`、`hant.py` | `tests/unit/test_cloud_client.py tests/flow/test_route_cloud.py tests/flow/test_route_web_answer.py` | 動到提示詞或雲端工具才跑 `pytest -m cloud -s`（會產生費用） |
+| `router/slow_path.py`、`llm_client.py`、`tools.py`（含 prompt）、`chat_tools.py` | `tests/unit/test_guard.py tests/unit/test_tools.py tests/unit/test_llm_client.py tests/flow/test_route_slow.py tests/flow/test_route_guard.py tests/flow/test_route_multistep.py tests/flow/test_route_cloud.py tests/unit/test_dry_run.py` | `pytest -m live -s`；三層路由（本機先、`needs_cloud`、工具名稱封鎖、G1 只聊天）改到時跑 `python bench/companion_chat.py --no-cloud`（只用本機 server，要先起 `mlx_vlm.server`）與 `python bench/companion_chat.py`（真雲端，**會產生費用**，約 7～10 次呼叫）：在 dry-run 測試環境跑 10 句，工具只記錄不執行，10/10 PASS，[0037](../decisions/0037-three-tier-routing.md) |
+| `router/cloud_client.py`（含保險逾時與熔斷範圍）、`memory.py`、`hant.py` | `tests/unit/test_cloud_client.py tests/unit/test_memory.py tests/flow/test_route_cloud.py tests/flow/test_route_web_answer.py` | 動到提示詞或雲端工具才跑 `pytest -m cloud -s`（會產生費用） |
 | `router/domain.py`、`action_plan.py`、`catalog.py`、`find_tools.py`、`choices.py`（找檔案） | `tests/unit/test_domain.py tests/unit/test_find.py tests/unit/test_choice.py tests/flow/test_route_find.py` | — |
 | `router/proc.py`、`router/__init__.py`、新增或搬移 `router/` 的 import | `tests/runtime/test_import_footprint.py tests/unit/test_find.py`＋`lint-imports` | — |
 | `router/context.py`、`native.py`、`actions.py`、`exec_context.py`、`front_tools.py`、`browser_tools.py`、`screen_tools.py`（前景、常用功能、分頁、看畫面） | `tests/unit/test_context.py tests/unit/test_native.py tests/flow/test_route_context.py tests/flow/test_route_tabs.py tests/flow/test_route_screen.py tests/runtime/test_applescript.py` | `pytest -m app -v` |
@@ -79,7 +79,7 @@ Fast Path 與正規化的改動，flow 層的整條路由都會跑到，所以 L
 
 ### 天氣與長尾回答
 
-原文：[`2026-11-21-web-answer.md`](../plans/completed/2026-11-21-web-answer.md) §7.2、§7.3。現況：R2 未達門檻，使用者接受（[0022](../decisions/0022-web-answer.md)「後果」）；依摘錄回答的逾時上限後來改成 10 秒（[0024](../decisions/0024-home-city-and-answer-timeout.md)，延遲拆解用 `python bench/web_answer_latency.py`）。
+原文：[`2026-11-21-web-answer.md`](../plans/completed/2026-11-21-web-answer.md) §7.2、§7.3。現況：R2 未達門檻，使用者接受（[0022](../decisions/0022-web-answer.md)「後果」）；依摘錄回答的逾時上限後來改成 10 秒（[0024](../decisions/0024-home-city-and-answer-timeout.md)），再改成 60 秒保險逾時 `CLOUD_SAFETY_TIMEOUT_S`（[0037](../decisions/0037-three-tier-routing.md)；延遲拆解用 `python bench/web_answer_latency.py`）。
 
 #### 原 7.2 實際環境（會連網，數字寫進 §9；門檻已確認：R1～R4 見 W12，R5 見 W17）
 
@@ -197,7 +197,7 @@ STT 語音實機沒有自動測試，M1～M3、W2 只能由你操作確認。Win
 ## 測試規範
 
 - **測試分層**（`tests/`，依目錄自動加 marker）：`unit/`（單一模組、全假物件）→ `flow/`（`process_voice_command` 整條路由）→ `runtime/`（真的執行緒、socket、子程序、osacompile）→ `real/`（live／cloud／app 實測，預設不跑）。新測試放在能測到它的最低一層；同一主題集中在一個檔案，不要另開檔。
-- **共用假物件放 `tests/support/`，不要在測試檔裡再寫一份**：`llm.py`（`tc()` 組 tool_call、`FakeLLM` 依序／plan＋chat／依原句回覆並記錄 calls／plans／chats／texts、`forbid_llm`、`llm_always`）、`expect.py`（預期指令 `APP`／`VOL`／`SEARCH`… 與 `fast_matches`）、`clock.py`（假時鐘，conftest 的 `clock` fixture）、`typo_corpus.py`／`route_corpus.py`（語料）、`stt.py`／`endpoint.py`／`screen.py`（假 STT server、端點模擬器、螢幕環境）、`real.py`（被 conftest 換掉前的真函式）。conftest 的 `sh` 用 `sh.fail(指令)` 讓指定指令失敗。
+- **共用假物件放 `tests/support/`，不要在測試檔裡再寫一份**：`llm.py`（`tc()` 組 tool_call、`FakeLLM` 依序／plan＋chat／依原句回覆並記錄 calls／plans／chats／texts、`forbid_llm`、`llm_always`）、`expect.py`（預期指令 `APP`／`VOL`／`SEARCH`… 與 `fast_matches`）、`clock.py`（假時鐘，conftest 的 `clock` fixture）、`typo_corpus.py`／`route_corpus.py`（語料）、`stt.py`／`endpoint.py`／`screen.py`（假 STT server、端點模擬器、螢幕環境）、`real.py`（被 conftest 換掉前的真函式）、`dry_run.py`（dry-run 測試環境：模型與路由是真的，工具換成記錄器、`subprocess`／`proc._run`／`native` 一律擋下，資料庫與紀錄檔用暫存資料夾；`bench/companion_chat.py` 用它跑真模型，測試 `tests/unit/test_dry_run.py`）。conftest 的 `sh` 用 `sh.fail(指令)` 讓指定指令失敗。
 - 離線測試是預設且必須通過；`tests/conftest.py` 已經：重設 LLM 熔斷、**讓 `urllib.request.urlopen` 預設拋錯**（不會誤打本機 server）、把已安裝 App 清單固定為空、把 `normalize`／`latency`／`commands` 三種 log 導到暫存目錄（測試不得寫進專案的 `logs/`）。
 - 需要的假環境用現成 fixture：`sh`（記錄 `subprocess.run`）、`find_env`（假家目錄＋假 `mdfind`）、`installed_apps`、`projects`、`front`（假的前景 App 與網站；預設是「讀不到」）。**測試不得依賴這台電腦裝了哪些 App，也不得真的執行 `open`／`osascript`／`mdfind`。**
 - 時間相關邏輯（喚醒會話、選擇清單 TTL、端點偵測）用注入的時鐘測，不要 `sleep`。

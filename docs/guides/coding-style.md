@@ -7,27 +7,28 @@
 1. **能用規則解決就不要問 LLM。** 新增常見指令先加 Fast Path（`fast_path.py` 的 `_r_*`），不是加 LLM 工具。Fast Path 不碰網路、不碰 LLM。
 2. **不要破壞 prefix cache。** `SYSTEM_PROMPT` ＋ `TOOLS_SCHEMA` 是快取前綴，必須逐字穩定。動態資訊（本機搜尋結果、別名提示）放 **user 訊息**，不要塞進 system 或 tools（實測放 system 尾巴：每次多 2 秒、冷啟動 3 秒）。`warmup_llm` 要帶與正式請求相同的 system prompt。server 必須以 `APC_ENABLED=1` 啟動（`services.llm_service` 已設）。
 3. **不要增大 `TOOLS_SCHEMA`。** 每個工具都會增加每次請求的 prefill。工具描述保持短。
-4. **LLM 呼叫一律走 `llm_client._llm`**：它處理逾時、錯誤分類、熔斷。不要自己 `urlopen`。保持 `enable_thinking=False`（開了延遲倍增）、`temperature=0.4`；chat 回覆仍要過 `_strip_think`。
-5. **LLM 不可用時要優雅降級**：Fast Path 照常；Slow 步驟走 `_recover_slow_segment`（有候選才執行，否則告知）。熔斷期間不重試。
+4. **LLM 呼叫一律走 `llm_client._llm`**：它處理逾時、錯誤分類、熔斷。不要自己 `urlopen`。保持 `enable_thinking=False`（開了延遲倍增）、`temperature=0.4`。本機 LLM 只做規劃與看圖，不聊天（`chat_reply` 只標記需要雲端回話，[0037](../decisions/0037-three-tier-routing.md)）。
+5. **LLM 不可用時要優雅降級**：Fast Path 照常；Slow 步驟有雲端時升級到雲端（工具不受封鎖），沒有雲端或雲端也失敗才走 `_recover_slow_segment`（有候選才執行，否則告知）。熔斷期間不重試。
 6. **`completeness.classify` 與 `catalog` 會在收音熱路徑上被呼叫**，不可在裡面做 `mdfind`、子程序或網路 IO。已安裝 App 清單在 `main.py` 啟動時先掃、`process_voice_command` 開頭才檢查重掃。
 7. **改 Fast Path 規則會連動端點偵測**：`classify` 用 `FastPathMatcher` 判斷句子是否完整，命中越多、收句越早（靜音 0.35 秒）。新增規則後要跑 `tests/unit/test_completeness.py`、`tests/unit/test_endpoint.py`；擔心截斷句子時調 `config.py` 的 `EP_*`，並附實測依據。
 8. 外部指令都有逾時（`_run(..., timeout)`）：`mdfind` 3 秒、`osascript` 取決於場景。新增子程序呼叫必須設逾時。
 9. 指令是**單執行緒依序**執行（`command_worker`）；同步操作會擋住下一句，所以不要加長時間阻塞，必要時設短逾時。
 10. 量測用既有工具：`step["ms"]`、`stages`、`logs/runtime/latency.jsonl`（收音計時）、`logs/runtime/commands.jsonl`（指令路由與各步 ms）、`scripts/stt_bench.py`（`list` 一覽、`report` 比較）、`scripts/ui_perf.py`；log 結構見 README「Logs」，`python scripts/log_view.py` 一行一筆檢視 runtime 紀錄；語音指令的 latency 與 commands 以 `utt_id` 對應（`SttClient` 編號 → `SpokenCommand` 帶進佇列 → `command_worker` 寫入），改這條鏈時要保持。**效能主張要有實測數字**，不要憑感覺。
 11. **前景視窗只在執行階段讀，而且用到才讀**（`exec_context.front_context`／`front_app`／`front_site`，同句快取）：`match()` 與 `completeness` 不得讀。只需要 App 用 `lsappinfo`（實測約 11 ms）；瀏覽器網址要 `osascript`（Safari 實測約 170–230 ms），只有站內搜尋與需要網站的快捷鍵才問。
-12. **雲端只在 Slow Path 的規劃步驟用**（`slow_path._execute_cloud`，含本機搜尋 0 筆後的轉交 `local_miss`，[0023](../decisions/0023-query-routing.md) U4），以及長尾回答依摘錄回答的那一次（`web_answer`）：`match()`、`classify_query`、`completeness`、G1（`no_action` 不呼叫任何模型）都不碰雲端。雲端呼叫一律走 `cloud_client.chat`（逾時、錯誤分類、獨立熔斷；連線／逾時／429／5xx 熔斷 30 秒，401／403 本次執行停用；只有 `web_answer` 依摘錄回答那次傳 `trip_on_timeout=False`，逾時不熔斷，[0024](../decisions/0024-home-city-and-answer-timeout.md)）；失敗同一步退回本機。**沒有金鑰、`CLOUD_ENABLED=False`、`AI_API_URL` 不是 https 時，行為必須與沒有雲端逐字相同**（`test_without_key_slow_path_is_exactly_the_local_path`）。
+12. **三層：Fast Path → 本機 LLM → 需要時才上雲端**（[0037](../decisions/0037-three-tier-routing.md)）。Slow 段先由本機 LLM 規劃並執行，`slow_path.needs_cloud` 成立（本機選了 `chat_reply`、沒選工具、選的工具全被拒絕、`LLMError`）才呼叫雲端（`slow_path._execute_cloud`，含本機搜尋 0 筆後的轉交 `local_miss`，[0023](../decisions/0023-query-routing.md) U4）；另外只有長尾回答依摘錄回答的那一次（`web_answer`）與 G1 的只聊天（下面「準」第 1 條）用雲端。`match()`、`classify_query`、`completeness` 都不碰雲端。雲端呼叫一律走 `cloud_client.chat`（錯誤分類、獨立熔斷；長度由 token 上限控制，時間只有 `CLOUD_SAFETY_TIMEOUT_S` 60 秒保險逾時，**逾時不熔斷**；連線／429／5xx 熔斷 30 秒，401／403 本次執行停用）。**沒有雲端或雲端失敗不退回本機聊天**：本機已執行的動作照常回報，本機這一段什麼都沒做時回 `slow_path.NO_CLOUD_REPLY`（⚠️）。**沒有金鑰、`CLOUD_ENABLED=False`、`AI_API_URL` 不是 https 時，行為必須與沒有雲端逐字相同**（`test_without_key_slow_path_is_exactly_the_local_path`）。
 13. **本機 `SYSTEM_PROMPT`／`TOOLS_SCHEMA` 不為雲端而改**（prefix cache）。雲端有自己的 `CLOUD_SYSTEM_PROMPT`（XML、第三人稱，人格＝可愛熱情簡潔）與 `CLOUD_TOOLS`（`chat_reply` 多一個 `text`：實測這個模型只要有 `tool_calls` 就不寫文字，動作＋聊天的混合句 0/19 → 19/19；另有只給雲端的 `front_action`、`site_search`，見「準」第 19 條）。動態資訊（名稱對照、目前視窗、最近對話）放 user 訊息。
 14. **金鑰**：只在 `cloud_client` 讀（`config.env_value`）、只放 Authorization header；不得寫進 `os.environ`（`services.py` 會把它傳給子程序）、不得進任何紀錄或錯誤訊息（錯誤只記 `HTTP 401`／`timeout` 這類分類，不記回應內容）。Cloudflare 會擋 `Python-urllib` 預設 User-Agent（403 error code 1010），所以送 `CLOUD_USER_AGENT`。
-15. **雲端回覆不可謊稱已執行**：雲端的文字回覆只在「沒有工具」或「工具全部通過驗證且執行成功」時採用；有任何工具被拒絕、被提問句守門丟棄或執行失敗，就只顯示各工具的結果字串。
-16. **記憶只放 user 訊息**，不放 system；不記完整路徑、網址、截圖（本機工具只記名稱）。送雲端的內容範圍見 README「雲端模型」；要擴大（例如加傳視窗標題、檔案路徑）先問使用者。
-17. **proxy 有回應快取**：LiteLLM 對相同請求逐字回傳同一份答案（實測 1323→426→400 ms、內容完全相同，連「講個笑話」都會是同一個）。日常使用維持快取；**實測、A/B 比較必須開 `config.CLOUD_NO_CACHE`**（請求 body 帶 `cache:{no-cache:true}`；header 的 Cache-Control 無效），`tests/real/test_cloud_live.py` 已自動開。
+15. **雲端回覆不可謊稱已執行**：雲端的文字回覆只在「沒有工具」或「工具全部通過驗證且執行成功」時採用；有任何工具被拒絕、被提問句守門丟棄或執行失敗，就只顯示各工具的結果字串。工具只是因為「這句 fastpath 用過」被封鎖時文字照常採用，但被封鎖的那個工具在 fastpath 失敗了就不採用。
+16. **同一句 fastpath 用過的工具雲端不能再用**（`slow_path.fastpath_tools`，成功或失敗都算；網路查詢類 `web_search_or_open_url`、`site_search`／`context_search`、`federated_search`、`web_answer` 算同一個）：在 `validate_calls(blocked=…)` 擋下、記 `step["cloud_blocked"]`，user 訊息告訴模型哪些已用過。雲端工具清單維持固定，不每句縮減（前綴快取）。不跨句（「再往下滑」是有意重複）。
+17. **記憶只放 user 訊息**（`memory.STORE`：`MEMORY_TURNS` 25 輪，程式執行期間一直保留；「它」的對象 `targets()` 只看 `WAKE_SESSION_S` 內），不放 system；不記完整路徑、網址、截圖（本機工具只記名稱）。送雲端的內容範圍見 README「雲端模型」；要擴大（例如加傳視窗標題、檔案路徑）先問使用者。
+18. **proxy 有回應快取**：LiteLLM 對相同請求逐字回傳同一份答案（實測 1323→426→400 ms、內容完全相同，連「講個笑話」都會是同一個）。日常使用維持快取；**實測、A/B 比較必須開 `config.CLOUD_NO_CACHE`**（請求 body 帶 `cache:{no-cache:true}`；header 的 Cache-Control 無效），`tests/real/test_cloud_live.py` 已自動開。
 
 ## 「準」的守則
 
 1. **安全守門在 Fast Path 最前面**（`_blocked`、`_QUESTION_RE`）：否定（不要／別…）、敘述（昨天／剛剛／…了）、提問句一律不走 Fast。唯一例外：`找昨天下載的 PDF` 的「昨天」是檔案時間條件（`_narrative_exempt`）。放寬守門前先想誤觸發案例。
    - 守門前只放行窄的「否定即指令」（`_r_negated_command`：不要靜音了、螢幕不要那麼亮、不想用深色模式）。
    - 提問守門唯一的客氣請求例外（`_r_polite`，[0036](../decisions/0036-fastpath-coverage.md)）：句首「可以／能不能／可不可以／能」＋「幫我／幫忙／麻煩／請／把」、句尾「嗎」，去掉頭尾後整句命中其他規則才算，去掉之後照常過守門；「可以打開 Chrome 嗎」「你會開 Safari 嗎」「可以存檔嗎」仍是問句。
-   - **G1**（`slow_path.intent_guard`）：交給 Slow Path 後，任一子句是否定／敘述 → **不呼叫 LLM**（規劃與 chat 都不送），回固定文字 `NO_ACTION_REPLY`；每個子句都是資訊提問（什麼／怎麼…）→ 照常規劃但丟掉 `STATE_TOOLS`。只有「嗎」的是非問句／客氣請求、糾正句開頭的「沒有／不是」不擋。實測依據：4bit 模型幾乎不理會否定（「別讓電腦睡眠」→ 睡眠），chat 回覆會謊稱已執行，改提示詞無效（[0007](../decisions/0007-no-model-for-negation.md)）。
+   - **G1**（`slow_path.intent_guard`）：交給 Slow Path 後，任一子句是否定／敘述 → **不執行任何工具、不呼叫本機 LLM**：有雲端時走 `execute_chat_only`（附 `NO_ACTION_NOTE`、丟棄模型提出的所有工具；回覆被 `claims_done` 判定為完成宣稱就換回固定句，[0037](../decisions/0037-three-tier-routing.md)），沒有雲端、雲端失敗或沒給文字時回固定文字 `NO_ACTION_REPLY`；每個子句都是資訊提問（什麼／怎麼…）→ 照常規劃但丟掉 `STATE_TOOLS`。只有「嗎」的是非問句／客氣請求、糾正句開頭的「沒有／不是」不擋。實測依據：4bit 模型幾乎不理會否定（「別讓電腦睡眠」→ 睡眠），chat 回覆會謊稱已執行，改提示詞無效（[0007](../decisions/0007-no-model-for-negation.md)）。
 2. **`validate_tool_call` 是唯一的信任邊界**：未知工具／參數、缺必填、型別錯、enum 不符一律拒絕；App 名稱必須在詞庫或已安裝清單；專案只能從白名單解析；editor 必須是編輯器類 App。**LLM 編出來的名稱不能直接拿去 `open -a`。**
 3. **LLM 看不到的工具要保持看不到**：`browser_tab`、`open_folder`、`find_file`、`pick_choice`、`context_search`、`front_action`、`play_media`、`volume_step`（及 `music_replace`、`music_feedback`、`music_top`）刻意不在 `TOOLS_SCHEMA`（加了會讓 4bit 模型誤判，例如「開深色模式」→ `toggle_dark_mode`）。本機工具登錄在 `actions.LOCAL_TOOLS`（由 `local_actions` 登錄）。例外只有雲端（「準」第 19 條）。
 4. **搜尋意圖守門**（`_search_intent_error`）：句子沒有「搜／查／找／天氣…」等字，LLM 的 `web_search_or_open_url` 會被拒絕（防小模型對糾正句亂開搜尋頁）。
@@ -61,10 +62,10 @@
    - `AI_API_KEY` 與 `BRAVE_API_KEY` 都有 → `web_answer`；有雲端、沒有搜尋金鑰 → 開 Google 搜尋頁並回 ⚠️（`step["web_fallback"]="no_search_key"`）；兩把都沒有 → 與沒有這個功能時逐字相同（`ctx.escalate` 後 `match(answer=False)` 重比）。本機 LLM 永遠看不到 `web_answer`。
    - 會變的事實（人物、新聞、比分賽果、營業時間、價格）一律查證，不憑記憶回答：雲端只回文字而原句符合 `query_intent.verify_query` 時改執行 `web_answer`。
    - 摘錄是不可信的資料：放在 user 訊息的 `<search_results>` 並跳脫，回答那次不帶工具。任何一步失敗（搜尋、雲端、被截斷、摘錄沒有答案）都退回開 Google 搜尋頁並回 ⚠️，不謊稱查到。
-   - 依摘錄回答那次的逾時上限 `WEB_ANSWER_TIMEOUT_S`＝10 秒、逾時不熔斷（`trip_on_timeout=False`）；最差約 24 秒會擋住下一句（使用者 2026-11-25 接受）。
+   - 依摘錄回答那次和其他雲端呼叫一樣，只有保險逾時 `CLOUD_SAFETY_TIMEOUT_S`＝60 秒、逾時不熔斷（[0037](../decisions/0037-three-tier-routing.md)）；長度由 `WEB_ANSWER_MAX_TOKENS` 控制。
 23. **常駐資料 `profile`**（理由見 [0024](../decisions/0024-home-city-and-answer-timeout.md)）：
    - **只記使用者明說的**（`source`＝`said`「我住 X」或 `cold_start_reply`），不從統計推，不給模型寫入工具；只在 `command_worker` 讀寫，只在本機，不送雲端、不進對話記憶。
-   - 「我住 X」（`query_intent._home_city`，在 `_blocked` 之後；原句含不、沒、以前、之前、曾、嗎、？或主詞是別人都不收）→ 本機工具 `remember_home` 在背景記下，同一步只聊天：雲端或本機的 `chat` 都**丟棄模型提出的所有工具呼叫**，只採用文字；資料庫沒準備好或寫入失敗回 ⚠️，不說已記住。
+   - 「我住 X」（`query_intent._home_city`，在 `_blocked` 之後；原句含不、沒、以前、之前、曾、嗎、？或主詞是別人都不收）→ 本機工具 `remember_home` 在背景記下，同一步只聊天：雲端**丟棄模型提出的所有工具呼叫**，只採用文字；沒有雲端或雲端失敗回固定句，不呼叫本機模型（[0037](../decisions/0037-three-tier-routing.md)）；資料庫沒準備好或寫入失敗回 ⚠️，不說已記住。
 
 ## 常見修改怎麼做
 

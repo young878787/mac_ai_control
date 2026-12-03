@@ -75,21 +75,24 @@ def test_failed_read_screen_does_not_expand(monkeypatch, tmp_path):
     assert out["steps"][0]["status"] == "llm_unavailable" and expand(out) is None
 
 
-# ---------- 本機模型 ----------
-def test_local_chat_reply_expands_as_chat(monkeypatch, sh):
-    FakeLLM(plan={"tool_calls": [tc("chat_reply")]}, chat="哈哈").install(monkeypatch)
+# ---------- 本機模型（本機不聊天，聊天由雲端回，ADR 0037）----------
+def test_local_chat_reply_answered_by_the_cloud_expands_as_chat(monkeypatch, sh, cloud):
+    FakeLLM(plan={"tool_calls": [tc("chat_reply")]}).install(monkeypatch)
+    cloud.reply = {"content": "哈哈"}
     out = r.process_voice_command("講個笑話")
     assert out["replies"] == ["哈哈"] and expand(out) == "chat"
 
 
-def test_local_short_chat_still_expands_even_if_under_20_chars(monkeypatch, sh):
-    FakeLLM(plan={"content": "嗯"}, chat="你好").install(monkeypatch)  # 沒有工具 → 另外觸發 chat call
-    assert expand(r.process_voice_command("你好呀")) == "chat"
-
-
-def test_local_action_plus_chat_is_chat_not_complex(monkeypatch, sh):
-    FakeLLM(plan={"tool_calls": [DIM, tc("chat_reply")]}, chat="好").install(monkeypatch)
+def test_local_action_plus_cloud_chat_is_chat_not_complex(monkeypatch, sh, cloud):
+    FakeLLM(plan={"tool_calls": [DIM, tc("chat_reply")]}).install(monkeypatch)
+    cloud.reply = {"content": "好"}
     assert expand(r.process_voice_command("把螢幕調暗再陪我聊聊")) == "chat"
+
+
+def test_no_cloud_error_is_not_a_chat_reply(monkeypatch, sh):
+    FakeLLM(plan={"tool_calls": [tc("chat_reply")]}).install(monkeypatch)
+    out = r.process_voice_command("講個笑話")
+    assert out["replies"] == [slow_path.NO_CLOUD_REPLY.format("講個笑話")] and expand(out) != "chat"
 
 
 def test_local_single_tool_does_not_expand(monkeypatch, sh):

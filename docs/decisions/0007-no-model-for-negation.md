@@ -1,6 +1,6 @@
 # 0007 否定或敘述句不呼叫任何模型（G1）
 
-- 狀態：採用（Fast Path 的提問守門多了客氣請求的窄例外，被 [0036](0036-fastpath-coverage.md) 修改）
+- 狀態：採用（Fast Path 的提問守門多了客氣請求的窄例外，被 [0036](0036-fastpath-coverage.md) 修改；第 1 條被 [0037](0037-three-tier-routing.md) 修改：有雲端時改成不帶工具的聊天）
 - 日期：2026-11-15
 - 來源：[前景視窗上下文與常用功能](../plans/completed/2026-11-14-front-window-context.md) §15 D10～D12；端雲 K4
 
@@ -10,7 +10,7 @@ Fast Path 守門（`_blocked`、`_QUESTION_RE`）把否定、敘述、提問句�
 
 ## 決定
 
-1. `slow_path.intent_guard`：任一子句是否定或敘述 → 不呼叫任何模型（本機、雲端、規劃、chat 都不送），回固定文字 `NO_ACTION_REPLY`。
+1. `slow_path.intent_guard`：任一子句是否定或敘述 → 不呼叫任何模型（本機、雲端、規劃、chat 都不送），回固定文字 `NO_ACTION_REPLY`。（**被 [0037](0037-three-tier-routing.md) 修改**：有雲端時改成只聊天、丟棄所有工具，`claims_done` 擋完成宣稱；沒有雲端或失敗時仍回固定文字。）
 2. 每個子句都是資訊提問（什麼、怎麼、為什麼…）→ 照常規劃，但執行前丟掉會改變狀態的 `STATE_TOOLS`。只有「嗎」的是非問句或客氣請求不擋；糾正句開頭的「沒有／不是／不對」不算否定。
 3. 常見的「否定即指令」改成 Fast Path 窄規則 `_r_negated_command`，放在 `_blocked` 之前：「不要靜音了」「螢幕不要那麼亮」「不想用深色模式」。
 4. 「剛剛開的關掉」會被當成敘述擋下，這是安全決策，不為代名詞放寬（[0009](0009-cloud-optional.md) 的對象守門另外處理「它」）。

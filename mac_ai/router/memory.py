@@ -28,8 +28,10 @@ def targets_of(calls: List[Call]) -> Set[str]:
 
 
 class MemoryStore:
-    def __init__(self, turns: int = MEMORY_TURNS, ttl_s: float = WAKE_SESSION_S, clock: Callable[[], float] = time.monotonic):
-        self.turns, self.ttl_s, self.clock = turns, ttl_s, clock
+    """只存在記憶體：程式執行期間一直保留最近 turns 輪，關閉才清空（ADR 0037）"""
+
+    def __init__(self, turns: int = MEMORY_TURNS, target_s: float = WAKE_SESSION_S, clock: Callable[[], float] = time.monotonic):
+        self.turns, self.target_s, self.clock = turns, target_s, clock
         self._items: List[dict] = []
 
     def clear(self) -> None:
@@ -44,15 +46,16 @@ class MemoryStore:
         self._items = self._items[-self.turns:]
 
     def recent(self) -> List[dict]:
-        """有效的幾輪（舊→新）；距離最後一輪超過 ttl 就整個清空（同喚醒會話：停下來太久就是新話題）"""
-        if self._items and self.clock() - self._items[-1]["t"] > self.ttl_s:
-            self._items = []
+        """保留的幾輪（舊→新），沒有有效期"""
         return list(self._items)
 
     def targets(self) -> Set[str]:
+        """「它」可以指的對象：只看 target_s（WAKE_SESSION_S）內的輪。記憶不再過期，不限制的話「關掉它」可能指到很久以前開的 App"""
+        now = self.clock()
         out: Set[str] = set()
-        for item in self.recent():
-            out |= targets_of(item["calls"])
+        for item in self._items:
+            if now - item["t"] <= self.target_s:
+                out |= targets_of(item["calls"])
         return out
 
     def render(self, current: Optional[List[Call]] = None) -> Optional[str]:

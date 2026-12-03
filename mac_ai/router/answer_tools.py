@@ -137,8 +137,7 @@ def web_answer(query: str, ctx: Optional[ExecContext] = None) -> str:
     t = time.perf_counter()
     try:
         message = cloud_client.chat(cloud_client.web_answer_messages(utterance, results, today), tools=None,
-                                    timeout=config.WEB_ANSWER_TIMEOUT_S, max_tokens=config.WEB_ANSWER_MAX_TOKENS, meta=meta,
-                                    trip_on_timeout=False)  # 回答那次逾時不熔斷：後面的句子照常走雲端規劃
+                                    max_tokens=config.WEB_ANSWER_MAX_TOKENS, meta=meta)
     except cloud_client.CloudError as e:
         info.update(error=f"cloud:{e}")
         return _web_fallback(query, ctx, "cloud")

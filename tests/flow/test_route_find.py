@@ -138,12 +138,18 @@ def test_escalation_when_llm_is_unavailable_still_answers(monkeypatch, find_env)
     assert out["replies"][0].startswith("⚠️ 找不到「python 教學」：本機沒有符合的檔案") and "AI 目前無法判斷要不要上網找" in out["replies"][0] and out["replies"][0].endswith("要上網查請說「搜尋 python 教學」")
 
 
-def test_escalation_chat_reply_is_told_nothing_was_found(monkeypatch, find_env):
-    llm = FakeLLM([tc("chat_reply", "{}")], {"content": "電腦裡沒有這份檔案喔"}).install(monkeypatch)
+def test_escalation_chat_reply_without_cloud_confirms_not_found(monkeypatch, find_env):
+    llm = FakeLLM([tc("chat_reply", "{}")], {"content": "不該出現"}).install(monkeypatch)
     out = r.process_voice_command("找我的履歷")
-    assert out["replies"] == ["電腦裡沒有這份檔案喔"]
-    chat_system = llm.calls[1][0]["content"]
-    assert "本機沒有名為「履歷」的檔案" in chat_system and "不得聲稱已經找到" in chat_system
+    assert len(llm.calls) == 1 and out["replies"][0].startswith("⚠️ 找不到「履歷」")  # 本機不聊天（ADR 0037）：保底的找不到
+
+
+def test_escalation_chat_reply_with_cloud_tells_the_cloud_nothing_was_found(monkeypatch, find_env, cloud):
+    FakeLLM([tc("chat_reply", "{}")]).install(monkeypatch)
+    cloud.reply = {"content": "電腦裡沒有這份檔案喔"}
+    out = r.process_voice_command("找我的履歷")
+    assert "本機沒有名為「履歷」的檔案" in cloud.requests[0]["messages"][1]["content"]
+    assert out["replies"][0].startswith("⚠️ 找不到「履歷」")  # 雲端只回文字：與以前相同，回保底的找不到
 
 
 def test_escalation_with_rejected_tool_still_confirms_not_found(monkeypatch, find_env):
@@ -170,8 +176,9 @@ def test_search_failure_is_reported_not_escalated(monkeypatch, find_env):
 
 
 @pytest.mark.parametrize("utterance", ["找到了", "找不到我的鑰匙", "找最近的電影", "找影片教學"])
-def test_exception_sentences_go_straight_to_the_model(monkeypatch, find_env, utterance):
-    FakeLLM({"content": "x"}, {"content": "這是回覆"}).install(monkeypatch)
+def test_exception_sentences_go_straight_to_the_model(monkeypatch, find_env, cloud, utterance):
+    FakeLLM({"content": "x"}).install(monkeypatch)
+    cloud.reply = {"content": "這是回覆"}
     out = r.process_voice_command(utterance)
     (step,) = out["steps"]
     assert step["kind"] == "slow" and find_env.mdfinds() == []  # 不搜檔案

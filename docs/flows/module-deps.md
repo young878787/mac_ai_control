@@ -78,14 +78,14 @@ flowchart TD
     Low["底層模組 26 個<br/>不得 import 上面 14 個（C3）"]
 ```
 
-圖只畫主要的邊；`slow_path` 直接用 `answer_tools.today_taipei`、`chat_tools.chat_reply`，`pipeline` 直接用 `find_tools.record_explicit_search`，各模組都用 `exec_context`，完整的依賴見下表。上面每個模組都可以 import 底層模組。
+圖只畫主要的邊；`slow_path` 直接用 `answer_tools.today_taipei`，`pipeline` 直接用 `find_tools.record_explicit_search`，各模組都用 `exec_context`，完整的依賴見下表。上面每個模組都可以 import 底層模組。
 
 `router/__init__.py` 對外提供 `pipeline`、`slow_path`、`fast_path`、`exec_context`、`system_tools`、`browser_tools`、`screen_tools` 等模組的名稱給 `main.py` 與測試使用，**用到才 import**（PEP 562 的 `__getattr__`），不屬於任何一層。載入任何 router 子模組前 Python 都會先執行它，所以不能在裡面頂層 import 子模組；import-linter 看不到這條路，由 `tests/runtime/test_import_footprint.py` 守住。
 
 | 類別 | 模組 | 直接 import（`mac_ai` 內部，不含 `config`） |
 |---|---|---|
 | 編排 | `router.pipeline` | `actions`、`catalog`、`exec_context`、`fast_path`、`find_tools`、`llm_client`、`local_actions`、`memory`、`normalize`、`query_intent`、`slow_path`、`sources`、`weather_followup` |
-| 編排 | `router.slow_path` | `actions`、`answer_tools`、`chat_tools`、`cloud_client`、`context`、`exec_context`、`fast_path`、`lexicon`、`llm_client`、`local_actions`、`memory`、`query_intent`、`search_client`、`tools` |
+| 編排 | `router.slow_path` | `actions`、`answer_tools`、`cloud_client`、`context`、`exec_context`、`fast_path`、`lexicon`、`llm_client`、`local_actions`、`memory`、`query_intent`、`search_client`、`tools` |
 | 編排 | `router.fast_path` | `action_plan`、`catalog`、`context`、`domain`、`lexicon`、`query_intent` |
 | 本機工具登錄 | `router.local_actions` | `actions`、`answer_tools`、`find_tools`、`front_tools`、`music_tools` |
 | 本機工具 | `router.find_tools` | `actions`、`browser_tools`、`choices`、`exec_context`、`front_tools`、`lexicon`、`prefs_db`、`proc`、`search_client`、`search_prefs` |
@@ -94,7 +94,7 @@ flowchart TD
 | 本機工具 | `router.answer_tools` | `browser_tools`、`cloud_client`、`exec_context`、`prefs_db`、`profile_store`、`search_client`、`sources`、`weather_client`、`weather_followup`、`weather_prefs` |
 | 分派 | `router.actions` | `browser_tools`、`chat_tools`、`exec_context`、`lexicon`、`screen_tools`、`system_tools` |
 | LLM 看得到的工具 | `router.screen_tools` | `browser_tools`、`cloud_client`、`exec_context`、`llm_client`、`normalize`、`proc` |
-| LLM 看得到的工具 | `router.chat_tools` | `exec_context`、`llm_client`、`normalize` |
+| LLM 看得到的工具 | `router.chat_tools` | — |
 | LLM 看得到的工具 | `router.system_tools` | `exec_context`、`lexicon`、`proc` |
 | LLM 看得到的工具 | `router.browser_tools` | `exec_context`、`proc` |
 | 執行基礎 | `router.exec_context` | `context`、`proc` |

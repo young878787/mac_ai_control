@@ -22,7 +22,6 @@ MODEL_ID = "AI_models/LFM3-VL-2B-MLX-4bit"  # 須與 mlx_vlm.server 的 --model 
 MLX_VLM_MAX_TOKENS = 512
 
 PLAN_TIMEOUT_S = 10.0  # 規劃（工具呼叫）逾時
-CHAT_TIMEOUT_S = 10.0
 VISION_TIMEOUT_S = 30.0
 WARMUP_TIMEOUT_S = 60.0  # 首次載入較慢
 BREAKER_COOLDOWN_S = 30.0  # LLM 連不上之後，這段時間內不再嘗試
@@ -31,8 +30,7 @@ VOLUME_STEP = 10  # 「大聲一點／小聲一點」一次調整的系統音量
 # --- 雲端模型（LiteLLM proxy，OpenAI 相容）。端點、模型、金鑰在 .env（AI_API_URL／AI_MODEL／AI_API_KEY），見 env_value
 ENV_PATH = ROOT / ".env"  # 不入版控；程式只讀不寫。範本是 .env.example
 CLOUD_ENABLED = True  # False＝只用本機；AI_API_KEY 留空時也只用本機
-CLOUD_TIMEOUT_S = 8.0  # 規劃／回覆的總逾時（2026-11-15 實測 130 句：p50 0.87 s、p95 1.59 s、最慢 2.7 s）
-CLOUD_VISION_TIMEOUT_S = 15.0  # 看畫面（實測一張圖約 2.5 s）
+CLOUD_SAFETY_TIMEOUT_S = 60.0  # 所有雲端呼叫（規劃、聊天、看畫面、依摘錄回答）的保險逾時，只防連線卡死；長度由 token 上限控制，逾時不熔斷（ADR 0037）
 CLOUD_MAX_TOKENS = 600  # 含推理 token（reasoning_effort=low 實測 40–80）
 CLOUD_REASONING_EFFORT = "low"  # 底層 Qwen 的思考深度；low 實測推理 token 76→42、延遲 1.1→0.84 s
 CLOUD_USER_AGENT = "mac-ai-control/1.0"  # 端點前有 Cloudflare：Python-urllib 預設 UA 會被擋（實測 403 error code 1010）
@@ -40,7 +38,7 @@ CLOUD_NO_CACHE = False  # True＝請求帶 cache:{no-cache:true} 繞過 LiteLLM 
 # 日常使用維持快取（快）；實測／A-B 比較一定要開，否則重複執行不是獨立樣本。header 的 Cache-Control 無效，要放 body
 CLOUD_VISION_ENABLED = True  # 雲端規劃的看畫面請求，截圖送雲端辨識（使用者 2026-11-15 同意）；失敗退回本機 VL
 CLOUD_IMAGE_MAX_BYTES = 250_000  # 送雲端的截圖上限：JPEG 品質 80 超過就改 60（實測整個螢幕縮到 1280、品質 80 約 311 KB）
-MEMORY_TURNS = 5  # 對話記憶保留幾輪（給雲端參考、解析「它」）；有效期同 WAKE_SESSION_S
+MEMORY_TURNS = 25  # 對話記憶保留幾輪（給雲端參考、解析「它」）；程式執行期間一直保留，「它」的對象只看 WAKE_SESSION_S 內的輪（ADR 0037）
 
 _env_file: Optional[Dict[str, str]] = None  # .env 的內容（第一次用到才讀）
 _env_path_loaded: Optional[Path] = None
@@ -126,7 +124,6 @@ BRAVE_SEARCH_LANG = "zh-hant"
 WEB_SEARCH_TIMEOUT_S = 3.0  # Brave 單次逾時
 WEB_SEARCH_COUNT = 5  # 摘錄筆數
 WEB_SNIPPET_CHARS = 300  # 每筆摘錄送雲端的字數上限
-WEB_ANSWER_TIMEOUT_S = 10.0  # 依摘錄回答的那次雲端呼叫的逾時（規劃那次仍是 CLOUD_TIMEOUT_S）。2026-11-24 實測 low 38 次：p50 2.29 s、p90 7.93 s，6 s 時 18.4% 逾時、10 s 時 7.9%（多半是雲端單次變慢）；使用者 2026-11-24 定 10 s。逾時不熔斷（cloud_client.chat trip_on_timeout=False）
 WEB_ANSWER_MAX_TOKENS = 4096  # 依摘錄回答那次的上限（含推理；推理維持 CLOUD_REASONING_EFFORT）。600 時摘錄互相矛盾會推理到上限、答案空白或被截斷（2026-11-23 實測），使用者 2026-11-23 定 4096
 SOURCE_FOLLOWUP_TTL_S = 60.0  # 回答後「要打開來源嗎？」說「好」有效的時間，與喚醒會話一致
 

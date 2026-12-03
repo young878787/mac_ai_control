@@ -33,14 +33,63 @@ def test_negative_sentence_works_when_llm_is_down(sh):
     assert sh == [] and out["steps"][0]["status"] == "ok" and out["replies"] == [slow_path.NO_ACTION_REPLY]
 
 
+# ---------- 否定／敘述＋有雲端：不執行，只聊天（ADR 0037）----------
+G1_TEXTS = ["別讓電腦睡眠", "昨天把音量調到50", "剛才關掉Safari了", "不要開小算盤"]
+
+
+@pytest.mark.parametrize("text", G1_TEXTS)
+def test_negative_or_narrative_with_cloud_chats_but_runs_nothing(cloud, llm, sh, native_calls, monkeypatch, text):
+    ran = []
+    monkeypatch.setattr(r.actions, "run_tool", lambda *a, **k: ran.append(a) or "✅")
+    monkeypatch.setattr(slow_path, "run_tool", lambda *a, **k: ran.append(a) or "✅")
+    cloud.reply = {"content": "了解～有需要再跟我說喔", "tool_calls": [
+        tc("system_power_action", {"action": "sleep"}), tc("control_mac_app", {"app_name": "Safari", "action": "quit"})]}
+    out = r.process_voice_command(text)
+    (step,) = out["steps"]
+    assert llm.calls == [] and ran == [] and sh == [] and native_calls == []  # 本機 LLM 0 次、run_tool 0 次
+    assert len(cloud.requests) == 1 and step["guard"] == "no_action" and step["route"] == "cloud"
+    assert step["chat_dropped"] == ["system_power_action", "control_mac_app"] and step["status"] == "ok"
+    assert out["replies"] == ["了解～有需要再跟我說喔"]
+    user = cloud.requests[0]["messages"][1]["content"]
+    assert user.startswith(text) and user.endswith(f"<note>{slow_path.NO_ACTION_NOTE}</note>")
+
+
+@pytest.mark.parametrize("err", [OSError("timed out"), OSError("connection refused")])
+def test_negative_with_cloud_failure_falls_back_to_the_fixed_reply(cloud, llm, sh, err):
+    cloud.reply = err
+    out = r.process_voice_command("別讓電腦睡眠")
+    assert out["replies"] == [slow_path.NO_ACTION_REPLY] and llm.calls == [] and sh == []
+
+
+def test_negative_with_cloud_and_no_text_falls_back_to_the_fixed_reply(cloud, llm, sh):
+    cloud.reply = {"content": "", "tool_calls": [tc("system_power_action", {"action": "sleep"})]}
+    assert r.process_voice_command("別讓電腦睡眠")["replies"] == [slow_path.NO_ACTION_REPLY] and sh == []
+
+
+@pytest.mark.parametrize("claim", ["已幫你關掉睡眠", "好的，已經為你打開了", "睡眠模式已啟動", "音量已調整至50", "已完成設定～"])
+def test_claim_of_done_is_replaced_by_the_fixed_reply(cloud, llm, sh, claim):
+    cloud.reply = {"content": claim}
+    out = r.process_voice_command("昨天把音量調到50")
+    assert out["replies"] == [slow_path.NO_ACTION_REPLY] and out["steps"][0]["claims_blocked"] is True and sh == []
+
+
+@pytest.mark.parametrize("text,claims", [
+    ("已幫你關掉睡眠", True), ("已經打開了", True), ("我已經調好了", True), ("已設定完成", True), ("已執行", True),
+    ("好，我不會讓電腦睡眠", False), ("了解，有需要再叫我", False), ("你已經很努力了", False), ("要我幫你打開嗎？", False),
+])
+def test_claims_done(text, claims):
+    assert slow_path.claims_done(text) is claims
+
+
 # ---------- 資訊提問：丟掉會改變狀態的工具 ----------
-def test_info_question_drops_state_tools_then_chats(llm, sh):
+def test_info_question_drops_state_tools_then_needs_the_cloud(llm, sh):
+    """丟光之後沒有要執行的工具 → 需要雲端回答；沒有雲端時回錯誤，不用本機模型聊天（ADR 0037）"""
     out = r.process_voice_command("鎖定螢幕是什麼意思")
     (step,) = out["steps"]
-    assert sh == [] and len(llm.plans) == 1 and len(llm.chats) == 1
-    assert step["guard"] == "info_question" and step["guard_dropped"] == ["system_power_action"]
+    assert sh == [] and len(llm.plans) == 1 and llm.chats == []
+    assert step["guard"] == "info_question" and step["guard_dropped"] == ["system_power_action"] and step["needs_cloud"] is True
     assert step["logs"][0].startswith("🛡️ 提問句不執行會改變狀態的動作：system_power_action")
-    assert slow_path.NO_ACTION_HINT in llm.chats[0][0]["content"]
+    assert out["replies"] == [slow_path.NO_CLOUD_REPLY.format("鎖定螢幕是什麼意思")]
 
 
 def test_info_question_keeps_search(llm, sh):

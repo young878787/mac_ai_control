@@ -103,15 +103,16 @@ def test_look_request_missed_by_llm_runs_read_screen_directly(monkeypatch, tmp_p
 
 
 @pytest.mark.parametrize("text,calls,reply", [
-    ("網頁是什麼", 2, "一般回覆"), ("螢幕解析度是什麼", 2, "一般回覆"), ("怎麼看螢幕亮度", 2, "一般回覆"), ("能看到畫面嗎", 2, "一般回覆"),
+    ("網頁是什麼", 1, None), ("螢幕解析度是什麼", 1, None), ("怎麼看螢幕亮度", 1, None), ("能看到畫面嗎", 1, None),
     ("不要看畫面上寫什麼", 0, "好，我沒有執行任何動作。"), ("昨天看過畫面", 0, "好，我沒有執行任何動作。"),  # 否定／敘述（G1）：不呼叫 LLM
 ])
-def test_non_look_requests_still_go_to_chat(monkeypatch, tmp_path, text, calls, reply):
+def test_non_look_requests_are_not_read_from_the_screen(monkeypatch, tmp_path, text, calls, reply):
+    """不是要看畫面：不截圖；本機只有規劃請求，沒有雲端時回錯誤（本機不聊天，ADR 0037）"""
     s = _screen_llm(monkeypatch, tmp_path, plan_content="一般回覆")
     out = r.process_voice_command(text)
     assert s.names == [] and s.vl_messages == []  # 沒有截圖
-    assert len(s.other) == calls  # 規劃＋chat call
-    assert out["replies"] == [reply]
+    assert len(s.other) == calls  # 只有規劃，沒有 chat call
+    assert out["replies"] == [reply or r.slow_path.NO_CLOUD_REPLY.format(text)]
 
 
 def test_look_request_after_failed_browser_is_skipped(monkeypatch, tmp_path):

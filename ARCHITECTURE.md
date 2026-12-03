@@ -9,14 +9,14 @@ Apple Silicon Mac 上的語音助手：麥克風 → 系統語音辨識（macos-
 | 路徑 | 目標延遲 | 備註 |
 |---|---|---|
 | Fast Path（規則比對→執行） | 數 ms～約 100 ms（含 `mdfind` 的找檔案約 80–130 ms） | 不需要 LLM，LLM 掛掉仍可用 |
-| 本機找不到→轉交 LLM | 約 1.1 秒 | 靠 prefix cache；沒命中快取會變 3 秒；有雲端金鑰時改走雲端規劃（[0023](docs/decisions/0023-query-routing.md)） |
+| 本機找不到→轉交 LLM | 約 1.1 秒 | 靠 prefix cache；沒命中快取會變 3 秒；本機判斷不了（`needs_cloud`）且有雲端金鑰時再上雲端（[0023](docs/decisions/0023-query-routing.md)、[0037](docs/decisions/0037-three-tier-routing.md)） |
 | 聯合搜尋（`federated_search`） | 門檻 p50 ≤ 1.5 s、p95 ≤ 3.5 s（計畫 U10） | 本機 `mdfind`（`FILE_SEARCH_TIMEOUT_S`）與 Brave（`WEB_SEARCH_TIMEOUT_S`）並行，約等於較慢的一邊；沒有 Brave 金鑰時只等 mdfind（2026-11-23 實測 5 個詞 100～377 ms，沒說範圍的「搜尋 X」開 Google 前多這一段，使用者接受）。**含真實 Brave 的門檻未實測**，[0023](docs/decisions/0023-query-routing.md) |
-| Slow Path（LLM 規劃工具呼叫） | 離線預算 `PLAN_TIMEOUT_S`＝10 秒；live 測試要求單次規劃 < 5 秒 | 本機 4bit 小模型，會出錯 |
-| Slow Path 雲端 | `CLOUD_TIMEOUT_S`＝8 秒；2026-11-16 實測 130 句 p50 0.93 s、p95 2.1 s | 同一步失敗退回本機；熔斷 30 秒（`web_answer` 依摘錄回答那次逾時不熔斷，[0024](docs/decisions/0024-home-city-and-answer-timeout.md)） |
+| Slow Path（本機 LLM 規劃工具呼叫） | 離線預算 `PLAN_TIMEOUT_S`＝10 秒；live 測試要求單次規劃 < 5 秒 | 本機 4bit 小模型，會出錯；本機做完的段不呼叫雲端，選錯的動作不會升級（[0037](docs/decisions/0037-three-tier-routing.md)） |
+| Slow Path 雲端（`needs_cloud` 才升級） | 長度由 token 上限控制，只有保險逾時 `CLOUD_SAFETY_TIMEOUT_S`＝60 秒；2026-11-16 實測 130 句 p50 0.93 s、p95 2.1 s（雲端單獨）；升級的段約本機 1.1 s＋雲端 0.9 s，三層量測本次未做 | 失敗不退回本機聊天，回錯誤；逾時不熔斷，連線／429／5xx 熔斷 30 秒；最差排隊本機 10 秒＋雲端 60 秒（[0037](docs/decisions/0037-three-tier-routing.md)） |
 | 點歌（`play_media`，沒快取） | 門檻 p50 ≤ 1.0 s、p95 ≤ 2.0 s | 是**驗收門檻**，2026-11-21 實測（R1，20 首、每句一個程序）p50 946 ms、p95 1175 ms；InnerTube 兩邊並行共用截止時間 `YT_TIMEOUT_S`＝2 秒，最差（兩邊都逾時）約 2 秒會擋住下一句，[0019](docs/decisions/0019-music-play.md) |
 | 點歌（有快取） | 門檻 p50 ≤ 0.3 s | 不連網；門檻實測待計畫 R2（找分頁改網址單項實測 p50 197 ms） |
 | 天氣（`get_weather`） | 驗收門檻 p50 ≤ 1.0 s、p95 ≤ 2.0 s | 2026-11-23 實測（R1，每句一個程序）：氣象署路線 p50 93 ms、p95 1117 ms；只有 Open-Meteo 路線 p50 845 ms、p95 905 ms。每個來源各 `WEATHER_TIMEOUT_S`＝2 秒，最差（兩個都逾時）實測 4.0 秒會擋住下一句，[0021](docs/decisions/0021-weather-answer.md) |
-| 長尾回答（`web_answer`） | 原門檻 p50 ≤ 3.0 s、p95 ≤ 6.0 s（計畫 R2）；實測未達，**使用者接受現況**（W27） | 規劃（雲端，`CLOUD_TIMEOUT_S`）＋Brave 搜尋（≤ `WEB_SEARCH_TIMEOUT_S`，近期沒結果時再搜一次）＋依摘錄回答（≤ `WEB_ANSWER_TIMEOUT_S`＝10 秒，逾時不熔斷）；最差約 24 秒會擋住下一句；2026-11-23 實測 20 題（加日期、freshness、回答 `max_tokens` 4096 後）：p50 3.8 s、p95 6.5 s、最慢 7.9 s（回答呼叫逾時 6 s 後退回開搜尋頁）；同日其他輪 p50 1.65～3.17 s，雲端波動大，見計畫書 §9.5，[0022](docs/decisions/0022-web-answer.md)。2026-11-25 回答那次單獨 30 次（`bench/web_answer_latency.py`）：p50 2.78 s、p95 20.83 s，10 秒上限逾時 30%（雲端伺服器變慢，推理速度 10～27 tok/s），**使用者接受現況**，[0024](docs/decisions/0024-home-city-and-answer-timeout.md) |
+| 長尾回答（`web_answer`） | 原門檻 p50 ≤ 3.0 s、p95 ≤ 6.0 s（計畫 R2）；實測未達，**使用者接受現況**（W27） | 規劃（雲端，≤ `CLOUD_SAFETY_TIMEOUT_S`）＋Brave 搜尋（≤ `WEB_SEARCH_TIMEOUT_S`，近期沒結果時再搜一次）＋依摘錄回答（≤ `CLOUD_SAFETY_TIMEOUT_S`＝60 秒，逾時不熔斷；2026-12-03 起，[0037](docs/decisions/0037-three-tier-routing.md)）；最差可能超過 2 分鐘擋住下一句；2026-11-23 實測 20 題（加日期、freshness、回答 `max_tokens` 4096 後）：p50 3.8 s、p95 6.5 s、最慢 7.9 s（回答呼叫逾時 6 s 後退回開搜尋頁）；同日其他輪 p50 1.65～3.17 s，雲端波動大，見計畫書 §9.5，[0022](docs/decisions/0022-web-answer.md)。2026-11-25 回答那次單獨 30 次（`bench/web_answer_latency.py`）：p50 2.78 s、p95 20.83 s，10 秒上限逾時 30%（雲端伺服器變慢，推理速度 10～27 tok/s），**使用者接受現況**，[0024](docs/decisions/0024-home-city-and-answer-timeout.md) |
 | 端點偵測（說完到開始處理） | 完整指令靜音 0.35 秒就收句 | [0003](docs/decisions/0003-client-endpoint-detection.md)；選用 smart-turn 每個停頓問一次，4 執行緒 p50 15 ms（2026-12-03 本機實測），預設關，[0035](docs/decisions/0035-smart-turn.md) |
 
 ## 行程
@@ -53,8 +53,8 @@ main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
 | `mac_ai/router/context.py` | 前景視窗上下文：`lsappinfo` 讀最前面的 App（含 pid）、`osascript` 讀瀏覽器 host、`sites`／`app_shortcuts` 查表。**只在執行階段呼叫** |
 | `mac_ai/router/native.py` | 常用功能的底層執行：ctypes 直接呼叫輔助使用 API（視窗操作、按選單項目、按視窗裡的按鈕）與 CGEvent 送鍵（含媒體鍵，只允許 play／next／previous）；不經 osascript、不需額外套件、不拋例外 |
 | `mac_ai/router/choices.py` | 多筆搜尋結果清單（`STORE`，跨語句、60 秒 TTL；UI 只拿到 `~` 縮寫路徑，完整路徑不出本程序）；項目可以是本機路徑或網路結果 `WebItem`（UI 只拿到標題與網域） |
-| `mac_ai/router/slow_path.py` | LLM 規劃（雲端優先 `_execute_cloud`、本機 `plan_slow_path`）、共用驗證 `validate_calls`、對象守門 `target_error`、`_local_reroute`、轉交（有雲端走雲端）、雲端只回文字時會變的事實改成 `web_answer`、只聊天的一步 `execute_chat_only`（「我住 X」：丟棄模型提出的工具，只採用文字）、`warmup_llm` |
-| `mac_ai/router/cloud_client.py` | 雲端 `/v1/chat/completions`（`urllib`）、`.env` 設定判斷、錯誤分類、獨立熔斷（呼叫端可用 `trip_on_timeout=False` 讓逾時不熔斷，meta 記 `breaker`）、XML 提示詞 `CLOUD_SYSTEM_PROMPT`、雲端工具 `CLOUD_TOOLS`（有搜尋金鑰時加 `WEB_ANSWER_TOOL`）、依摘錄回答的訊息 `web_answer_messages`；**`AI_API_KEY` 只在這裡讀** |
+| `mac_ai/router/slow_path.py` | LLM 規劃：本機 `plan_slow_path` 先，升級條件 `needs_cloud` 成立才上雲端 `_execute_cloud`（同一句 fastpath 用過的工具封鎖 `fastpath_tools`；沒有雲端回 `NO_CLOUD_REPLY`）、共用驗證 `validate_calls`、對象守門 `target_error`、`_local_reroute`、轉交、雲端只回文字時會變的事實改成 `web_answer`、只聊天的一步 `execute_chat_only`（「我住 X」與有雲端時的 G1：丟棄模型提出的工具，只採用文字；G1 加 `claims_done` 擋完成宣稱）、`warmup_llm`（[0037](docs/decisions/0037-three-tier-routing.md)） |
+| `mac_ai/router/cloud_client.py` | 雲端 `/v1/chat/completions`（`urllib`）、`.env` 設定判斷、錯誤分類、獨立熔斷（保險逾時 `CLOUD_SAFETY_TIMEOUT_S`，逾時一律不熔斷，meta 記 `breaker`）、XML 提示詞 `CLOUD_SYSTEM_PROMPT`、雲端工具 `CLOUD_TOOLS`（有搜尋金鑰時加 `WEB_ANSWER_TOOL`）、依摘錄回答的訊息 `web_answer_messages`；**`AI_API_KEY` 只在這裡讀** |
 | `mac_ai/router/youtube_client.py` | 點歌搜尋：InnerTube 一般搜尋＋YouTube Music 搜尋並行（`urllib`、共用截止時間）、YouTube Music 接受規則與挑 MV（只說歌手播歌手卡片第一首）、`clientVersion` 讀取、`valid_video_id`；**只做網路與解析，不碰資料庫與子程序；不用金鑰**（[0019](docs/decisions/0019-music-play.md)） |
 | `mac_ai/router/weather_client.py` | 天氣查詢：氣象署（有 `CWA_API_KEY`）→ 失敗改 Open-Meteo → 都失敗回「查不到」；兩個來源整理成同一種 12 小時時段再套固定模板；**只做網路與解析，不碰資料庫與子程序；金鑰只放請求標頭**（[0021](docs/decisions/0021-weather-answer.md)） |
 | `mac_ai/router/search_prefs.py` | 常搜名詞統計（執行階段、`command_worker` 執行緒）：`record` 記明說範圍與從清單選的那一邊（本機連同路徑，網路不記網址）、`lean` 依 90 天內的次數決定偏哪一邊與要不要直接執行 |
@@ -64,14 +64,14 @@ main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
 | `mac_ai/router/music_prefs.py` | 點歌偏好（執行階段、`command_worker` 執行緒）：事件、計分、常聽的歌、`terms` 詞表與拼音矯正（拼音在 `pinyin.py`）、快取 `queries`、定時整理的排程邏輯 |
 | `mac_ai/db/` | 偏好資料庫 `data/music.sqlite3`（點歌、天氣常問縣市、常搜名詞 `search_terms`、常駐資料 `profile` 共用；不入版控、永久保存）：`ensure_schema`（備份、在複本上升級、損毀改名）、`MusicDb`（背景準備、每執行緒一條連線）、`migrations/`（Alembic，只在 `ensure_schema` 內載入，日後可移除）、`rebuild.py`（從 `events` 重算 `terms`） |
 | `mac_ai/router/hant.py` | 簡轉繁（macOS ICU，ctypes）：只換 Big5 編不出來的字與一份精選的「只有簡體才這樣寫」清單，繁體字不動（整句轉換會把「退回路徑」改成「退迴路徑」）；雲端回覆經 `cloud_client.clean_text` 套用，**熱路徑（`normalize`、`completeness`）不得呼叫** |
-| `mac_ai/router/memory.py` | 對話記憶 `STORE`（最近 5 輪、60 秒；原句、工具與成功與否、回覆摘要；非 `TOOLS_SCHEMA` 工具的參數不留），給雲端 user 訊息與「它」的對象守門 |
+| `mac_ai/router/memory.py` | 對話記憶 `STORE`（最近 `MEMORY_TURNS`＝25 輪，程式執行期間一直保留；「它」的對象只看 `WAKE_SESSION_S` 內；原句、工具與成功與否、回覆摘要；非 `TOOLS_SCHEMA` 工具的參數不留），給雲端 user 訊息與「它」的對象守門 |
 | `mac_ai/router/search_client.py` | 長尾回答的網頁搜尋（Brave Search API，`urllib`）：query → 最多 5 筆摘錄；**只做網路與解析，不碰資料庫與子程序；金鑰 `BRAVE_API_KEY` 只在這裡讀、只放標頭；摘錄只活在記憶體**（[0022](docs/decisions/0022-web-answer.md)） |
 | `mac_ai/router/sources.py` | 回答後「要打開來源嗎？」的待決來源 `STORE`（記憶體、60 秒、每句開頭取走）與肯定回答的判斷 `is_yes` |
 | `mac_ai/router/tools.py` | `TOOLS_SCHEMA`（LLM 看得到的工具）與 `validate_tool_call`（唯一信任邊界） |
 | `mac_ai/router/actions.py` | 工具的分派：`AVAILABLE_FUNCTIONS`（`TOOLS_SCHEMA` 的工具）、`LOCAL_TOOLS`、`_dispatch`（記住剛開的瀏覽器／編輯器與網頁、前置失敗就略過）、`run_tool` |
 | `mac_ai/router/exec_context.py` | 執行基礎：`ExecContext`、前景的讀取（`front_context`／`front_app`／`front_site`，用到才讀、同句快取）、`mark_page`、外部指令逾時 `EXTERNAL_TIMEOUT_S`／`POLL_TIMEOUT_S`；不引用任何工具 |
 | `mac_ai/router/system_tools.py`、`browser_tools.py` | `TOOLS_SCHEMA` 的系統工具（開關 App、音量、亮度、深色模式／睡眠／鎖定、開專案；另有本機工具 `volume_step`：相對調整音量，只有 Fast Path 呼叫）與瀏覽器工具（開網址或搜尋、分頁操作、`TAB_BROWSERS`）；實際執行 `open -a`、`osascript`、`pmset` |
-| `mac_ai/router/screen_tools.py`、`chat_tools.py` | 讀畫面 `read_screen`（等網頁載入、`screencapture`、縮圖、本機 VL 或雲端）與 chat call `chat_reply` |
+| `mac_ai/router/screen_tools.py`、`chat_tools.py` | 讀畫面 `read_screen`（等網頁載入、`screencapture`、縮圖、本機 VL 或雲端）與 `chat_reply`（不呼叫模型，只標記這段需要雲端回話，[0037](docs/decisions/0037-three-tier-routing.md)） |
 | `mac_ai/router/proc.py` | 外部指令的共用呼叫 `_run`（逾時、結束碼、錯誤訊息）；只依賴標準庫 |
 | `mac_ai/router/pinyin.py` | 拼音比對（macOS ICU，ctypes）：點歌接受規則與偏好矯正共用；純文字處理 |
 | `mac_ai/router/llm_client.py` | `mlx_vlm.server` OpenAI 相容呼叫；連不上即熔斷 30 秒 |
