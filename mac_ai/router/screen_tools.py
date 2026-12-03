@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 from mac_ai import config
-from mac_ai.config import CLOUD_IMAGE_MAX_BYTES, CLOUD_VISION_TIMEOUT_S, VISION_TIMEOUT_S
+from mac_ai.config import CLOUD_IMAGE_MAX_BYTES, VISION_TIMEOUT_S
 from mac_ai.router import cloud_client
 from mac_ai.router.browser_tools import TAB_BROWSERS
 from mac_ai.router.exec_context import EXTERNAL_TIMEOUT_S, POLL_TIMEOUT_S, ExecContext
@@ -169,7 +169,7 @@ def _cloud_read_screen(ctx: ExecContext, step: dict, small: Path, tmp: Path, tar
         ]},
     ]
     try:
-        message = cloud_client.chat(messages, timeout=CLOUD_VISION_TIMEOUT_S, meta=meta)
+        message = cloud_client.chat(messages, meta=meta)
     except cloud_client.CloudError as e:
         print(f"☁️ 雲端看畫面失敗（{e}），改用本機")
         return None

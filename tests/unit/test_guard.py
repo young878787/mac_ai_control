@@ -45,3 +45,52 @@ def test_negated_command_rules(text, action):
 ])
 def test_true_negations_are_not_negated_commands(text):
     assert FastPathMatcher().match(r.normalize_utterance(text)) is None
+
+
+# ---------- 升級條件 needs_cloud（ADR 0037）：看本機規劃的結果決定要不要上雲端 ----------
+def _validated(tool_calls, utterance="x"):
+    from support.llm import tc
+    calls, rejected, _ = slow_path.validate_calls([tc(n, a) for n, a in tool_calls], utterance, None, None, set())
+    return calls, rejected
+
+
+@pytest.mark.parametrize("calls", [
+    [("chat_reply", {})],                                                                        # 只選 chat_reply
+    [("control_mac_app", {"app_name": "Safari", "action": "open"}), ("chat_reply", {})],         # 動作＋聊天：動作照做，雲端回話
+    [("adjust_screen_brightness", {"direction": "down", "steps": 3}), ("chat_reply", {})],
+])
+def test_needs_cloud_when_local_chose_chat_reply(calls):
+    assert slow_path.needs_cloud(calls) is True
+
+
+@pytest.mark.parametrize("message", [{"content": "今天辛苦了"}, {"tool_calls": []}, {}])  # 只回文字、空清單、什麼都沒有
+def test_needs_cloud_when_local_chose_nothing(message, monkeypatch):
+    from support.llm import llm_always
+    llm_always(monkeypatch, message)
+    calls, _, rejected = slow_path.plan_slow_path("往下")
+    assert calls == [] and rejected == [] and slow_path.needs_cloud(calls) is True
+
+
+@pytest.mark.parametrize("tool_calls,utterance", [
+    ([("web_search_or_open_url", {"query": "貓咪影片"})], "我想看貓咪影片"),     # 沒有搜尋字詞卻要開搜尋頁
+    ([("control_mac_app", {"app_name": "FooBarApp", "action": "open"})], "開那個"),  # 不在詞庫也沒安裝
+    ([("front_action", {"id": "scroll_down"})], "往下"),                           # 本機看不到雲端專用工具
+])
+def test_needs_cloud_when_every_local_call_is_rejected(tool_calls, utterance):
+    calls, rejected = _validated(tool_calls, utterance)
+    assert calls == [] and rejected and slow_path.needs_cloud(calls) is True
+
+
+@pytest.mark.parametrize("calls", [[], [("control_mac_app", {"app_name": "Safari", "action": "open"})]])
+def test_needs_cloud_when_local_llm_is_unavailable(calls):
+    assert slow_path.needs_cloud(calls, error=True) is True
+
+
+@pytest.mark.parametrize("calls", [
+    [("adjust_screen_brightness", {"direction": "down", "steps": 3})],
+    [("control_mac_app", {"app_name": "Safari", "action": "open"}), ("set_system_volume", {"level": 30})],
+    [("read_screen", {})],                                                    # 看畫面的結果本身就是回覆
+    [("web_search_or_open_url", {"query": "台北天氣"})],
+])
+def test_no_cloud_needed_when_local_chose_tools_without_chat_reply(calls):
+    assert slow_path.needs_cloud(calls) is False

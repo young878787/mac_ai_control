@@ -363,19 +363,18 @@ def test_tools_proposed_by_the_cloud_are_never_run(chat_cloud, sh, net, at_noon,
     assert home(music_db) == TAIPEI
 
 
-def test_breaker_open_uses_the_local_chat_without_tools(cloud, sh, net, at_noon, music_db, monkeypatch):
-    llm = FakeLLM(plan=[tc("read_screen")], chat="好～記住囉").install(monkeypatch)
+def test_breaker_open_uses_the_fixed_sentence_without_any_model(cloud, sh, net, at_noon, music_db, monkeypatch):
+    llm = FakeLLM(plan=[tc("read_screen")], chat="不該用到").install(monkeypatch)
     cloud_client._down_until = float("inf")
     out = say("我住台北")
-    assert llm.plans == [] and len(llm.chats) == 1 and out["replies"] == ["好～記住囉"] and cloud.requests == []
-    assert "已在背景記下使用者的居住地：臺北市" in llm.chats[0][0]["content"] and llm.chats[0][-1]["content"] == "我住台北"
-    assert out["steps"][0]["route"] == "local" and home(music_db) == TAIPEI
+    assert llm.calls == [] and cloud.requests == [] and out["replies"] == ["好～記住你住臺北市了，之後問天氣就查臺北市喔"]
+    assert out["steps"][0]["route"] == "local" and home(music_db) == TAIPEI  # 本機不聊天（ADR 0037）
 
 
-def test_no_cloud_uses_the_local_chat(sh, net, at_noon, music_db, monkeypatch):
-    llm = FakeLLM(plan=[tc("read_screen")], chat="好～").install(monkeypatch)
+def test_no_cloud_uses_the_fixed_sentence(sh, net, at_noon, music_db, monkeypatch):
+    llm = FakeLLM(plan=[tc("read_screen")], chat="不該用到").install(monkeypatch)
     out = say("我住台北")
-    assert llm.plans == [] and out["replies"] == ["好～"] and home(music_db) == TAIPEI
+    assert llm.calls == [] and out["replies"] == ["好～記住你住臺北市了，之後問天氣就查臺北市喔"] and home(music_db) == TAIPEI
 
 
 @pytest.mark.parametrize("setup", ["cloud_empty", "cloud_down", "local_error", "local_empty"])

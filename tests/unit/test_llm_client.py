@@ -64,19 +64,6 @@ def test_chat_request_body(monkeypatch):
     assert (captured["temperature"], captured["top_k"], captured["repetition_penalty"]) == (0.4, 50, 1.1)
 
 
-@pytest.mark.parametrize("raw,expected", [
-    ("思考過程</think>答案", "答案"),  # 實測：沒有開頭標籤也會洩漏
-    ("<think>想一想</think>答案", "答案"),
-    ("a</think>b</think>答案", "答案"),
-    ("答案", "答案"),
-    ("<think>沒有結束就被截斷", ""),
-    ("只有思考</think>", ""),
-])
-def test_strip_think(raw, expected):
-    from mac_ai.router.chat_tools import _strip_think
-    assert _strip_think(raw) == expected
-
-
 @pytest.mark.parametrize("message", [None, "text", ["x"]])
 def test_non_object_message_is_llm_error(monkeypatch, sh, message):
     monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout: io.BytesIO(json.dumps({"choices": [{"message": message}]}).encode()))

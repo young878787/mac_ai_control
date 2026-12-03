@@ -65,8 +65,6 @@ def _dispatch(name: str, args: dict, ctx: ExecContext) -> str:
         if ctx.failed & {"browser", "page"}:
             return _skipped(name)
         return read_screen(ctx)
-    if name == "chat_reply":
-        return chat_reply(ctx)
     if name in LOCAL_TOOLS:
         return LOCAL_TOOLS[name](ctx=ctx, **args)
     return AVAILABLE_FUNCTIONS[name](**args)

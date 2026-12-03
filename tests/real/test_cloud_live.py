@@ -199,7 +199,7 @@ def test_image_input_is_understood(tmp_path):
     for attempt in (1, 2):  # 2026-11-16 實測第一次曾逾時 15 秒、重跑 0.4 秒：偶發逾時重試一次並印出，不讓單次網路抖動判整組失敗
         cloud_client.reset()
         try:
-            msg = cloud_client.chat(messages, timeout=config.CLOUD_VISION_TIMEOUT_S, meta=meta)
+            msg = cloud_client.chat(messages, meta=meta)
             break
         except cloud_client.CloudError as e:
             print(f"\n看圖第 {attempt} 次失敗：{e}")

@@ -40,5 +40,10 @@ class Screen:
         return {"content": self.vl_reply}
 
     @property
+    def vision_calls(self):
+        """只算看圖的呼叫（不帶工具）；本機規劃的請求（帶工具）不算"""
+        return [m for m, kw in self.vl_messages if kw.get("tools") is False]
+
+    @property
     def names(self):
         return [c[0] for c in self.calls]

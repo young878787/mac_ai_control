@@ -162,12 +162,12 @@ def test_answer_is_remembered_but_snippets_and_urls_are_not(web, brave, sh):
     assert FIRST_URL not in json.dumps(memory.STORE.recent(), ensure_ascii=False)
 
 
-def test_second_call_uses_its_own_timeout(web, brave, sh, monkeypatch):
+def test_both_calls_use_the_safety_timeout(web, brave, sh, monkeypatch):
     seen = []
-    real = cloud_client.chat
-    monkeypatch.setattr(cloud_client, "chat", lambda *a, **kw: (seen.append(kw.get("timeout")), real(*a, **kw))[1])
+    real = cloud_client._post
+    monkeypatch.setattr(cloud_client, "_post", lambda url, key, body, timeout: (seen.append(timeout), real(url, key, body, timeout))[1])
     say(ASK)
-    assert seen == [None, config.WEB_ANSWER_TIMEOUT_S]  # 規劃用預設（CLOUD_TIMEOUT_S），回答用自己的
+    assert seen == [config.CLOUD_SAFETY_TIMEOUT_S] * 2  # 規劃與回答都只有保險逾時，長度由 token 上限控制（ADR 0037）
 
 
 def test_answer_call_has_a_large_token_cap_and_keeps_the_cloud_reasoning_effort(web, brave, sh):
@@ -350,8 +350,9 @@ def test_state_tools_are_still_dropped_in_info_questions(web, brave, sh):
 # ---------- G1 與熱路徑 ----------
 @pytest.mark.parametrize("text", ["不要查周杰倫是誰", "我不想知道周杰倫是誰", "剛剛查過周杰倫是誰了"])
 def test_negative_and_narrative_sentences_never_search(web, brave, sh, text):
-    out = say(text)
-    assert brave.calls == [] and web.requests == [] and out["replies"] == [slow_path.NO_ACTION_REPLY]
+    web.reply = {"tool_calls": [{"type": "function", "function": {"name": "web_answer", "arguments": '{"query":"周杰倫"}'}}]}
+    out = say(text)  # 有雲端：只聊天（ADR 0037），模型提的 web_answer 不執行
+    assert brave.calls == [] and len(web.requests) == 1 and out["replies"] == [slow_path.NO_ACTION_REPLY] and sh == []
 
 
 def test_fast_path_and_weather_never_touch_the_search_service(web, brave, sh):
@@ -506,7 +507,7 @@ def test_model_searches_the_web_but_sentence_is_local(utterance, query, tool):
     assert [n for n, _ in calls] == [tool] and reroutes[0].startswith("[Domain 導向]")
 
 
-# ---------- 回答逾時不連鎖熔斷（計畫 2026-11-24-weather-city-and-answer-timeout.md T1、T3；A2、A3）----------
+# ---------- 逾時不熔斷（回答那次見計畫 2026-11-24-weather-city-and-answer-timeout.md T1、T3；規劃那次見 ADR 0037）----------
 CHAT = "今天心情不錯"  # 交給雲端規劃、只回文字的句子
 
 
@@ -534,8 +535,9 @@ def test_answer_timeout_does_not_trip_the_breaker_and_the_next_sentence_still_us
     assert second["route"] == "cloud" and second["kind"] == "slow"
 
 
-def test_planning_timeout_still_trips_the_breaker(web, brave, sh, local):
+def test_planning_timeout_does_not_trip_the_breaker_either(web, brave, sh, local):
     web.reply = _timeout_on("plan")
     first = say(ASK)["steps"][0]
-    assert first["route"] == "local" and first["cloud"]["breaker"] == "tripped" and not cloud_client.available()
-    assert say(CHAT)["steps"][0]["route"] == "local"
+    assert first["route"] == "local" and first["cloud"]["breaker"] == "skipped" and cloud_client.available()
+    assert first["logs"][-1] == slow_path.NO_CLOUD_REPLY.format(ASK) and local.chats == []
+    assert say(CHAT)["steps"][0]["route"] == "cloud"

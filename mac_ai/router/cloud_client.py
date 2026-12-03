@@ -151,7 +151,7 @@ def split_chat_texts(tool_calls: list) -> Tuple[list, List[str]]:
 
 
 class CloudError(Exception):
-    """雲端無法使用（沒設定、熔斷、連線、逾時、HTTP 錯誤、格式錯誤）；呼叫端退回本機"""
+    """雲端無法使用（沒設定、熔斷、連線、逾時、HTTP 錯誤、格式錯誤）；呼叫端不改用本機模型聊天（ADR 0037）"""
 
 
 _down_until = 0.0  # time.monotonic()；之前不再呼叫雲端
@@ -217,12 +217,12 @@ def _post(url: str, key: str, body: dict, timeout: float) -> dict:
         return json.load(resp)
 
 
-def chat(messages: List[dict], *, tools: Optional[list] = None, timeout: float = config.CLOUD_TIMEOUT_S,
-         max_tokens: int = config.CLOUD_MAX_TOKENS, meta: Optional[dict] = None, trip_on_timeout: bool = True) -> dict:
+def chat(messages: List[dict], *, tools: Optional[list] = None, timeout: float = config.CLOUD_SAFETY_TIMEOUT_S,
+         max_tokens: int = config.CLOUD_MAX_TOKENS, meta: Optional[dict] = None) -> dict:
     """送一次請求，回傳第一個 choice 的 message（content 已清理）。meta 回填 model／status／total_ms／token 數，熔斷時記 breaker。
-    連線錯誤、逾時、429、5xx → 熔斷 BREAKER_COOLDOWN_S（meta["breaker"]="tripped"）；401／403 → 本次執行期間停用；都拋 CloudError。
-    trip_on_timeout=False：逾時只拋 CloudError、不熔斷（meta["breaker"]="skipped"）。依摘錄回答那次用：雲端單次變慢不該讓後面的句子
-    都改走本機（2026-11-24 實測，計畫 docs/plans/completed/2026-11-24-weather-city-and-answer-timeout.md §1.2）"""
+    長度由 max_tokens 控制，timeout 只是防連線卡死的保險值（ADR 0037）。
+    連線錯誤、429、5xx → 熔斷 BREAKER_COOLDOWN_S（meta["breaker"]="tripped"）；401／403 → 本次執行期間停用；都拋 CloudError。
+    逾時只拋 CloudError、不熔斷（meta["breaker"]="skipped"）：雲端單次變慢不該讓後面的句子都失去雲端"""
     global _down_until, _disabled
     meta = meta if meta is not None else {}
     s = settings()
@@ -257,7 +257,7 @@ def chat(messages: List[dict], *, tools: Optional[list] = None, timeout: float =
         raise CloudError(f"HTTP {code}") from None
     except (OSError, http.client.HTTPException) as e:  # 連線被拒、DNS、逾時（socket.timeout 是 OSError）
         meta["status"] = "timeout" if "timed out" in str(e) else "unavailable"
-        if meta["status"] == "timeout" and not trip_on_timeout:
+        if meta["status"] == "timeout":
             meta["breaker"] = "skipped"
         else:
             _down_until = time.monotonic() + config.BREAKER_COOLDOWN_S

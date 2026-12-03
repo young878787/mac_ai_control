@@ -26,16 +26,15 @@ class ExecContext:
     utterance: str = ""
     results: List[str] = field(default_factory=list)
     status: Optional[str] = None
-    chat_done: bool = False
     escalate: Optional[dict] = None  # 這一步的本機搜尋 0 筆、要轉交模型判斷：{"label", "scope"}（由 find_file 設定）
-    chat_hint: Optional[str] = None  # 轉交時給 chat call 的本機結果，避免模型假裝找到
     misheard: List[Tuple[str, str]] = field(default_factory=list)  # 整句的誤聽詞替換紀錄 (替換後, 原字)，還原原話查詢用
     normalized: str = ""  # 正規化後的整句（還原誤聽詞時要在裡面定位）
     front: Optional[context.FrontContext] = None  # 前景 App（第一次用到才讀，同句快取；見 front_context）
     front_loaded: bool = False
     front_host: Optional[str] = None  # 前景瀏覽器目前分頁的 host（None＝還沒讀；見 front_site）
     calls: List[Tuple[str, dict, bool]] = field(default_factory=list)  # 這一句執行過的工具 (名稱, 參數, 成功)；句尾寫進對話記憶
-    ai_reply: bool = False  # 這一句採用了模型寫的回覆（本機 chat call 或雲端文字）；聊天室主動展開的依據（見 pipeline.expand_reason）
+    cloud_calls: List[int] = field(default_factory=list)  # calls 裡由雲端規劃執行的索引；其餘是 fastpath（Fast Path 規則＋本機 LLM），雲端不能再用（slow_path.fastpath_tools）
+    ai_reply: bool = False  # 這一句採用了模型寫的回覆（雲端文字）；聊天室主動展開的依據（見 pipeline.expand_reason）
 
 
 def front_context(ctx: ExecContext, used: bool = True) -> Optional[context.FrontContext]:
