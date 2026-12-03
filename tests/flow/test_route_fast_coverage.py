@@ -1,4 +1,4 @@
-"""Fast Path 盤點與擴充（計畫 docs/plans/active/2026-12-03-fastpath-coverage.md §4）：每一項的應命中與不應命中。
+"""Fast Path 盤點與擴充（計畫 docs/plans/completed/2026-12-03-fastpath-coverage.md §4）：每一項的應命中與不應命中。
 只看 match() 的結果（純比對、不碰 LLM、不執行工具）；工具本身的行為在各自的單元測試"""
 import pytest
 

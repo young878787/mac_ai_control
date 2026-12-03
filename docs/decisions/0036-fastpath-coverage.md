@@ -2,7 +2,7 @@
 
 - 狀態：採用（修改 [0007](0007-no-model-for-negation.md) 的提問守門：Fast Path 多一個客氣請求的窄例外）
 - 日期：2026-12-03
-- 來源：[Fast Path 盤點、修正與擴充計畫](../plans/active/2026-12-03-fastpath-coverage.md)；使用者 2026-12-03 的決定
+- 來源：[Fast Path 盤點、修正與擴充計畫](../plans/completed/2026-12-03-fastpath-coverage.md)；使用者 2026-12-03 的決定
 
 ## 背景
 

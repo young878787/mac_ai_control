@@ -1,4 +1,4 @@
-"""volume_step（相對音量，計畫 docs/plans/active/2026-12-03-fastpath-coverage.md E5）：用假的 _run 驗證逾時、0～100 夾限、靜音處理與讀不到音量；
+"""volume_step（相對音量，計畫 docs/plans/completed/2026-12-03-fastpath-coverage.md E5）：用假的 _run 驗證逾時、0～100 夾限、靜音處理與讀不到音量；
 本機工具：只有 Fast Path 呼叫，LLM 看不到"""
 import pytest
 
