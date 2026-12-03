@@ -16,8 +16,8 @@ flowchart TD
     Worker -- "dict" --> Choice["process_choice → pick_choice"]
     ProcessVoice --> Norm["normalize_utterance"] --> Split["split_clauses"] --> Match{"逐子句<br/>FastPathMatcher.match"}
     Match -- "命中" --> Fast["fast 步驟 → pipeline._run_match → run_tool"]
-    Match -- "未命中" --> Slow["slow 段 → execute_slow_path_llm"]
-    Fast -- "find_file 0 筆且沒有本機證據" --> Escalate["轉交：瀏覽器在前景 → context_search<br/>否則 Slow Path local_miss（雲端優先）"]
+    Match -- "未命中" --> Slow["slow 段 → execute_slow_path_llm<br/>本機 LLM 先，needs_cloud 才上雲端"]
+    Fast -- "find_file 0 筆且沒有本機證據" --> Escalate["轉交：瀏覽器在前景 → context_search<br/>否則 Slow Path local_miss"]
     Fast --> Run["actions.run_tool → _dispatch"]
     Slow --> Run
     Escalate --> Run
@@ -82,15 +82,15 @@ flowchart TD
    - **fast** → `pipeline._run_match` → `run_tool`（逐個動作）
      - `find_file` 0 筆且不是 `local_only` → `ctx.escalate` → `_escalate_to_llm`（查詢用原話＋`restore_misheard`）
        - 前景是瀏覽器 → `context_search`（不問模型）
-       - 否則 → `execute_slow_path_llm(local_miss=…)`（有雲端金鑰走雲端規劃，否則本機 LLM）；LLMError → `local_miss_reply`
+       - 否則 → `execute_slow_path_llm(local_miss=…)`（本機 LLM 先，需要時才上雲端，見 D）；LLMError → `local_miss_reply`
      - `remember_home`（「我住 X」，已在背景記下居住地）→ `ctx.escalate`（kind chat）→ `execute_chat_only`：同一步只聊天，模型提出的工具一律不執行（見 G）
      - `web_answer` 兩把金鑰都沒有 → `ctx.escalate`（kind slow）→ `_escalate_to_llm` 用 `match(answer=False)` 重比：命中就走舊路線（開網頁、找檔案），沒命中交給本機 Slow Path
-   - **slow** → `execute_slow_path_llm`（送原句，不是 canonicalize 後的）
+   - **slow** → `execute_slow_path_llm`（送原句，不是 canonicalize 後的）：本機 LLM 先規劃並執行，`needs_cloud` 成立才上雲端，雲端不能再用這一句前面 Fast 步驟與本機用過的工具；沒有雲端時回錯誤，不改用本機模型聊天（見 D，[0037](../decisions/0037-three-tier-routing.md)）
      - LLMError → `_recover_slow_segment`：`match(candidates=True)` 有候選才執行，否則回「AI 無法使用」
    - `step["status"] = _step_status`：`ctx.status` 優先，再看結果字串前綴（❌⚠️ → exec_failed、⏭️ → skipped）。
    - fast 步驟成功、沒有轉交、而且有分類結果 → `record_explicit_search`（明說範圍的找／搜尋記一筆統計，見 I）。
-5. `memory.STORE.add`（原句、工具與成敗、回覆）→ 回傳 `{stages, steps, replies, total_ms}`，有 expand 才帶。
-6. `expand_reason`（聊天室主動展開，只看這一句的 ctx）：`read_screen` 成功 → screen；`ctx.ai_reply`（本機 chat call 或被採用的雲端文字）→ chat；動作數（`ctx.calls` 不含 `chat_reply`）≥ `EXPAND_MIN_ACTIONS`，或回覆總字數 > `EXPAND_REPLY_CHARS` → complex；都不是就沒有 expand。
+5. `memory.STORE.add`（原句、工具與成敗、回覆；只有 Fast 命中、沒有回話的句子也記；最多 `MEMORY_TURNS`（25 輪），程式執行期間一直保留）→ 回傳 `{stages, steps, replies, total_ms}`，有 expand 才帶。
+6. `expand_reason`（聊天室主動展開，只看這一句的 ctx）：`read_screen` 成功 → screen；`ctx.ai_reply`（被採用的雲端文字）→ chat；動作數（`ctx.calls` 不含 `chat_reply`）≥ `EXPAND_MIN_ACTIONS`，或回覆總字數 > `EXPAND_REPLY_CHARS` → complex；都不是就沒有 expand。
 
 ## E. 執行
 
@@ -102,7 +102,7 @@ flowchart TD
 - `web_search`／`browser_tab`／`open_project`／`read_screen`：前置失敗就 ⏭️ 略過；對象依序是明說 → 同句剛開 → 前景 → 預設。
 - `LOCAL_TOOLS`（`open_folder`、`find_file`、`federated_search`、`pick_choice`、`context_search`、`front_action`、`play_media`、`music_replace`、`music_feedback`、`music_top`、`get_weather`、`remember_home`、`volume_step`）→ 依功能在 `find_tools`、`front_tools`、`music_tools`、`answer_tools`、`system_tools`（由 `local_actions` 登錄）。
 - `front_action` → `native.py`（視窗、選單、按鈕、App 指令；最後才送按鍵，送前重讀前景 pid）。
-- `read_screen` → `screencapture`；雲端路線且 `CLOUD_VISION_ENABLED` 時，看圖走雲端。
+- `read_screen` → `screencapture`；由雲端規劃（雲端路線）且 `CLOUD_VISION_ENABLED` 時，看圖走雲端；本機規劃或補救的 `read_screen` 用本機 VL。
 
 結果 → result 事件 →（`--ui`）`ui_bus` WebSocket :8766 → `desktop/main/`（`bus.js` 是唯一持有連線與 token 的地方）：
 
@@ -175,7 +175,7 @@ flowchart TD
 - 預設縣市：居住地 `profile.home_city` → 最近 90 天明說次數最多（同票取最近）→ 全部歷史 → 冷啟動。用預設補上的縣市不記。`step["weather"]` 記 `default`（`home`／`stats`）。
 - 居住地只記使用者明說的（`source`：`said`＝我住 X、`cold_start_reply`＝冷啟動後回答的縣市），再說一次就覆寫；只在本機，不送雲端、不進對話記憶。
 - 冷啟動接續：待答在每句開頭取走，下一句不是縣市回答（或有兩個以上子句、超過 60 秒）就作廢。
-- 「我住 X」（`remember_home`）：寫居住地與統計，結果行只進 log；接著 `execute_chat_only` 只聊天。有雲端走雲端規劃，user 訊息最後附 `<note>`，丟棄所有工具呼叫（`step["chat_dropped"]`）；沒有雲端或熔斷走本機 `chat_reply`（`chat_hint`＝note，不帶工具）；模型沒給文字回固定句。資料庫還沒準備好：回 ⚠️，不說已記住。
+- 「我住 X」（`remember_home`）：寫居住地與統計，結果行只進 log；接著 `execute_chat_only` 只聊天。有雲端走雲端規劃，user 訊息最後附 `<note>`，丟棄所有工具呼叫（`step["chat_dropped"]`）；沒有雲端、熔斷或雲端沒給文字回固定句，不呼叫本機模型（[0037](../decisions/0037-three-tier-routing.md)）。資料庫還沒準備好：回 ⚠️，不說已記住。
 - 氣象署的 36 小時資料在凌晨問明天、中午問明晚時沒有那個時段，視同失敗改查 Open-Meteo。
 - 錯誤只留分類（timeout、network、http_NNN、bad_json、bad_format、no_data），不含金鑰、網址與回應內容；每個來源各自逾時 `WEATHER_TIMEOUT_S`。
 - 資料庫還沒準備好：明說縣市照常回答、不記；沒說縣市當冷啟動。
@@ -184,12 +184,12 @@ flowchart TD
 
 階段：入口由比對階段（純函式）或雲端規劃決定；搜尋、回答與來源追問是執行階段（`command_worker` 執行緒）。決策見 [0022](../decisions/0022-web-answer.md)、[0023](../decisions/0023-query-routing.md)。
 
-兩條入口：會變的事實與查／找＋問句由 Fast Path 直接產生 `web_answer`（不經規劃）；其他問句在雲端規劃時由模型選。`match()` 不看金鑰，缺金鑰怎麼退回由 `web_answer` 執行時決定（見 I）。
+兩條入口：會變的事實與查／找＋問句由 Fast Path 直接產生 `web_answer`（不經規劃）；其他問句在本機 LLM 升級到雲端後（`needs_cloud`），由雲端模型選；同一句已經開過搜尋頁時 `web_answer` 被封鎖（網路查詢類算同一個工具）。`match()` 不看金鑰，缺金鑰怎麼退回由 `web_answer` 執行時決定（見 I）。
 
 ```mermaid
 flowchart TD
     FastHit["Fast Path：會變的事實、查／找＋問句"] --> Brave
-    Question["Fast Path 沒命中、守門沒擋的問句"] --> CloudPlan[["雲端規劃（工具含 web_answer）"]]
+    Question["Fast Path 沒命中、守門沒擋的問句<br/>本機 LLM 判斷不了才升級"] --> CloudPlan[["雲端規劃（工具含 web_answer）"]]
     CloudPlan -- "只回文字、原句是會變的事實" --> Brave
     CloudPlan -- "模型呼叫 web_answer" --> Validate{"validate_calls：answer_mode"}
     Validate -- "原句明說要看畫面" --> OpenPage["改成 web_search_or_open_url → 開 Google 頁（照舊）"]
@@ -205,7 +205,7 @@ flowchart TD
 ```
 
 - 待決來源在每句開頭 `sources.STORE.take()`（取走就清掉），所以下一句不是肯定回答就作廢；沒有待決時，「好」照平常的路由走。
-- 摘錄只在這次呼叫的記憶體裡：不寫 log、不進資料庫與對話記憶；送雲端的只有標題、摘要與網頁日期（`date` 屬性，Brave 的 `page_age`；XML 跳脫、不含網址）。回答那次推理照雲端設定（`low`），`max_tokens`＝`WEB_ANSWER_MAX_TOKENS`（4096），逾時 `WEB_ANSWER_TIMEOUT_S`（10 秒）。這次逾時不熔斷（`trip_on_timeout=False`，meta `breaker`＝`skipped`），下一句照常走雲端；連線失敗、429、5xx 照舊熔斷（[0024](../decisions/0024-home-city-and-answer-timeout.md)）。
+- 摘錄只在這次呼叫的記憶體裡：不寫 log、不進資料庫與對話記憶；送雲端的只有標題、摘要與網頁日期（`date` 屬性，Brave 的 `page_age`；XML 跳脫、不含網址）。回答那次推理照雲端設定（`low`），`max_tokens`＝`WEB_ANSWER_MAX_TOKENS`（4096），逾時是雲端共用的保險逾時 `CLOUD_SAFETY_TIMEOUT_S`（60 秒）。逾時不熔斷（meta `breaker`＝`skipped`），下一句照常走雲端；連線失敗、429、5xx 照舊熔斷（[0024](../decisions/0024-home-city-and-answer-timeout.md)、[0037](../decisions/0037-three-tier-routing.md)）。
 - 延遲與錯誤分類記在 `step["web"]`（`search_ms`、`results`、`freshness`、`fresh_retry`、`answer_ms`、`cloud`（含 `finish_reason`）、`error`），寫進 `commands.jsonl`。
 
 ## I. 查詢路由與聯合搜尋

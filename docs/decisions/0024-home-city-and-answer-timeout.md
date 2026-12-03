@@ -1,6 +1,6 @@
 # 0024 居住地常駐資料、天氣冷啟動接續、依摘錄回答逾時不熔斷
 
-- 狀態：採用（修改 [0021](0021-weather-answer.md) 第 2、5 條，[0022](0022-web-answer.md)「後果」的延遲，[0009](0009-cloud-optional.md) 第 1 條；補註 [0019](0019-music-play.md) 第 8 條）
+- 狀態：採用（修改 [0021](0021-weather-answer.md) 第 2、5 條，[0022](0022-web-answer.md)「後果」的延遲，[0009](0009-cloud-optional.md) 第 1 條；補註 [0019](0019-music-play.md) 第 8 條；第 4、7、8 條被 [0037](0037-three-tier-routing.md) 修改）
 - 日期：2026-11-25
 - 來源：[計畫書](../plans/completed/2026-11-24-weather-city-and-answer-timeout.md) §2（C1～C6、T1～T4）、§3、§10；使用者 2026-11-24 的決定，2026-11-25 接受 R1 結果並結案
 
@@ -40,7 +40,7 @@
      - 資料庫還沒準備好或寫入失敗：回 ⚠️，提示與固定句都不說已記住。
    - `pipeline._escalate_to_llm` 的 `chat` → `slow_path.execute_chat_only`。同一步只聊天，原句照原樣送出：
      - **有雲端**：走雲端規劃，user 訊息最後附 `<note>已在背景記下…</note>`（system prompt 與工具不變，紅線 2）。**丟棄模型提出的所有工具呼叫**（記在 `step["chat_dropped"]`），只採用文字。
-     - **沒有雲端、熔斷或雲端失敗**：本機 `chat_reply`，`chat_hint` 帶同一段 note，不帶工具。
+     - **沒有雲端、熔斷或雲端失敗**：本機 `chat_reply`，`chat_hint` 帶同一段 note，不帶工具。（**被 [0037](0037-three-tier-routing.md) 修改**：不呼叫本機模型，直接回固定句。）
      - 模型沒給文字或失敗：回固定句「好～記住你住X了，之後問天氣就查X喔」（`chat_reply(fallback=…)`，只有程式內部能傳）。
 5. **「我住 X」＋天氣**（C3）：
    - 「我住 X」後面接天氣窄規則（我住台北幫我查台北的天氣、我住台北明天天氣如何）→ `get_weather(city=X, set_home="said")`。
@@ -49,12 +49,12 @@
    - 句首可以先有語氣詞：那麼、好那、那、好、嗯、欸、對了。
    - 語氣詞後面一定要接幫我、查／告訴我、縣市或時間才收。「好天氣」「那天氣」是感嘆，不收。
    - 只用在天氣規則，不動 `canonicalize_clause`。
-7. **依摘錄回答那次逾時不熔斷**（T1、T3，修改 0009 第 1 條）：
+7. **依摘錄回答那次逾時不熔斷**（T1、T3，修改 0009 第 1 條；**被 [0037](0037-three-tier-routing.md) 修改**：所有雲端呼叫逾時都不熔斷，`trip_on_timeout` 拿掉）：
    - `cloud_client.chat(…, trip_on_timeout=True)`，預設行為不變。
    - 只有 `web_answer` 的回答呼叫傳 `False`：逾時只拋 `CloudError`，不設熔斷。
    - 連線失敗、429、5xx，以及規劃那次（`plan_cloud`）的逾時，照舊熔斷 30 秒。
    - 雲端呼叫的 meta 記 `breaker`（`tripped`／`skipped`），`commands.jsonl` 看得出這次有沒有熔斷。
-8. **依摘錄回答的逾時上限 `WEB_ANSWER_TIMEOUT_S` 6 → 10 秒**（T2，修改 0022「後果」的延遲）。推理強度維持 `low`（0022 W26）。
+8. **依摘錄回答的逾時上限 `WEB_ANSWER_TIMEOUT_S` 6 → 10 秒**（T2，修改 0022「後果」的延遲；**被 [0037](0037-three-tier-routing.md) 修改**：改用 60 秒保險逾時 `CLOUD_SAFETY_TIMEOUT_S`）。推理強度維持 `low`（0022 W26）。
 9. **預測題**（明天台股會怎麼樣）維持 `web_answer`（搜尋＋AI 彙總），不另加分流規則（T4）。
 
 ## 後果

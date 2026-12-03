@@ -45,12 +45,12 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 1. 常見指令先加 Fast Path 規則（`fast_path.py` 的 `_r_*`），不加 LLM 工具。Fast Path、`match()`、`classify_query`、`completeness` 不碰網路、LLM、子程序，也不讀前景。（0001、0003）〔擋：`rule:hot-path-no-io`、`contract:C4`〕
 2. `SYSTEM_PROMPT`＋`TOOLS_SCHEMA` 逐字穩定、不增大；動態資訊只放 user 訊息；LLM 呼叫只走 `llm_client._llm`。（0002）〔擋：`rule:prompt-prefix-immutable`、`rule:urlopen-only-in-clients`、`test:tests/unit/test_tools.py`〕
 3. 改 Fast Path 規則會連動端點偵測：要跑 `test_completeness.py`、`test_endpoint.py`。（0003）
-4. 安全守門在最前面：否定、敘述、提問不走 Fast；否定或敘述交給 Slow 後也不呼叫任何模型（G1）。放寬守門前先列誤觸發案例。（0007；天氣、會變的事實、查／找＋問句只豁免提問這一關，見 0021、0023；「可以／能不能／可不可以／能＋幫我／把…＋嗎」去掉頭尾後整句命中其他規則才算，見 0036）〔擋：`test:tests/unit/test_guard.py`、`test:tests/flow/test_route_guard.py`、`test:tests/flow/test_route_fast_coverage.py`〕
+4. 安全守門在最前面：否定、敘述、提問不走 Fast；否定或敘述交給 Slow 後不執行任何工具、不呼叫本機 LLM；有雲端時只做不帶工具的聊天（`claims_done` 擋完成宣稱），沒有雲端回固定句（G1）。放寬守門前先列誤觸發案例。（0007、0037；天氣、會變的事實、查／找＋問句只豁免提問這一關，見 0021、0023；「可以／能不能／可不可以／能＋幫我／把…＋嗎」去掉頭尾後整句命中其他規則才算，見 0036）〔擋：`test:tests/unit/test_guard.py`、`test:tests/flow/test_route_guard.py`、`test:tests/flow/test_route_fast_coverage.py`〕
 5. `validate_tool_call` 是唯一的信任邊界；LLM 編出來的名稱不能直接 `open -a`。本機工具對 LLM 保持看不到（雲端只有 `front_action`、`site_search` 兩個例外，有 `BRAVE_API_KEY` 時多 `web_answer`）。（0011、0022）〔擋：`test:tests/unit/test_tools.py`〕
 6. 找檔案預設只在 Finder 顯示，危險檔一律只顯示，範圍限家目錄。（0005）〔擋：`test:tests/unit/test_find.py`〕
 7. 對象順序固定：明說 → 同句剛開 → 前景 → 預設；讀不到就退回預設，不猜。（0006）〔擋：`test:tests/flow/test_route_context.py`〕
 8. 常用功能走 `front_action`→`native.py`；送按鍵只允許 ⌘ 組合鍵與翻頁鍵，媒體鍵只允許 play／next／previous；不任意打字、不放結束程式或刪除類。（0008、0019）〔擋：`test:tests/unit/test_native.py`、`test:tests/unit/test_context.py`〕
-9. 雲端只用在 Slow Path 規劃（與長尾回答的第二次不帶工具的呼叫），失敗退回本機；不能繞過任何守門，不能謊稱已執行。（0009、0022）〔擋：`test:tests/flow/test_route_cloud.py`〕
+9. 雲端只用在 Slow Path：本機 LLM 先規劃，`needs_cloud` 成立才上雲端（與長尾回答的第二次不帶工具的呼叫）；同一句 fastpath 用過的工具雲端不能再用；沒有雲端或失敗不退回本機聊天，回錯誤；不能繞過任何守門，不能謊稱已執行。（0009、0022、0037）〔擋：`test:tests/flow/test_route_cloud.py`〕
 10. 金鑰只在 `cloud_client`（`AI_API_KEY`）、`search_client`（`BRAVE_API_KEY`）、`get_weather`（`CWA_API_KEY`）讀，不進 `os.environ`、log 或錯誤訊息；搜尋摘錄與結果的標題、網址不寫 log、資料庫與對話記憶。（0010、0021、0022）〔擋：`rule:secret-read-scope`、`rule:no-environ-write`〕
 11. 結果字串前綴 ✅／❌／⚠️／⏭️ 決定 status，不要把失敗寫成 ✅。送 LLM 的永遠是原句。
 12. 外部指令一律設逾時；`command_worker` 是單執行緒，不加長時間阻塞。效能主張要附實測數字。〔擋：`rule:subprocess-needs-timeout`、`rule:no-sleep-in-router`〕

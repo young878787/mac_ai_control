@@ -14,7 +14,7 @@
                                   ┌───────────────────────┴───────────────────────┐
                                   ▼                                               ▼
                     Fast Path：詞典／規則直接比對                 Slow Path：LLM 規劃工具呼叫
-                    （不需 LLM，LLM 掛掉仍可用）                  雲端優先（有金鑰時），失敗退回本機
+                    （不需 LLM，LLM 掛掉仍可用）                  本機 LLM 先，需要時才上雲端
                                                                   （本機：mlx_vlm.server，HTTP :8080）
                                   └───────────────────────┬───────────────────────┘
                                                           ▼
@@ -23,7 +23,7 @@
 
 - **語音辨識**交給 [macos-stt](#感謝)，它會呼叫 Apple 內建的 `SFSpeechRecognizer`，不需下載模型。也可以改用本機的 X-ASR（備用引擎，比較不準，Windows 的預設），見[備用辨識引擎](#備用辨識引擎x-asrwindows-預設)。
 - **語言模型**使用 `mlx_vlm.server` 載入的本地模型（預設 `AI_models/LFM3-VL-2B-MLX-4bit`）。
-- **雲端模型**（選用）：Slow Path 有金鑰時先問雲端（OpenAI 相容的 LiteLLM proxy），失敗、逾時、熔斷時同一步退回本機模型。雲端與本機用同一套驗證，雲端也不能繞過否定／敘述句守門；雲端另外多兩個工具：對目前視窗執行常用功能（「再往下」）與站內搜尋；有 `BRAVE_API_KEY` 時再多一個上網查證回答（見「長尾問題直接回答」）。
+- **雲端模型**（選用）：Slow Path 先由本機 LLM 選工具，本機判斷不了（選了聊天、沒選工具、選的全被拒絕、本機壞了）而且有金鑰時才問雲端（OpenAI 相容的 LiteLLM proxy）；同一句本機已用過的工具雲端不再執行。否定／敘述句有雲端時只聊天、不執行任何動作。沒有雲端或雲端失敗時不改用本機模型聊天，回「⚠️ 沒有雲端 AI，這句沒有處理」。雲端與本機用同一套驗證，雲端也不能繞過否定／敘述句守門；雲端另外多兩個工具：對目前視窗執行常用功能（「再往下」）與站內搜尋；有 `BRAVE_API_KEY` 時再多一個上網查證回答（見「長尾問題直接回答」）。
 - 模型不可用時，Fast Path 仍能執行常見指令。
 
 ## 需要搭配 macos-stt
@@ -147,7 +147,7 @@ cp .env.example .env && chmod 600 .env    # 然後編輯 .env，填入 AI_API_KE
 | `CWA_API_KEY` | 選用：中央氣象署開放資料授權碼（免費）。**有填＝天氣先查氣象署，失敗改查 Open-Meteo；留空＝只用免金鑰的 Open-Meteo** |
 
 - `.env` 不入版控，程式只讀不寫；金鑰不會放進環境變數，也不會傳給 `mlx_vlm`、STT、Electron 子程序，紀錄與錯誤訊息都不含金鑰。
-- 會送到雲端的內容：Slow Path 的原句、前景 App 名稱、最近 5 輪對話摘要（60 秒內，含執行過的工具）；說「看畫面並翻譯／解釋／除錯」這類由雲端規劃的看畫面，會把縮小的**螢幕截圖**送到雲端（`config.CLOUD_VISION_ENABLED` 可關閉）。「找我的 X」本機 0 筆後的轉交，有雲端金鑰時也會送原句與「本機沒有名為 X 的檔案」到雲端。Fast Path 的其他指令、否定／敘述句（G1）不送雲端。長尾問題直接回答（兩把金鑰都有時，包括 Fast Path 直接判斷的會變的事實）另外會：把搜尋關鍵字（只有關鍵字，不含原句）送到 Brave、把原句與搜尋結果的標題與摘要（不含網址）送到雲端。沒說範圍的「搜尋 X」有 `BRAVE_API_KEY` 時會把 X 送到 Brave。
+- 會送到雲端的內容：Slow Path 的原句、前景 App 名稱、最近 25 輪對話摘要（程式執行期間一直保留，含執行過的工具）；說「看畫面並翻譯／解釋／除錯」這類由雲端規劃的看畫面，會把縮小的**螢幕截圖**送到雲端（`config.CLOUD_VISION_ENABLED` 可關閉）。「找我的 X」本機 0 筆後的轉交，有雲端金鑰時也會送原句與「本機沒有名為 X 的檔案」到雲端。Fast Path 的其他指令、本機 LLM 自己做完的句子不送雲端；否定／敘述句（G1）有雲端時會送原句聊天（不執行任何動作）。長尾問題直接回答（兩把金鑰都有時，包括 Fast Path 直接判斷的會變的事實）另外會：把搜尋關鍵字（只有關鍵字，不含原句）送到 Brave、把原句與搜尋結果的標題與摘要（不含網址）送到雲端。沒說範圍的「搜尋 X」有 `BRAVE_API_KEY` 時會把 X 送到 Brave。
 - `config.CLOUD_ENABLED = False` 可整個關閉雲端。啟動時會印一行雲端狀態。
 
 ### 4-1. 準備語音活動偵測模型（Silero VAD）
@@ -436,7 +436,7 @@ GitHub Actions（`.github/workflows/lint.yml`）在 push 與 PR 時跑上面這�
 | `mac_ai/services.py` | 背景服務的啟動、就緒檢查與關閉 |
 | `mac_ai/wake.py` | 喚醒詞閘門與會話 |
 | `mac_ai/ui_bus.py` | 桌面角色的事件匯流排（本機 WebSocket） |
-| `mac_ai/router/` | 路由與執行。流程：`normalize.py` 正規化 → `pipeline.py` 切句並依序走 `fast_path.py`（只比對、不執行）或 `slow_path.py`（雲端優先，退回本機；`cloud_client.py`、`llm_client.py`、`memory.py`）→ `actions.py` 分派工具 |
+| `mac_ai/router/` | 路由與執行。流程：`normalize.py` 正規化 → `pipeline.py` 切句並依序走 `fast_path.py`（只比對、不執行）或 `slow_path.py`（本機 LLM 先，需要時才上雲端；`cloud_client.py`、`llm_client.py`、`memory.py`）→ `actions.py` 分派工具 |
 | 〃 工具 | 依功能分在 `system_tools.py`、`browser_tools.py`、`front_tools.py`、`screen_tools.py`、`find_tools.py`、`music_tools.py`、`answer_tools.py`、`chat_tools.py`；本機工具由 `local_actions.py` 登錄，`exec_context.py` 是同一句共用的執行狀態 |
 | 〃 判斷與資料 | 找東西的範圍判斷 `domain.py`＋`action_plan.py`、查詢分類 `query_intent.py`、App／專案目錄 `catalog.py`、選擇清單 `choices.py`、前景讀取 `context.py`、底層操作 `native.py`；外部服務 `youtube_client.py`、`weather_client.py`、`search_client.py`（來源追問 `sources.py`）；偏好 `music_prefs.py`、`weather_prefs.py`、`search_prefs.py`、`profile_store.py`（居住地） |
 | `mac_ai/db/` | 偏好資料庫（`data/music.sqlite3`，點歌、天氣常問縣市、常搜名詞共用）的建立、備份與升級（Alembic migration）、從事件重算詞表（`rebuild.py`） |

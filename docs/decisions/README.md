@@ -14,9 +14,9 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0004](0004-wake-session.md) | 喚醒詞與 60 秒滑動會話；桌面角色用 Electron | 採用 | 語音 | — | `test:tests/unit/test_wake.py` |
 | [0005](0005-local-first-find.md) | 找東西本機優先，找不到才轉交模型 | 採用 | 找檔案 | 0023 | `test:tests/unit/test_find.py`、`test:tests/flow/test_route_find.py` |
 | [0006](0006-front-window-target.md) | 以前景視窗為對象；「按鈕」＝常用功能 | 採用 | 前景 | — | `test:tests/unit/test_context.py`、`test:tests/flow/test_route_context.py` |
-| [0007](0007-no-model-for-negation.md) | 否定或敘述句不呼叫任何模型（G1） | 採用 | 路由 | 0036 | `test:tests/unit/test_guard.py`、`test:tests/flow/test_route_guard.py` |
+| [0007](0007-no-model-for-negation.md) | 否定或敘述句不呼叫任何模型（G1） | 採用 | 路由 | 0036、0037 | `test:tests/unit/test_guard.py`、`test:tests/flow/test_route_guard.py` |
 | [0008](0008-native-front-action.md) | 常用功能以底層 API 直接執行（native.py） | 採用 | 前景 | — | `test:tests/unit/test_native.py`、`test:tests/unit/test_context.py` |
-| [0009](0009-cloud-optional.md) | 雲端是選用的加分：Slow Path 先問雲端，失敗退回本機 | 採用 | 雲端 | 0024 | `test:tests/flow/test_route_cloud.py` |
+| [0009](0009-cloud-optional.md) | 雲端是選用的加分：Slow Path 先問雲端，失敗退回本機 | 採用 | 雲端 | 0024、0037 | `test:tests/flow/test_route_cloud.py` |
 | [0010](0010-cloud-key-handling.md) | 雲端設定放 .env，金鑰只在 cloud_client 讀 | 採用 | 雲端 | — | `rule:secret-read-scope`、`rule:no-environ-write` |
 | [0011](0011-cloud-tools-and-site-open.md) | 雲端專用工具 front_action／site_search；開網站「只放寬」 | 採用 | 雲端 | 0022 | `test:tests/flow/test_route_cloud.py` |
 | [0012](0012-chat-window-expand.md) | 聊天室是獨立視窗，主動展開不搶焦點 | 採用 | 桌面 | — | `eslint:no-window-show`、`test:tests/flow/test_route_expand.py` |
@@ -31,7 +31,7 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0021](0021-weather-answer.md) | 天氣直接回答：開網頁或回答由規則決定、氣象署→Open-Meteo 備援、常問縣市 | 採用 | 回答 | 0023、0024 | `test:tests/flow/test_route_weather.py`、`rule:secret-read-scope` |
 | [0022](0022-web-answer.md) | 長尾問題直接回答：Brave 搜尋＋雲端依摘錄回答，失敗退回開網頁 | 採用 | 回答 | 0023、0024 | `test:tests/flow/test_route_web_answer.py`、`rule:secret-read-scope` |
 | [0023](0023-query-routing.md) | 「查」的統一路由：一個分類點、會變的事實一律查證、沒說範圍時聯合搜尋 | 採用 | 路由 | — | `test:tests/unit/test_query_intent.py`、`test:tests/unit/test_routing_snapshot.py` |
-| [0024](0024-home-city-and-answer-timeout.md) | 居住地常駐資料、天氣冷啟動接續、依摘錄回答逾時不熔斷 | 採用 | 回答 | — | `test:tests/unit/test_profile_store.py`、`test:tests/unit/test_weather_followup.py` |
+| [0024](0024-home-city-and-answer-timeout.md) | 居住地常駐資料、天氣冷啟動接續、依摘錄回答逾時不熔斷 | 採用 | 回答 | 0037 | `test:tests/unit/test_profile_store.py`、`test:tests/unit/test_weather_followup.py` |
 | [0025](0025-static-checks.md) | 靜態檢查分工：Ruff、ESLint 自訂規則、ast-grep 專案規則 | 採用 | 工具鏈 | — | `test:rule-tests`、`rule:subprocess-needs-timeout`、`rule:no-sleep-in-router`、`eslint:bus-loopback-only`、`eslint:secure-web-preferences`、`eslint:ipc-channel-literal` |
 | [0026](0026-import-linter.md) | import-linter：Python 模組依賴契約 | 採用 | 工具鏈 | — | `contract:C1`、`contract:C2`、`contract:C3`、`contract:C4`、`contract:C5` |
 | [0027](0027-flow-docs.md) | flows 文件規範：流程檔與結構檔、Mermaid 寫法、自動檢查 | 採用 | 文件 | — | `test:tests/unit/test_docs_flows.py` |
@@ -44,3 +44,4 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0034](0034-model-agnostic-frontend.md) | 前端不寫死模型：lint 擋常值，換名模型測試擋執行時的寫死 | 採用 | 桌面 | — | `eslint:model-agnostic`、`test:desktop/test/model-agnostic.test.js` |
 | [0035](0035-smart-turn.md) | 端點偵測可接 smart-turn（預設關） | 採用 | 語音 | — | `test:tests/unit/test_smart_turn.py`、`test:tests/unit/test_endpoint_turn.py` |
 | [0036](0036-fastpath-coverage.md) | Fast Path 擴充：只收沒歧義的說法，客氣請求放寬提問守門 | 採用 | 路由 | — | `test:tests/flow/test_route_fast_coverage.py`、`test:tests/unit/test_volume_step.py` |
+| [0037](0037-three-tier-routing.md) | 三層路由：Fast Path → 本機 LLM → 需要時才上雲端；守門擋下的句子有雲端時只聊天 | 採用 | 路由 | — | `test:tests/unit/test_guard.py`、`test:tests/flow/test_route_cloud.py`、`test:tests/flow/test_route_guard.py`、`test:tests/unit/test_memory.py`、`test:tests/unit/test_dry_run.py` |
