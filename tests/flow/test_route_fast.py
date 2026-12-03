@@ -174,7 +174,7 @@ def test_fast_path_hit(sh, clause, expected):
 
 
 @pytest.mark.parametrize("clause", [
-    "把音量調大一點", "今天過得如何", "",
+    "把音量調高", "今天過得如何", "",
 ])
 def test_fast_path_miss(sh, clause):
     assert r.FastPathMatcher().match(clause) is None
@@ -218,8 +218,8 @@ MISSES = [
     "開 Slack", "開 Notion",
     # 睡眠不放寬
     "睡眠", "電腦睡眠", "讓電腦睡眠一下", "讓電腦睡眠吧",
-    # 缺少主詞或相對調整，語意不明
-    "把音量調大一點", "聲音小聲一點", "螢幕太亮了", "調亮一點", "調高一點", "最亮", "把螢幕關掉",
+    # 缺少主詞或相對調整，語意不明（『把音量調大一點』『聲音小聲一點』已是相對音量：2026-12-03 fastpath-coverage E5）
+    "把音量調高", "聲音有點大聲", "螢幕太亮了", "調亮一點", "調高一點", "最亮", "把螢幕關掉",
     # 空查詢／無意義
     "搜尋", "打開", "查看音量", "今天心情不錯",
 ]

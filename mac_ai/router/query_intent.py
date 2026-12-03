@@ -301,10 +301,21 @@ def _search(s: str, either: bool = True) -> Optional[QueryIntent]:
     return QueryIntent("either" if either else "knowledge", "show", "verb", query, slots={"where": "context"})
 
 
+_NOT_FILE = frozenset(QUERY_CUES["find_not_file"])
+_NOT_FILE_ACTION_RE = re.compile(_alt(QUERY_CUES["find_not_file_action"]))
+
+
+def _not_a_file(query: str) -> bool:
+    """『找』的受詞不是檔案名稱：整段就是人、工作、對象、朋友、時間、機會，或帶著聊天、出去玩這類動作（『找工作報告』不是）"""
+    return query in _NOT_FILE or bool(_NOT_FILE_ACTION_RE.search(query))
+
+
 def _find(s: str, catalog, candidates: bool) -> Optional[QueryIntent]:
     """『找 X』：範圍判斷（本機優先）。檔案而且沒有任何本機證據（找周杰倫、找 python 教學）→ 聯合搜尋（either，U6）；
     『我的…』、副檔名（找 node.js）算本機證據（我的履歷是自己的檔案）"""
     q = _scope(s, catalog, candidates, ("find",))
+    if q is not None and q.intent.domain == "file" and q.intent.source == "default" and _not_a_file(q.intent.query):
+        return None  # 『我想找人聊天』『找個時間出去玩』『我想找工作』：找的是人、時間、機會，不是檔案
     if (q is None or q.intent.domain != "file" or q.intent.source != "default" or q.intent.query.startswith("我的")
             or any(q.intent.slots.get(k) for k in ("filename", "kinds", "since", "location"))):
         return q

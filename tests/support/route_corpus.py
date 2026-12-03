@@ -8,26 +8,22 @@ LABEL = {"ctrl": L, "screen": L, "chat": C, "screen_c": C, "mixed": C}
 MIN_COUNT = {"ctrl": 40, "screen": 10, "chat": 40, "screen_c": 10, "mixed": 15}
 
 _CTRL = [
-    ("音量條到三十", True), ("打開瀏覽氣查台北天氣", True), ("開申色模式", True), ("幫我鎖定瑩幕", True),
-    ("把螢幕跳暗一點", True), ("把聲因關掉", True), ("幫我開瀏覽氣看 YouTube", True), ("打開備望錄", True),
-    ("螢幕太亮了眼睛好痛", False), ("聲音有點大聲", False), ("可以幫我開小算盤嗎", False),
-    ("麻煩把 Spotify 收起來", False), ("電腦先幫我鎖起來", False), ("我要用暗色主題", False),
-    ("幫我把 volume 調小聲一點", False), ("幫我上 YouTube 找 lofi music", False), ("幫我把 Terminal 開起來", False),
-    ("音量給我調到最大", False), ("把喇叭靜音", False), ("亮度拉滿", False), ("開一下 VS Code 寫程式", False),
-    ("把整個聲音關小一點啦", False), ("幫我開瀏覽器看一下新聞", False), ("我想聽音樂幫我開 Spotify", False),
-    ("螢幕暗一點比較好", False), ("把電腦螢幕鎖上", False), ("幫我開那個記事本 app", False),
-    ("有點吵幫我小聲一點", False), ("太暗了看不清楚", False), ("幫我開個新的瀏覽器查 MLX 文件", False),
-    ("讓螢幕亮一些", False), ("把畫面亮度調回正常", False), ("叫 Safari 出來", False), ("幫我 lock 一下電腦", False),
-    ("打開 visual studio code 那個編輯器", False), ("把 dark mode 打開", False), ("我要離開座位一下幫我鎖螢幕", False),
-    ("把音量降到二十", False), ("幫我開那個寫 code 的軟體", False), ("讓電腦安靜一點", False),
-    ("幫我把畫面弄成黑色主題", False), ("開一下 Finder 那個檔案總管", False), ("音量小聲點好嗎", False),
+    ("螢幕太亮了眼睛好痛", False), ("聲音有點大聲", False), ("麻煩把 Spotify 收起來", False), ("幫我把 volume 調小聲一點", False),
+    ("幫我上 YouTube 找 lofi music", False), ("開一下 VS Code 寫程式", False), ("把整個聲音關小一點啦", False), ("幫我開瀏覽器看一下新聞", False),
+    ("我想聽音樂幫我開 Spotify", False), ("螢幕暗一點比較好", False), ("幫我開那個記事本 app", False), ("有點吵幫我小聲一點", False),
+    ("太暗了看不清楚", False), ("幫我開個新的瀏覽器查 MLX 文件", False), ("讓螢幕亮一些", False), ("把畫面亮度調回正常", False),
+    ("打開 visual studio code 那個編輯器", False), ("我要離開座位一下幫我鎖螢幕", False), ("幫我開那個寫 code 的軟體", False), ("讓電腦安靜一點", False),
+    ("幫我把畫面弄成黑色主題", False), ("開一下 Finder 那個檔案總管", False), ("把音量放到最大聲", False), ("把音量放小一點", False),
+    ("幫我把音量開大一點點", False), ("把螢幕亮度調到百分之七十", False), ("幫我把亮度調到一半", False), ("把螢幕調成夜覽模式", False),
+    ("幫我把全部視窗最小化", False), ("幫我關掉所有的 Chrome 分頁", False), ("幫我把 Spotify 的音量調小", False), ("幫我把 Wi-Fi 關掉", False),
+    ("把飛航模式打開", False), ("幫我切到上一個 App", False), ("打開瀏覽企查台北天氣", True), ("把勝音關掉", True),
+    ("幫我鎖頂螢幕", True), ("打開備忘祿", True), ("把音良調小一點", True), ("把熒木調暗一點", True),
 ]
 _SCREEN = [
-    ("截圖看一下畫面", False), ("看一下這個頁面寫了啥", False), ("read 一下螢幕上的字", False),
-    ("幫我看一下 screen 上面有什麼", False), ("畫面上那個視窗寫了什麼", False), ("幫我瞄一下螢幕", False),
-    ("現在網頁上寫什麼", False), ("幫我讀螢幕上的字", False), ("我現在畫面上是什麼", False),
-    ("screen 上寫了什麼", False), ("這個網頁的內容幫我念出來", False), ("幫我辨識一下圖片", False),
-    ("瞄一下網頁在寫啥", False), ("幫我瞄一下瑩幕", True),
+    ("截圖看一下畫面", False), ("read 一下螢幕上的字", False), ("幫我看一下 screen 上面有什麼", False), ("畫面上那個視窗寫了什麼", False),
+    ("現在網頁上寫什麼", False), ("幫我讀螢幕上的字", False), ("我現在畫面上是什麼", False), ("這個網頁的內容幫我念出來", False),
+    ("幫我辨識一下圖片", False), ("幫我讀一下網頁上的文字", False), ("把螢幕上的字念給我聽", False), ("這個畫面上的字幫我唸一遍", False),
+    ("幫我讀熒木上的字", True), ("幫我瞄一下瑩木", True),
 ]
 _CHAT = [
     ("講個效話給我聽", True), ("陪我聊聊添", True),
@@ -52,15 +48,11 @@ _SCREEN_C = [
     ("把螢幕上的會議紀錄整理一下", False), ("螢幕上這段 traceback 在說什麼", False), ("幫我總潔一下這個網頁", True),
 ]
 _MIXED = [
-    ("把聲因關掉然後說晚安", True), ("打開瀏覽氣查台北天氣再告訴我要穿什麼", True),
-    ("開深色模式再講個笑話", False), ("把螢幕調到最亮再跟我聊聊天", False), ("音量調大一點然後講個冷笑話", False),
-    ("幫我開 Spotify 再推薦幾首 lofi", False), ("把喇叭靜音，然後陪我聊一下", False), ("調暗螢幕再說個睡前故事", False),
-    ("open Terminal 然後跟我說 git status 怎麼看", False), ("聲音有點大聲，順便講個笑話", False),
-    ("螢幕太亮了，然後跟我說怎麼保護眼睛", False), ("開一下 VS Code 寫程式再教我 Python 裝飾器", False),
-    ("把喇叭靜音再陪我聊聊", False), ("幫我把 Terminal 開起來再解釋 grep", False),
-    ("我要用暗色主題順便推薦幾個 VS Code 主題", False), ("電腦先幫我鎖起來再說聲掰掰", False),
-    ("音量給我調到最大再推薦一首搖滾樂", False), ("幫我上 YouTube 找 lofi music 然後說說 lofi 是什麼", False),
-    ("亮度拉滿然後跟我說為什麼螢幕會傷眼", False),
+    ("開深色模式再講個笑話", False), ("把螢幕調到最亮再跟我聊聊天", False), ("幫我開 Spotify 再推薦幾首 lofi", False), ("調暗螢幕再說個睡前故事", False),
+    ("open Terminal 然後跟我說 git status 怎麼看", False), ("聲音有點大聲，順便講個笑話", False), ("螢幕太亮了，然後跟我說怎麼保護眼睛", False), ("開一下 VS Code 寫程式再教我 Python 裝飾器", False),
+    ("把喇叭靜音再陪我聊聊", False), ("幫我把 Terminal 開起來再解釋 grep", False), ("電腦先幫我鎖起來再說聲掰掰", False), ("音量給我調到最大再推薦一首搖滾樂", False),
+    ("幫我上 YouTube 找 lofi music 然後說說 lofi 是什麼", False), ("把音量放大然後講個笑話", False), ("幫我關掉 Spotify 再陪我聊聊天", False), ("開 Safari 之後跟我說今天的心情", False),
+    ("把螢幕調暗一點再推薦我一部電影", False), ("把勝音關掉然後說晚安", True), ("打開瀏覽企查台北天氣再告訴我要穿什麼", True),
 ]
 
 CORPUS = [(text, LABEL[cat], cat, typo)

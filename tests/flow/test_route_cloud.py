@@ -572,7 +572,7 @@ def test_context_site_name_matching():
 def test_cloud_front_action_runs_on_the_front_window(cloud, sh, native_calls, front):
     front("Safari")
     cloud.reply = {"tool_calls": [tc("front_action", {"id": "scroll_down"})], "content": "好喔～"}
-    out = r.process_voice_command("再往下")
+    out = r.process_voice_command("再往下滑到底")
     (step,) = out["steps"]
     assert step["route"] == "cloud" and step["status"] == "ok" and native_calls == ["key 121"]
     assert step["logs"][-2].endswith("✅ Safari：往下捲") and out["replies"] == ["好喔～"]
@@ -581,7 +581,7 @@ def test_cloud_front_action_runs_on_the_front_window(cloud, sh, native_calls, fr
 def test_cloud_front_action_out_of_scope_does_nothing(cloud, sh, native_calls, front):
     front("Finder")
     cloud.reply = {"tool_calls": [tc("front_action", {"id": "scroll_down"})], "content": "好喔～"}
-    out = r.process_voice_command("再往下")
+    out = r.process_voice_command("再往下滑到底")
     assert native_calls == [] and out["steps"][0]["status"] == "exec_failed" and out["replies"] == []
 
 
@@ -589,7 +589,7 @@ def test_memory_tells_cloud_which_front_action_ran_last(cloud, sh, native_calls,
     front("Safari")
     r.process_voice_command("往下滑")
     cloud.reply = {"content": "好～"}
-    r.process_voice_command("再往下")
+    r.process_voice_command("再往下滑到底")
     assert "front_action(id=scroll_down) ✅" in cloud.requests[-1]["messages"][1]["content"]
 
 
@@ -603,7 +603,7 @@ def test_cloud_front_action_dropped_for_information_question(cloud, sh, native_c
 def test_local_model_cannot_call_cloud_only_tools(local, sh, native_calls, front):
     front("Safari")
     local.plan = {"tool_calls": [tc("front_action", {"id": "scroll_down"}), tc("site_search", {"query": "貓"})]}
-    out = r.process_voice_command("再往下")
+    out = r.process_voice_command("再往下滑到底")
     assert native_calls == [] and sh == [] and out["steps"][0]["status"] == "rejected"
 
 

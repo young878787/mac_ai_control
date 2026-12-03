@@ -86,6 +86,7 @@ def test_parse_host(url, host):
     ("m.facebook.com", "Facebook"), ("www.facebook.com", "Facebook"), ("facebook.com", "Facebook"),
     ("www.youtube.com", "YouTube"), ("github.com", "GitHub"), ("gist.github.com", "GitHub"),
     ("www.google.com", "Google"), ("www.google.com.tw", "Google"),
+    ("mail.google.com", "Gmail"), ("www.tiktok.com", "TikTok"), ("www.instagram.com", "Instagram"), ("www.netflix.com", "Netflix"),  # 2026-12-03 fastpath-coverage E3：Gmail 要排在 Google 前面，不然 mail.google.com 會歸給 Google
     ("notfacebook.com", None), ("facebook.com.evil.example", None), ("example.com", None), ("", None),
 ])
 def test_site_for(host, site):

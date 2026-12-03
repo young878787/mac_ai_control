@@ -52,7 +52,7 @@ def test_info_question_keeps_search(llm, sh):
 
 # ---------- 不擋的 ----------
 @pytest.mark.parametrize("text,plan,expected", [
-    ("可以幫我開小算盤嗎", [tc("control_mac_app", {"app_name": "Calculator", "action": "open"})], [["open", "-a", "Calculator"]]),
+    ("可以幫我開那個算數的軟體嗎", [tc("control_mac_app", {"app_name": "Calculator", "action": "open"})], [["open", "-a", "Calculator"]]),  # 『可以幫我開小算盤嗎』現在走 Fast Path（fastpath-coverage E7）
     ("你可以幫我鎖定螢幕嗎", [tc("system_power_action", {"action": "lock_screen"})],
      [["osascript", "-e", 'tell application "System Events" to keystroke "q" using {control down, command down}']]),
     ("今天台北天氣會很熱嗎", [tc("web_search_or_open_url", {"query": "台北天氣"})],

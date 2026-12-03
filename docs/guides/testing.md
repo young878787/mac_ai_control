@@ -45,7 +45,8 @@ Fast Path 與正規化的改動，flow 層的整條路由都會跑到，所以 L
 
 | 改到 | L0（`pytest` 加這些路徑） | L3 |
 |---|---|---|
-| `router/fast_path.py`、`normalize.py`、`lexicon.py`、`vocab/lexicon.json` | `tests/unit/test_completeness.py tests/unit/test_endpoint.py tests/unit/test_domain.py tests/unit/test_normalize.py tests/unit/test_lexicon.py tests/flow/test_route_fast.py tests/flow/test_typo.py tests/flow/test_route_corpus.py` | — |
+| `router/fast_path.py`、`normalize.py`、`lexicon.py`、`vocab/lexicon.json` | `tests/unit/test_completeness.py tests/unit/test_endpoint.py tests/unit/test_domain.py tests/unit/test_normalize.py tests/unit/test_lexicon.py tests/flow/test_route_fast.py tests/flow/test_route_fast_coverage.py tests/flow/test_typo.py tests/flow/test_route_corpus.py tests/unit/test_routing_snapshot.py` | — |
+| `router/system_tools.py` 的 `volume_step`、`config.VOLUME_STEP` | `tests/unit/test_volume_step.py tests/flow/test_route_fast_coverage.py tests/runtime/test_import_footprint.py` | 改變系統音量，要使用者同意才跑：說「大聲一點」「小聲一點」確認音量改變且不超出 0～100 |
 | `router/slow_path.py`、`llm_client.py`、`tools.py`（含 prompt） | `tests/unit/test_guard.py tests/unit/test_tools.py tests/unit/test_llm_client.py tests/flow/test_route_slow.py tests/flow/test_route_guard.py tests/flow/test_route_multistep.py` | `pytest -m live -s` |
 | `router/cloud_client.py`（含熔斷範圍 `trip_on_timeout`）、`memory.py`、`hant.py` | `tests/unit/test_cloud_client.py tests/flow/test_route_cloud.py tests/flow/test_route_web_answer.py` | 動到提示詞或雲端工具才跑 `pytest -m cloud -s`（會產生費用） |
 | `router/domain.py`、`action_plan.py`、`catalog.py`、`find_tools.py`、`choices.py`（找檔案） | `tests/unit/test_domain.py tests/unit/test_find.py tests/unit/test_choice.py tests/flow/test_route_find.py` | — |
