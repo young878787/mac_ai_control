@@ -10,7 +10,7 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 |---|---|---|---|---|---|
 | [0001](0001-fast-path-first.md) | 能用規則就不問 LLM（Fast Path 優先） | 採用 | 路由 | — | `rule:hot-path-no-io`、`contract:C4`、`test:tests/flow/test_typo.py` |
 | [0002](0002-stable-prompt-prefix.md) | 本機 LLM 的提示詞前綴逐字穩定（prefix cache） | 採用 | 路由 | — | `rule:prompt-prefix-immutable`、`rule:urlopen-only-in-clients`、`test:tests/unit/test_tools.py` |
-| [0003](0003-client-endpoint-detection.md) | 端點偵測在本端做（Silero VAD＋句子完整度） | 採用 | 語音 | — | `test:tests/unit/test_completeness.py`、`test:tests/unit/test_endpoint.py` |
+| [0003](0003-client-endpoint-detection.md) | 端點偵測在本端做（Silero VAD＋句子完整度） | 採用 | 語音 | 0035 | `test:tests/unit/test_completeness.py`、`test:tests/unit/test_endpoint.py` |
 | [0004](0004-wake-session.md) | 喚醒詞與 60 秒滑動會話；桌面角色用 Electron | 採用 | 語音 | — | `test:tests/unit/test_wake.py` |
 | [0005](0005-local-first-find.md) | 找東西本機優先，找不到才轉交模型 | 採用 | 找檔案 | 0023 | `test:tests/unit/test_find.py`、`test:tests/flow/test_route_find.py` |
 | [0006](0006-front-window-target.md) | 以前景視窗為對象；「按鈕」＝常用功能 | 採用 | 前景 | — | `test:tests/unit/test_context.py`、`test:tests/flow/test_route_context.py` |
@@ -42,3 +42,4 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0032](0032-switchable-character.md) | 桌面角色可切換；Hiyori 只做動作、支援 pose3 | 採用 | 桌面 | 0033 | `test:desktop/test/rig.test.js`、`test:desktop/test/animator.test.js` |
 | [0033](0033-rig-contract.md) | 模型契約統一：checkRig 拿模型對契約檢查，profile 選填 | 採用 | 桌面 | 0034 | `test:desktop/test/rig.test.js` |
 | [0034](0034-model-agnostic-frontend.md) | 前端不寫死模型：lint 擋常值，換名模型測試擋執行時的寫死 | 採用 | 桌面 | — | `eslint:model-agnostic`、`test:desktop/test/model-agnostic.test.js` |
+| [0035](0035-smart-turn.md) | 端點偵測可接 smart-turn（預設關） | 採用 | 語音 | — | `test:tests/unit/test_smart_turn.py`、`test:tests/unit/test_endpoint_turn.py` |

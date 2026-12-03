@@ -60,7 +60,8 @@ Fast Path 與正規化的改動，flow 層的整條路由都會跑到，所以 L
 | `mac_ai/db/`（`ensure_schema`、migration、`rebuild`）、`assistant.py` 的 `QueuedJob`／`MusicMaintenance` | `tests/unit/test_music_db.py tests/runtime/test_music_db_runtime.py tests/runtime/test_music_maintenance.py tests/runtime/test_assistant.py` | — |
 | `music_tools.py`（`play_media`、`music_*`、播放控制鏈 `_background_control`／`_record_control`、`open_music_video`）、`front_tools.py` 的 `front_action`、`prefs_db.py`、`native.py` 的 `press_button_in_window`／`post_media_key` | `tests/flow/test_route_music_play.py tests/flow/test_route_music_control.py tests/flow/test_route_music_feedback.py tests/unit/test_native.py tests/flow/test_route_context.py tests/runtime/test_applescript.py` | 實機（Safari 腳本、AX、媒體鍵）沒有自動測試，只能照下方「L3 實測程序」的點歌 H1～H5 人工驗收 |
 | `router/pipeline.py`（主動展開） | `tests/flow/test_route_expand.py tests/unit/test_ui_contract.py` | — |
-| `stt/completeness.py`、`stt/endpoint.py`、`wake.py` | `tests/unit/test_completeness.py tests/unit/test_endpoint.py tests/unit/test_wake.py` | 調參數用 `scripts/stt_bench.py` A/B |
+| `stt/completeness.py`、`stt/endpoint.py`、`wake.py` | `tests/unit/test_completeness.py tests/unit/test_endpoint.py tests/unit/test_endpoint_turn.py tests/unit/test_wake.py` | 調參數用 `scripts/stt_bench.py` A/B |
+| `stt/smart_turn.py`（smart-turn，[0035](../decisions/0035-smart-turn.md)） | `tests/unit/test_smart_turn.py tests/unit/test_endpoint_turn.py`；接進收音迴圈 `tests/runtime/test_assistant.py -k smart_turn`（缺 `AI_models/smart-turn-v3.2-cpu.onnx` 時模型相關項目 skip；特徵對照需要 `transformers`，沒有就 skip） | 要開之前：`scripts/stt_bench.py run --smart-turn` 與不加的那次 A/B（人工） |
 | `stt/client.py`、`vad.py`、`mic.py` | `tests/runtime/test_stt_client.py tests/runtime/test_vad.py` | 語音實機（人工） |
 | `stt/xasr_server.py`、`xasr_hotwords.py`（備用辨識引擎）、`vocab/stt_hints.txt` 的熱詞編碼 | `tests/unit/test_xasr_hotwords.py tests/runtime/test_xasr_server.py`（假引擎測協定；有模型檔才多跑 1 項真模型與 `stt_hints` 快照比對，缺檔自動 skip） | 協定對照：先起 macos-stt 或 `python -m mac_ai.stt.xasr_server`，再 `pytest -m live tests/real/test_stt_protocol_live.py -v`，**兩個引擎各跑一次**，7 項都要過；準確度與延遲用 `scripts/stt_bench.py run --corpus bench/human --mode client --label <引擎>` 對照（要先手動起伺服器，gate 的定義與 bench 內建判定的差異見下方「L3 實測程序」的 STT 備用引擎）；模擬 Windows（乾淨 venv、`sys.platform` 打樁、`win_amd64` 安裝檔）的步驟見同一節 W1～W5；語音實機（人工） |
 | `assistant.py` | `tests/runtime/test_assistant.py tests/runtime/test_runlog.py tests/runtime/test_ui_bus.py` | — |
@@ -206,5 +207,5 @@ STT 語音實機沒有自動測試，M1～M3、W2 只能由你操作確認。Win
 - **錯字語料**（資料在 `tests/support/typo_corpus.py`，測試在 `tests/flow/test_typo.py`）：每句跑完整 `process_voice_command`，LLM 一被呼叫就失敗（矯正必須在正規化＋Fast Path 完成）。新增誤聽詞或常用功能說法時順手加案例；類別代號給 `scripts/acceptance.py` 算矯正率。
 - **真實 App 驗收**（`tests/real/test_app_real.py`，marker `app`，預設不跑）：只操作測試自己開的視窗並在收尾關掉；Terminal 要等 shell 閒置才關（否則跳「終止程序」對話框卡住）；測試期間以 `caffeinate` 防止螢幕自動鎖定（底層操作不算使用者活動）。改 `front_action`、`app_shortcuts`、`native.py`、站內搜尋或前景讀取時要跑。離線測試的 `native_calls` fixture 會攔下並記錄所有底層操作。
 - **已知問題用 `xfail(strict=True)` 記錄**並寫明日期與實測結果，修好時會提醒；不要用 skip 掩蓋。
-- VAD 相關測試依賴 `AI_models/silero_vad.onnx`，缺檔會 skip；目前的 5 個 skipped 是 `tests/runtime/test_applescript.py` 的「沒有安裝 Google Chrome」，屬正常。
+- VAD 相關測試依賴 `AI_models/silero_vad.onnx`，缺檔會 skip（smart-turn 的模型測試同理）；目前的 5 個 skipped 是 `tests/runtime/test_applescript.py` 的「沒有安裝 Google Chrome」，屬正常。
 - 格式合法、測試通過、結束碼 0 都不等於端到端正確；STT（麥克風、語音辨識）沒有自動測試，語音實機仍要人工確認，不要聲稱已驗證。

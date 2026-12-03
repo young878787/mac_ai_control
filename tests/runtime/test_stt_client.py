@@ -257,3 +257,46 @@ def test_t8_music_terms_correction_and_maintenance_do_not_touch_stt_hints(server
     assert server.configs[0]["hints"] == hints                           # 逐條相同
     assert [e["type"] for e in got if e["type"] in ("connected", "disconnected")] == ["connected"]
     assert hints_file.read_bytes() == file_bytes                         # 提示詞檔案也沒有被寫過
+
+
+class FakeTurnModel:
+    """假的 smart-turn：記下收到的音訊長度，回固定機率"""
+
+    def __init__(self, prob):
+        self.prob, self.sizes, self.infer_ms = prob, [], []
+
+    def predict(self, pcm):
+        self.sizes.append(len(pcm))
+        self.infer_ms.append(1.2)
+        return self.prob
+
+
+def test_smart_turn_flush_gets_the_whole_turn_audio_and_is_recorded(server_factory, running):
+    from mac_ai.stt.endpoint import EndpointDetector
+    from mac_ai.stt.smart_turn import TurnProbe
+    clock, records, model = Clock(0.0), [], FakeTurnModel(0.9)
+    probe = TurnProbe(model)
+    detector = EndpointDetector(classifier=lambda t: "unknown", partial_stable_s=0.1, no_text_reset_s=9, turn_probe=probe)
+    server = server_factory(after_frames={12: [{"type": "partial", "text": "幫我想一下晚餐"}]}, reply_on_flush=FINAL)
+    client = SttClient(FakeAudio([WINDOW] * 80, pace=0.01), lambda e: None, url=server.url, vad=FakeVad(SPEECH_THEN_SILENCE, clock),
+                       endpoint=detector, flush=True, latency_sink=records.append, clock=clock, send_s=0.0, turn_probe=probe)
+    running(client)
+
+    assert wait_until(lambda: len(records) == 1)
+    r = records[0]
+    assert r["reason"] == "smart_turn" and r["smart_turn_prob"] == 0.9 and r["smart_turn_ms"] == 1.2
+    assert len(model.sizes) == 1 and 0.5 * 32000 <= model.sizes[0] <= 60 * 1024  # 整輪（含開口前一點）：不為空、不超過收到的全部音訊
+    assert len(server.flush_at_frame) == 1
+
+
+def test_smart_turn_state_is_reset_on_each_connection(server_factory, running):
+    from mac_ai.stt.endpoint import EndpointDetector
+    from mac_ai.stt.smart_turn import TurnProbe
+    clock = Clock(0.0)
+    probe = TurnProbe(FakeTurnModel(0.9))
+    probe.feed(WINDOW * 4, 1.0)
+    detector = EndpointDetector(classifier=lambda t: "unknown", turn_probe=probe)
+    server = server_factory()
+    running(SttClient(FakeAudio(), lambda e: None, url=server.url, vad=FakeVad([], clock), endpoint=detector, flush=True,
+                      clock=clock, turn_probe=probe))
+    assert wait_until(lambda: server.connections >= 1 and len(probe._buf) == 0)  # 連線時丟掉上一條連線留下的音訊

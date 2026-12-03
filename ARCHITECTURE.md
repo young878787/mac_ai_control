@@ -17,7 +17,7 @@ Apple Silicon Mac 上的語音助手：麥克風 → 系統語音辨識（macos-
 | 點歌（有快取） | 門檻 p50 ≤ 0.3 s | 不連網；門檻實測待計畫 R2（找分頁改網址單項實測 p50 197 ms） |
 | 天氣（`get_weather`） | 驗收門檻 p50 ≤ 1.0 s、p95 ≤ 2.0 s | 2026-11-23 實測（R1，每句一個程序）：氣象署路線 p50 93 ms、p95 1117 ms；只有 Open-Meteo 路線 p50 845 ms、p95 905 ms。每個來源各 `WEATHER_TIMEOUT_S`＝2 秒，最差（兩個都逾時）實測 4.0 秒會擋住下一句，[0021](docs/decisions/0021-weather-answer.md) |
 | 長尾回答（`web_answer`） | 原門檻 p50 ≤ 3.0 s、p95 ≤ 6.0 s（計畫 R2）；實測未達，**使用者接受現況**（W27） | 規劃（雲端，`CLOUD_TIMEOUT_S`）＋Brave 搜尋（≤ `WEB_SEARCH_TIMEOUT_S`，近期沒結果時再搜一次）＋依摘錄回答（≤ `WEB_ANSWER_TIMEOUT_S`＝10 秒，逾時不熔斷）；最差約 24 秒會擋住下一句；2026-11-23 實測 20 題（加日期、freshness、回答 `max_tokens` 4096 後）：p50 3.8 s、p95 6.5 s、最慢 7.9 s（回答呼叫逾時 6 s 後退回開搜尋頁）；同日其他輪 p50 1.65～3.17 s，雲端波動大，見計畫書 §9.5，[0022](docs/decisions/0022-web-answer.md)。2026-11-25 回答那次單獨 30 次（`bench/web_answer_latency.py`）：p50 2.78 s、p95 20.83 s，10 秒上限逾時 30%（雲端伺服器變慢，推理速度 10～27 tok/s），**使用者接受現況**，[0024](docs/decisions/0024-home-city-and-answer-timeout.md) |
-| 端點偵測（說完到開始處理） | 完整指令靜音 0.35 秒就收句 | [0003](docs/decisions/0003-client-endpoint-detection.md) |
+| 端點偵測（說完到開始處理） | 完整指令靜音 0.35 秒就收句 | [0003](docs/decisions/0003-client-endpoint-detection.md)；選用 smart-turn 每個停頓問一次，4 執行緒 p50 15 ms（2026-12-03 本機實測），預設關，[0035](docs/decisions/0035-smart-turn.md) |
 
 ## 行程
 
@@ -77,7 +77,7 @@ main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
 | `mac_ai/router/llm_client.py` | `mlx_vlm.server` OpenAI 相容呼叫；連不上即熔斷 30 秒 |
 | `desktop/` | 桌面角色（Electron）。依行程與層次分目錄，規則與依賴方向見下方「桌面前端分層」 |
 | `mac_ai/assistant.py` | 收音迴圈、`CommandRouter`、`command_worker`；`QueuedJob`（內部工作，不發事件、不寫指令紀錄）與 `MusicMaintenance`（點歌定時整理的計時器，只負責排進指令佇列） |
-| `mac_ai/stt/` | `mic`、`client`（WS＋重連）、`vad`（Silero ONNX）、`endpoint`（純邏輯，時間由外部注入）、`completeness`（句子完整度）、`latency_log` |
+| `mac_ai/stt/` | `mic`、`client`（WS＋重連）、`vad`（Silero ONNX）、`endpoint`（純邏輯，時間由外部注入）、`completeness`（句子完整度）、`smart_turn`（選用、預設關：smart-turn v3.2 判斷整輪講完沒，`TurnProbe` 取整輪音訊，[0035](docs/decisions/0035-smart-turn.md)）、`latency_log` |
 | `mac_ai/stt/xasr_server.py`、`xasr_hotwords.py` | 備用辨識引擎：獨立子程序，說與 macos-stt 相同的 WS 協定 v1（`/stream`、`/health`），用 sherpa-onnx 串流解碼；`SherpaEngine` 包住模型，`XasrServer` 處理協定、錯誤碼、安全網 `server_vad`；熱詞由 `stt_hints.txt` 轉成 token（`encode_hotwords`）。**只被 `services.xasr_stt_service()` 以子程序啟動；`SttClient`、端點偵測、路由不知道引擎是哪一個**；`sherpa_onnx` 是延遲 import，macOS 預設路徑不需要安裝 |
 | `vocab/lexicon.json` | **詞庫單一來源**：App、別名、誤聽、動詞、資料夾、檔案類型、喚醒詞 |
 | `archive/` | 舊版單檔實作，**唯讀參考，不要改、不要 import** |
