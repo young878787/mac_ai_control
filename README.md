@@ -163,6 +163,19 @@ shasum -a 256 AI_models/silero_vad.onnx
 
 沒有這個檔案時，預設的 `ENDPOINT_MODE = "client"` 會在啟動語音迴圈時因找不到模型而失敗；此時請把 `mac_ai/config.py` 的 `ENDPOINT_MODE` 改成 `"server"`（舊行為，不需要 VAD 模型），VAD 相關測試則會被略過。
 
+### 4-2. （選用）準備 smart-turn 模型
+
+端點偵測可以再接 [smart-turn](https://github.com/pipecat-ai/smart-turn) v3.2（聽整輪音訊判斷講完了沒，支援中日英；CPU int8，約 8.7 MB，BSD-2）。**預設關閉**（`config.EP_SMART_TURN_ENABLED = False`），原因與實測見 [0035](docs/decisions/0035-smart-turn.md)。要試的話：
+
+```bash
+curl -L -o AI_models/smart-turn-v3.2-cpu.onnx \
+  "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.2-cpu.onnx?download=true"
+shasum -a 256 AI_models/smart-turn-v3.2-cpu.onnx
+# 應為 2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f
+```
+
+再把 `EP_SMART_TURN_ENABLED` 改成 `True`；缺檔時即使打開也會自動停用。開之前先用 `python scripts/stt_bench.py run --corpus bench/human --mode client --smart-turn` 與不加 `--smart-turn` 的那次比對。
+
 ### 5. 系統權限
 
 第一次執行時，macOS 會要求以下授權，請在 **系統設定 → 隱私權與安全性** 中允許：

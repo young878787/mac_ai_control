@@ -14,6 +14,7 @@ from websockets.sync.client import connect
 
 from mac_ai import config
 from mac_ai.stt.endpoint import EndpointDetector, Utterance
+from mac_ai.stt.smart_turn import TurnProbe
 from mac_ai.stt.vad import WINDOW, SileroVad
 
 
@@ -31,7 +32,7 @@ class SttClient:
                  vad: Optional[SileroVad] = None, endpoint: Optional[EndpointDetector] = None, flush: bool = False,
                  vad_flush_s: float = config.STT_VAD_FLUSH_S, pre_delay_s: float = config.STT_FLUSH_PRE_DELAY_S,
                  latency_sink: Optional[Callable[[dict], None]] = None, send_s: float = 0.0,
-                 clock: Callable[[], float] = time.monotonic):
+                 turn_probe: Optional[TurnProbe] = None, clock: Callable[[], float] = time.monotonic):
         self.audio = audio
         self.on_event = on_event
         self.url = url
@@ -46,6 +47,7 @@ class SttClient:
         self.pre_delay_s = pre_delay_s
         self.latency_sink = latency_sink
         self.send_s = send_s  # >0：累積到這麼長才送一則訊息（VAD 仍逐窗判斷）；0＝收到就送
+        self.turn_probe = turn_probe  # 與 endpoint 的 turn_probe 是同一個物件：這裡負責餵音訊，endpoint 負責問
         self._clock = clock
         self._connected = False
         self._flush_sent_at: Optional[float] = None
@@ -78,6 +80,8 @@ class SttClient:
                 self.vad.reset()
             if self.endpoint is not None:
                 self.endpoint.reset()
+            if self.turn_probe is not None:
+                self.turn_probe.reset()
             self._flush_sent_at = None
             self._connected = True
             self.on_event({"type": "connected"})
@@ -126,6 +130,8 @@ class SttClient:
         """這個 chunk 的每一窗都進偵測器；回傳是否做出「說完了」的決定"""
         probs = self.vad.feed(chunk)
         now = self._clock()
+        if self.turn_probe is not None:
+            self.turn_probe.feed(chunk, now)
         decided = False
         for i, p in enumerate(probs):
             # 一個 chunk 可能湊出多窗：第 i 窗的結束時間往回推
@@ -163,6 +169,8 @@ class SttClient:
             "flush_sent": self._flush_sent_at if d else None,
             "final_recv": final_recv, "final_text": event.get("text"),
             "server": event.get("timing"),
+            "smart_turn_prob": d.turn_prob if d else None,
+            "smart_turn_ms": self.turn_probe.last_ms if d and d.turn_prob is not None and self.turn_probe else None,
             "vad_ms_mean": float(times.mean()) if times is not None else None,
             "vad_ms_p99": float(np.percentile(times, 99)) if times is not None else None,
             "ts": time.time(),

@@ -92,6 +92,7 @@
 - 不入版控、不要提交：`AI_models/`、`Rushia_hd/`（Live2D 模型，個人使用）、`Hiyori/`（Live2D 官方範例模型，受其授權條款約束）、`desktop/vendor/`（Live2D Cubism Core 專有授權）、`desktop/node_modules/`、`logs/`、`data/`、`bench/synth/`、`*.wav`、`.env*`。不要修改 `.env`、production 設定或外部服務。
 - `mac_ai/router/__init__.py` 不在頂層 import 子模組：Python 載入任何 router 子模組前都會先執行它，熱路徑會跟著載入整個執行器與網路 client。新的對外名稱加進 `_EXPORTS`；`tests/runtime/test_import_footprint.py` 會檢查（[0029](../decisions/0029-deps-converge.md)）。
 - `ENDPOINT_MODE="client"`（預設）需要 `AI_models/silero_vad.onnx`；沒有這個檔案時才改成 `"server"`。
+- smart-turn（`EP_SMART_TURN_ENABLED`，預設關）只補強 unknown 的句子，不得否決 Fast Path 命中的 complete；`endpoint.py` 只收注入的 `turn_probe`，不 import onnxruntime（0035）。
 - `WAKE_WORD_ENABLED` 預設 `False`；`--ui` 會強制啟用喚醒詞。
 - 本機專屬路徑（如 `project_roots`、`projects` 的 `path`）在 `vocab/lexicon.json`，改動前確認是否為使用者個人設定。
 - 文件結構與放置規則見 [0016](../decisions/0016-docs-structure.md)、[0031](../decisions/0031-adr-rationale-only.md)。

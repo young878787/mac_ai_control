@@ -4,6 +4,7 @@
   python scripts/stt_bench.py run --corpus bench/synth --mode server --label base
   python scripts/stt_bench.py run --corpus bench/synth --mode client --label new --ep partial_stable_s=0.25
       # 不給 --out 就存到 logs/bench/<日期>_<語料>_<模式>[_標籤][_only-類別][_參數…].jsonl，檔名就看得出這次跑了什麼
+  python scripts/stt_bench.py run --corpus bench/human --mode client --label st --smart-turn   # 接上 smart-turn（預設關，0035）
   python scripts/stt_bench.py list                                                  # 列出 logs/bench/ 所有 run 的重點數字
   python scripts/stt_bench.py report logs/bench/A.jsonl logs/bench/B.jsonl          # 兩個檔：A/B 比較＋驗收判定
   python scripts/stt_bench.py report logs/bench/A.jsonl                             # 一個檔：只看數據
@@ -24,6 +25,7 @@ import threading
 import time
 from collections import Counter
 from datetime import date, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -38,6 +40,7 @@ from mac_ai.router.fast_path import FastPathMatcher  # noqa: E402
 from mac_ai.router.normalize import normalize_utterance  # noqa: E402
 from mac_ai.stt.client import SttClient  # noqa: E402
 from mac_ai.stt.endpoint import EndpointDetector  # noqa: E402
+from mac_ai.stt.smart_turn import SmartTurn, TurnProbe  # noqa: E402
 from mac_ai.stt.vad import SileroVad  # noqa: E402
 
 SERVER_LOG = "/tmp/macstt_server.log"
@@ -154,7 +157,7 @@ def effective_params(args) -> dict:
     ep = {k: v.default for k, v in inspect.signature(EndpointDetector.__init__).parameters.items()
           if k not in skip and isinstance(v.default, (int, float)) and not isinstance(v.default, bool)}
     ep.update(parse_overrides(args.ep))
-    return {**ep, "pre_delay_s": _pre_delay(args), "send_s": _send_s(args)}
+    return {**ep, "pre_delay_s": _pre_delay(args), "send_s": _send_s(args), "smart_turn": bool(getattr(args, "smart_turn", False))}
 
 
 def _git_rev() -> str:
@@ -174,6 +177,8 @@ def bench_name(day: str, a: dict) -> str:
     if a.get("only"):
         parts.append("only-" + a["only"].replace(",", "."))
     parts += [it.replace("=", "-") for it in a.get("ep") or []]
+    if a.get("smart_turn"):
+        parts.append("smart-turn")
     for key in ("pre_delay", "send_s", "block_s"):
         if a.get(key) is not None:
             parts.append(f"{key}-{a[key]:g}")
@@ -188,6 +193,11 @@ def _unique(path: Path) -> Path:
     return cand
 
 
+@lru_cache(maxsize=1)
+def _turn_model() -> SmartTurn:
+    return SmartTurn()
+
+
 def run_clip(row: dict, wav: Path, args, vad: SileroVad, hints: List[str]) -> dict:
     client_mode = args.mode == "client"
     block_s = args.block_s if args.block_s else (0.032 if client_mode else config.STT_BLOCK_S)
@@ -195,10 +205,11 @@ def run_clip(row: dict, wav: Path, args, vad: SileroVad, hints: List[str]) -> di
     vad_flush = config.EP_SERVER_BACKUP_FLUSH_S if client_mode else config.STT_VAD_FLUSH_S
     src = WavSource(wav, block_s)
     events, records = [], []
-    detector = EndpointDetector(decide=client_mode, **parse_overrides(args.ep))
+    probe = TurnProbe(_turn_model()) if args.smart_turn and client_mode else None
+    detector = EndpointDetector(decide=client_mode, turn_probe=probe, **parse_overrides(args.ep))
     client = SttClient(src, lambda e: events.append((time.monotonic(), e)), hints=hints, vad=vad, endpoint=detector,
                        flush=client_mode, vad_flush_s=vad_flush, pre_delay_s=pre_delay, latency_sink=records.append,
-                       send_s=_send_s(args))
+                       send_s=_send_s(args), turn_probe=probe)
     stop = threading.Event()
     thread = threading.Thread(target=client.run, args=(stop,), daemon=True)
     thread.start()
@@ -487,6 +498,7 @@ def main() -> None:
     r.add_argument("--send-s", type=float, help="client 模式幾秒的音訊合成一則 WS 訊息（預設 config.EP_SEND_S）")
     r.add_argument("--pre-delay", type=float, help="flush_pre_delay_seconds（預設 config：server 0.4／client EP_FLUSH_PRE_DELAY_S）")
     r.add_argument("--ep", action="append", default=[], metavar="KEY=VAL", help="覆寫 EndpointDetector 參數，例如 silence_complete_s=0.25")
+    r.add_argument("--smart-turn", action="store_true", help="client 模式：接上 smart-turn（AI_models/smart-turn-v3.2-cpu.onnx），與不加的那次 A/B 比對")
     p = sub.add_parser("report")
     p.add_argument("files", nargs="+")
     p.add_argument("--detail", action="store_true", help="逐段列出（意圖錯誤或被拆句的會附上 partial／flush／final 時間軸）")

@@ -139,6 +139,7 @@ STT_LANG = "zh-TW"
 STT_SAMPLE_RATE = 16000  # macos-stt 串流協定 v1 只收 16 kHz mono int16
 STT_BLOCK_S = 0.2  # 每 0.2 秒送一幀（約 6.4 KB）
 VAD_MODEL_PATH = ROOT / "AI_models" / "silero_vad.onnx"  # Silero VAD v5，下載方式見 README
+SMART_TURN_MODEL_PATH = ROOT / "AI_models" / "smart-turn-v3.2-cpu.onnx"  # smart-turn v3.2 CPU int8，下載方式見 README；缺檔就停用
 STT_MULTI_UTTERANCE = False  # True＝引擎自斷句；實測喚醒詞後面一停頓，短片段（<6 字）會被丟掉，所以改用靜音斷句
 STT_VAD_FLUSH_S = 1.5  # 靜音這麼久就把這句送出（STT_MULTI_UTTERANCE=False 時就是斷句時間）
 # --- 端點偵測（說完話就收）。ENDPOINT_MODE="server"＝舊行為（macos-stt 的能量 VAD 靜音斷句）；"client"＝本端神經網路 VAD＋語意判斷，主動要求 flush
@@ -159,6 +160,13 @@ EP_MAX_UTTERANCE_S = 10.0  # 一句最長，到了強制 flush
 EP_FINAL_WAIT_S = 3.0  # 送出 flush 後最多等這麼久的 final，沒來就當作這一句結束
 EP_SERVER_BACKUP_FLUSH_S = 3.0  # client 模式下，server 的靜音斷句只當備援（我們沒送 flush 時才會動）
 EP_FLUSH_PRE_DELAY_S = 0.0  # client 模式：flush 後、endAudio 前的等待。flush 只在「說完後 partial 已更新」才發，引擎此時已處理完句尾
+# --- smart-turn v3.2（mac_ai/stt/smart_turn.py）：句子完整度判不出來（unknown）時，聽整輪音訊判斷講完了沒（0035）
+EP_SMART_TURN_ENABLED = False  # 預設關：中文停頓與句尾在 bench/human 上分不開（0035），要先用 stt_bench 實機 A/B 才開；缺模型檔時即使開也停用
+SMART_TURN_THREADS = 4  # onnxruntime intra-op 執行緒：1 條 p50 45 ms，4 條 p50 15 ms（2026-12-03 本機實測，每個停頓只跑一次）
+EP_SMART_TURN_SILENCE_S = 0.2  # 靜音這麼久（且 partial 在說完後已更新、穩定）才跑一次
+EP_SMART_TURN_PROB = 0.7  # 機率 ≥ 這個值才當作講完，直接收句；沒到就等 EP_SMART_TURN_INCOMPLETE_S
+EP_SMART_TURN_INCOMPLETE_S = 2.0  # smart-turn 判沒講完時的保底靜音（同句尾接續詞的 EP_SILENCE_INCOMPLETE_S）
+EP_SMART_TURN_PRE_ROLL_S = 0.2  # 整輪音訊在開口前多帶的時間（官方範例的 PRE_SPEECH）
 STT_FLUSH_PRE_DELAY_S = 0.4  # server 模式（舊行為）：靜音斷句後、endAudio 前的等待
 LATENCY_LOG = RUNTIME_LOG_DIR / "latency.jsonl"  # 每句話的收音→定稿計時
 STT_RECONNECT_MIN_S = 1.0  # 斷線重連的等待時間（每次加倍，最多 MAX）

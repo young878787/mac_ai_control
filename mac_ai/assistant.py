@@ -15,6 +15,7 @@ from mac_ai.stt.client import SttClient
 from mac_ai.stt.completeness import classify
 from mac_ai.stt.endpoint import EndpointDetector
 from mac_ai.stt.latency_log import JsonlLog
+from mac_ai.stt.smart_turn import SmartTurn, TurnProbe
 from mac_ai.stt.vad import SileroVad
 from mac_ai.ui_bus import UiBus
 from mac_ai.wake import WakeGate, split_wake
@@ -292,6 +293,13 @@ def command_worker(commands: "queue.Queue[object]", execute: Callable[[str], obj
             command_log({**link, **command_record(event, outcome)})
 
 
+def _smart_turn_probe() -> Optional[TurnProbe]:
+    """smart-turn 預設關（0035）；開了但缺模型檔時停用，行為與關閉相同"""
+    if not config.EP_SMART_TURN_ENABLED or not config.SMART_TURN_MODEL_PATH.exists():
+        return None
+    return TurnProbe(SmartTurn())
+
+
 def run_voice_loop(audio, execute: Callable[[str], object], stop: threading.Event, *,
                    url: str = config.STT_WS_URL, hints: Sequence[str] = (), gate: Optional[WakeGate] = None,
                    say: Callable[[str], None] = print, show_partial: Optional[Callable[[str], None]] = None,
@@ -316,8 +324,9 @@ def run_voice_loop(audio, execute: Callable[[str], object], stop: threading.Even
         endpoint_args = {}
         if endpoint_mode == "client":
             # 端點判斷對「只說喚醒詞」的認定要與閘門一致
-            endpoint = EndpointDetector(classifier=functools.partial(classify, wake_enabled=gate.enabled))
-            endpoint_args = dict(vad=SileroVad(), endpoint=endpoint, flush=True,
+            turn_probe = _smart_turn_probe()
+            endpoint = EndpointDetector(classifier=functools.partial(classify, wake_enabled=gate.enabled), turn_probe=turn_probe)
+            endpoint_args = dict(vad=SileroVad(), endpoint=endpoint, flush=True, turn_probe=turn_probe,
                                  vad_flush_s=config.EP_SERVER_BACKUP_FLUSH_S, pre_delay_s=config.EP_FLUSH_PRE_DELAY_S,
                                  latency_sink=JsonlLog().write, send_s=config.EP_SEND_S)
         SttClient(audio, router, url=url, hints=hints, reconnect_min_s=reconnect_min_s, **endpoint_args).run(stop)

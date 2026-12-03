@@ -5,7 +5,7 @@
 ```mermaid
 flowchart TD
     Mic["麥克風 MicSource"] --> Stt["SttClient<br/>送音訊到 STT 伺服器 WS :8765<br/>macos-stt 或 xasr_server"]
-    Stt --> Endpoint["EndpointDetector<br/>Silero VAD＋completeness.classify"]
+    Stt --> Endpoint["EndpointDetector<br/>Silero VAD＋completeness.classify（選用 smart-turn）"]
     Endpoint -- "說完了 → flush" --> Stt
     Stt -- "final" --> Router["CommandRouter → WakeGate"]
     DesktopUi["桌面角色 ui_bus :8766"] -- "command／choose" --> Queue
@@ -38,6 +38,7 @@ flowchart TD
   - `EndpointDetector` 是純邏輯，時間由外部注入。它結合 VAD 的 onset／offset 遲滯，以及 partial 文字經 `completeness.classify` 的結果：
     - `classify`：去喚醒詞 → normalize → split_clauses → 每個子句都被 `FastPathMatcher.match` 命中，就算 complete。
     - 收句門檻：complete 靜音 0.35 s；incomplete（句尾接續詞、光動詞）多等；其餘用 default。另有 `asr_stall`、`max_len` 保底。
+    - 選用 smart-turn（預設關，[0035](../decisions/0035-smart-turn.md)）：只對 unknown 的句子，靜音 ≥ 0.2 s、說完後 partial 已更新且穩定時，`TurnProbe` 取出整輪音訊交給 `SmartTurn` 問一次；機率夠高就收句（reason=`smart_turn`），否則保底靜音 2.0 s，模型出錯退回 default。complete、incomplete 不受影響。
     - 決定「說完了」時，先送剩下的音訊，再送 `{"type":"flush"}`。一直沒有文字的語音段當噪音放棄。
   - server 事件：partial 只更新偵測器；final 會編上 `utt_id`，計時寫進 `logs/runtime/latency.jsonl`。
   - `assistant.CommandRouter`（STT 執行緒）：

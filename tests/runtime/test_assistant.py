@@ -242,6 +242,50 @@ def test_voice_loop_client_endpoint_mode_flushes_when_sentence_is_done_and_logs_
         server.stop()
 
 
+def test_voice_loop_with_smart_turn_enabled_asks_the_real_model_at_the_pause_and_logs_it(monkeypatch):
+    """真的 smart-turn 模型接進收音迴圈（開關預設關，這裡打開）：unknown 的句子停頓時問一次，結果寫進計時紀錄"""
+    import mac_ai.assistant as assistant
+
+    if not config.SMART_TURN_MODEL_PATH.exists():
+        pytest.skip("缺 AI_models/smart-turn-v3.2-cpu.onnx")
+    logged = []
+
+    class _Log:
+        def write(self, record):
+            logged.append(record)
+
+    monkeypatch.setattr(assistant, "SileroVad", _ScriptedVad)
+    monkeypatch.setattr(assistant, "JsonlLog", _Log)
+    monkeypatch.setattr(config, "EP_SMART_TURN_ENABLED", True)
+    text = "幫我想一下今天晚餐要吃什麼"
+    final = {"type": "final", "text": text, "timing": {"reason": "client_flush", "pre_delay_ms": 100, "finish_ms": 60}}
+    server = FakeSttServer(after_frames={12: [{"type": "partial", "text": text}]}, reply_on_flush=final)
+    executed, stop = [], threading.Event()
+    noise = (b"\x10\x00\xf0\xff") * 256
+    t = threading.Thread(target=run_voice_loop, args=(FakeAudio([noise] * 400, pace=0.01), executed.append, stop),
+                         kwargs={"url": server.url, "say": lambda m: None, "gate": WakeGate(enabled=False),
+                                 "endpoint_mode": "client"}, daemon=True)
+    t.start()
+    try:
+        assert wait_until(lambda: executed == [text] and logged, timeout=8)
+        r = logged[0]
+        assert r["reason"] in ("smart_turn", "default") and 0.0 <= r["smart_turn_prob"] <= 1.0 and r["smart_turn_ms"] > 0
+    finally:
+        stop.set()
+        t.join(timeout=5)
+        server.stop()
+
+
+def test_smart_turn_is_off_by_default_and_never_loads_the_model(monkeypatch):
+    import mac_ai.assistant as assistant
+
+    monkeypatch.setattr(assistant, "SmartTurn", lambda: pytest.fail("預設不該載入 smart-turn"))
+    assert config.EP_SMART_TURN_ENABLED is False and assistant._smart_turn_probe() is None
+    monkeypatch.setattr(config, "EP_SMART_TURN_ENABLED", True)
+    monkeypatch.setattr(config, "SMART_TURN_MODEL_PATH", config.ROOT / "AI_models" / "no-such.onnx")
+    assert assistant._smart_turn_probe() is None  # 開了但缺模型檔：停用，不報錯
+
+
 def test_voice_loop_default_mode_does_not_load_vad_or_send_flush(monkeypatch):
     import mac_ai.assistant as assistant
 
