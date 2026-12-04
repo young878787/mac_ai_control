@@ -1,4 +1,4 @@
-"""三層路由的真實環境驗收（ADR 0037；計畫 docs/plans/active/2026-12-03-companion-chat.md §6.2）。
+"""三層路由的真實環境驗收（ADR 0037；計畫 docs/plans/completed/2026-12-03-companion-chat.md §6.2）。
 真的本機 mlx_vlm.server 與真的雲端，在 dry-run 測試環境（tests/support/dry_run.py）裡依序跑 10 句：模型與路由是真的，工具只記錄不執行，不動 Mac。
 資料庫與紀錄檔在暫存資料夾、跑完刪除，記憶只在記憶體，不寫正式 data/，不用 main.py --text。雲端會產生費用（約 7～10 次呼叫）。
 

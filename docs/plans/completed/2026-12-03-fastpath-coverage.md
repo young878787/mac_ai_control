@@ -3,7 +3,7 @@
 - 日期：2026-12-03
 - 狀態：**已結案（2026-12-03）**：實作與驗收結果見 §10，決策見 [ADR 0036](../../decisions/0036-fastpath-coverage.md)。PR [#7](https://github.com/young878787/mac_ai_control/pull/7)。以下 §0～§9 保留結案時的原樣（計畫階段的設想）；與實作不同處見 §10
 - 前置：[0001](../../decisions/0001-fast-path-first.md)（常見指令先加 Fast Path）、[0003](../../decisions/0003-client-endpoint-detection.md)（端點偵測靠 `match()`）、[0007](../../decisions/0007-no-model-for-negation.md)（否定、敘述、提問不走 Fast）、[0008](../../decisions/0008-native-front-action.md)（常用功能走 `front_action`）、[0023](../../decisions/0023-query-routing.md)（查詢路由）
-- 相關：[陪伴聊天計畫](../active/2026-12-03-companion-chat.md) §4.0（Fast Path 補得越多，越少句子要呼叫模型）
+- 相關：[陪伴聊天計畫](../completed/2026-12-03-companion-chat.md) §4.0（Fast Path 補得越多，越少句子要呼叫模型）
 
 ## 0. 結論
 
@@ -202,7 +202,7 @@ flowchart TD
 | 項目 | 決定 | 計畫怎麼處理 |
 |---|---|---|
 | 網站（E3） | TikTok、Instagram、Netflix、Gmail | §4 E3；不加 X／推特、Threads |
-| 相對音量（E5） | 直接用本機（Mac）的系統音量，調大、調小 | 新增本機工具 `volume_step`：讀系統音量再加減，一次 10 個百分點，靜音時調大聲會解除靜音；LLM 看不到，所以與[陪伴聊天計畫](../active/2026-12-03-companion-chat.md)的「本輪不新增工具」不衝突；雲端與本機 LLM 都不能呼叫（紅線 5） |
+| 相對音量（E5） | 直接用本機（Mac）的系統音量，調大、調小 | 新增本機工具 `volume_step`：讀系統音量再加減，一次 10 個百分點，靜音時調大聲會解除靜音；LLM 看不到，所以與[陪伴聊天計畫](../completed/2026-12-03-companion-chat.md)的「本輪不新增工具」不衝突；雲端與本機 LLM 都不能呼叫（紅線 5） |
 | 「繼續」（F3） | 同意提案，但提案做不到，已修正 | 見下 |
 | 客氣問句（E7） | 同意 | 照 §4 的窄規則；新增 ADR 修改 0007，更新 `AGENTS.md` 紅線 4 的說明 |
 | 喚醒詞殘渣（N1） | 同意 | 詞庫招呼詞加 Haru、喚醒詞誤聽加 Hari |

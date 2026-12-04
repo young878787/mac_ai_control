@@ -1,7 +1,7 @@
 # 計畫：三層路由（Fast Path → 本機 LLM → 雲端）與陪伴聊天
 
 - 日期：2026-12-03（第 7 版：真實環境驗收改用 dry-run 測試環境；第 6 版收斂真實環境驗收；第 5 版使用者選定方案 A）
-- 狀態：已實作（2026-12-03，未 commit）；§6.1 自動化與 §6.2 dry-run 真實環境（有雲端、`--no-cloud` 各 10/10）已跑，待使用者 §6.3 人工驗收；決策見 [0037](../../decisions/0037-three-tier-routing.md)
+- 狀態：**已結案（2026-12-04）**：實作已合併 main（PR [#8](https://github.com/young878787/mac_ai_control/pull/8)），決策見 [0037](../../decisions/0037-three-tier-routing.md)。§6.1 自動化與 §6.2 dry-run 真實環境（有雲端、`--no-cloud` 各 10/10）已跑；§6.3 人工（實機語音）驗收未由 AI 驗證，依使用者 2026-12-04 的指示結案。以下保留結案時的原樣
 - 前置：[0007](../../decisions/0007-no-model-for-negation.md)（G1：否定／敘述不呼叫模型）、[0009](../../decisions/0009-cloud-optional.md)（雲端選用、K11 雲端優先＋失敗退回本機）、[0022](../../decisions/0022-web-answer.md)（長尾回答）、[0024](../../decisions/0024-home-city-and-answer-timeout.md)（只聊天的一步、回答逾時）、[0002](../../decisions/0002-stable-prompt-prefix.md)（提示詞前綴穩定）
 
 ## 1. 目標與範圍

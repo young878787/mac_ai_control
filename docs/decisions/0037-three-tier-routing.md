@@ -2,7 +2,7 @@
 
 - 狀態：採用（修改 [0007](0007-no-model-for-negation.md) 第 1 條、[0009](0009-cloud-optional.md) 第 1、6 條（K11 雲端優先、失敗退回本機、記憶）、[0024](0024-home-city-and-answer-timeout.md) 第 4、7、8 條（只聊天的退回、逾時））
 - 日期：2026-12-03
-- 來源：[三層路由與陪伴聊天計畫](../plans/active/2026-12-03-companion-chat.md) §3、§9；使用者 2026-12-03 的決定（選方案 A）
+- 來源：[三層路由與陪伴聊天計畫](../plans/completed/2026-12-03-companion-chat.md) §3、§9；使用者 2026-12-03 的決定（選方案 A）
 
 ## 背景
 

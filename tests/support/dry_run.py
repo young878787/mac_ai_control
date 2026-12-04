@@ -1,4 +1,4 @@
-"""dry-run 測試環境（ADR 0037；計畫 docs/plans/active/2026-12-03-companion-chat.md §6.2）。只在測試與 bench 用，產品程式沒有任何 dry-run 分支。
+"""dry-run 測試環境（ADR 0037；計畫 docs/plans/completed/2026-12-03-companion-chat.md §6.2）。只在測試與 bench 用，產品程式沒有任何 dry-run 分支。
 
 模型呼叫與路由是真的（Fast Path、intent_guard、本機 LLM、needs_cloud、雲端、validate_calls、工具名稱封鎖、記憶、run_tool → _dispatch）；
 只有工具函式換成記錄器：記下工具名稱與參數，回 `✅ [dry-run] 工具(參數)`。chat_reply 只是標記、沒有副作用，照常執行。
