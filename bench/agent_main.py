@@ -266,12 +266,15 @@ def check_run(run: Run) -> Checks:
     chat_said = [t for t in spoken if t in {(r.get("content") or "").strip() for r in chats}]  # 只看 Chat 說的（工具回覆直接送的不算）
     if not run.cloud:
         c.add("全體", "沒有雲端：task／narration 事件 0、雲端 0", not tr.of("emit") and not cloud, actual=len(tr.of("emit")))
-    # G1：Chat 的話不進 Agent（全文或任一連續 8 字片段）
+    # G1：Chat 的話不進 Agent（全文或任一連續 8 字片段；Chat 引用使用者原句的片段不算，原句本來就該給 Agent）
+    said_by_user = [t.text.replace("，", ",") for t in run.turns if t.text]
     leaks = []
     for a in agents:
         blob = json.dumps(a["body"]["messages"], ensure_ascii=False)
         for text in chat_said:
-            if text in blob or any(text[i:i + 8] in blob for i in range(max(len(text) - 7, 0))):
+            frags = [text[i:i + 8] for i in range(max(len(text) - 7, 0))]
+            frags = [f for f in frags if not any(f.replace("，", ",") in u for u in said_by_user)]
+            if text in blob or any(f in blob for f in frags):
                 leaks.append(text)
     c.add("全體", "G1 Chat 的話不進 Agent", not leaks, actual=leaks)
     # G2：旁白不進對話軌
