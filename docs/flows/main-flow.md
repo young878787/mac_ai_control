@@ -1,6 +1,6 @@
 # 主流程：輸入 → 路由 → 執行 → 回報
 
-從三種輸入到執行結果回到桌面角色。Slow Path（LLM 規劃）的細節見 [slow-path.md](slow-path.md)；模組依賴見 [module-deps.md](module-deps.md)；圖的寫法見 [README.md](README.md)。
+從三種輸入到執行結果回到桌面角色。Slow Path（LLM 規劃）的細節見 [slow-path.md](slow-path.md)，背景任務見 [agent-tasks.md](agent-tasks.md)；模組依賴見 [module-deps.md](module-deps.md)；圖的寫法見 [README.md](README.md)。
 
 ```mermaid
 flowchart TD

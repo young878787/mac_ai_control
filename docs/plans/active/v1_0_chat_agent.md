@@ -667,3 +667,27 @@ v0.3 §2 的語意路由器、`domains`、`load_domain`／Skills、確認介面�
 5. **取消的誤觸發**：任務在跑時對別的事說「不用了」會取消任務，且已做完的步驟不復原。
 6. 工具 10 個、一次規劃看不到中間畫面內容（已加 `yield_to_replan` 規範，但仍受最多 1 次重規劃限制）；`tool_calls` 依執行順序排列是假設（R0 確認）。
 7. 第 3 版的假設照舊：LiteLLM 可能默默丟掉 `min_p`；V／A 門檻沒校準；關掉快取後重複句會真的打雲端；`reasoning_effort="none"` 在這個端點可以用。
+---
+
+## 13. 附錄：ADR 草稿（結案時定稿，使用者確認前不建檔、不改 AGENTS／索引／coding-style）
+
+**0038 雙發：前景 Chat＋背景 Agent，Hook 閉環與旁白**
+
+- 狀態（擬）：採用（修改 [0037](../../decisions/0037-three-tier-routing.md) 第 2、5 條、[0009](../../decisions/0009-cloud-optional.md) 第 4、5 條）
+- 來源：本計畫 §1～§6、§11
+
+決定（擬）：
+
+1. **升級後分線，不再做前景雲端規劃**（修改 0037 第 2 條的後半）：`needs_cloud` 成立後由純函式 `cloud_lanes` 分成 answer／chat／reply_check／opening（§2.1）；後兩者 `launch_agent` 交給背景 Agent，前景只呼叫一次 Chat。Fast Path 與本機規劃不變。
+2. **G1 與「我住 X」改走前景 Chat**（修改 0037 第 5 條的提示詞部分）：用 Chat 的第三人稱敘事提示詞，不帶工具、`claims_done` 照擋；沒有雲端回 `NO_ACTION_REPLY` 不變。
+3. **雲端提示詞與工具分成兩組**（修改 0009 第 4 條）：Chat 不帶工具；Agent 用 `agent_tools`（不含 `chat_reply`，電源與深色模式拆開，`origin="chat"` 遮罩電源）。`chat_reply` 的 `text` 參數刪除；`CLOUD_SYSTEM_PROMPT` 只剩依摘錄回答使用。
+4. **Agent 的工具呼叫一樣過 `validate_calls`，另加 PREFLIGHT 與執行前安全網**（修改 0009 第 5 條）：PREFLIGHT 拒絕 `visible_tools` 看不到的工具；執行前 `safety_veto`（目前這一步、看得到、沒被封鎖）與 `front_action` 視窗漂移否決。完成與否只由 Hook 依工具結果決定，旁白不能謊稱已執行。
+5. **狀態只有 `TaskManager.transition` 能改**，Hook 依優先序同步執行；旁白由 narrator 依門檻、節流、合併、讓位決定，`read_screen`／`web_answer` 只在是最後一步時直接送。
+
+紅線措辭（擬）：
+
+- 紅線 4：「有雲端時只做不帶工具的聊天」改成「有雲端時只由前景 Chat 不帶工具回話」；投機任務（`origin="chat"`）看不到電源工具。
+- 紅線 9：「本機 LLM 先規劃，`needs_cloud` 成立才上雲端」後補「升級後由 `cloud_lanes` 分線，動作交給背景 Agent；Agent 也不能用同一句 fastpath 用過的工具，不能謊稱已執行」。
+- 紅線 12：「`command_worker` 是單執行緒」後補「背景任務在 `task_runner` 的 `agent-N` 執行緒，資源鎖只在任務之間互斥，前景句子優先（`foreground()` 讓位）」。
+
+後果（擬）：每句升級多 2～6 次雲端呼叫；背景結果比 `result` 事件晚到，桌面靠 `task_id` 對應；「不用了」會取消進行中的任務且不復原；`claims_done`／`promised_tools` 是詞表，抓不到所有說法。

@@ -2,7 +2,7 @@
 
 Apple Silicon Mac 上的語音助手：麥克風 → 系統語音辨識（macos-stt；備用引擎 X-ASR）→ 路由 → 執行 macOS 動作。語音辨識、Fast Path、本機 LLM 都在本機；雲端模型是選用的加分（[0009](docs/decisions/0009-cloud-optional.md)）。
 
-流程細節：[docs/flows/main-flow.md](docs/flows/main-flow.md)、[docs/flows/slow-path.md](docs/flows/slow-path.md)；模組依賴：[docs/flows/module-deps.md](docs/flows/module-deps.md)；圖的寫法：[docs/flows/README.md](docs/flows/README.md)。
+流程細節：[docs/flows/main-flow.md](docs/flows/main-flow.md)、[docs/flows/slow-path.md](docs/flows/slow-path.md)、[docs/flows/agent-tasks.md](docs/flows/agent-tasks.md)（背景任務）；模組依賴：[docs/flows/module-deps.md](docs/flows/module-deps.md)；圖的寫法：[docs/flows/README.md](docs/flows/README.md)。
 
 ## 延遲目標
 
@@ -68,6 +68,7 @@ main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
 | `mac_ai/router/agent.py` | 背景 Agent：`AGENT_TOOL_SPECS`（資源、事實句模板、`yield_to_replan`）、`describe`、`visible_tools`（規劃／執行／終態遮罩，origin=chat 不含電源工具）、`Breaker`（`length`、token 預算、同一動作連續 3 次）、`safety_veto`（目前這一步、看得到、沒被封鎖）、`ThinAgentFSM.tick()`（注入 plan／preflight／execute；最多 6 步、重新規劃最多 1 次，計畫停在 `read_screen`／`web_answer` 時帶著結果重新規劃） |
 | `mac_ai/router/narrator.py` | 旁白導演（純邏輯、時鐘注入，Chat 呼叫與送出由上層注入）：門檻（progress salience ≥ 0.5、每個任務 progress／slow／終態各一則）、節流 `NARRATE_TASK_GAP_S`（含前景開場）、合併 `NARRATE_MERGE_S`、`TalkerGate` 讓位與 `NARRATE_TTL_S`（只丟 progress）；`read_screen`／`web_answer` 是任務最後一步時結果直接送（後面還做了別的動作就走 Chat）、「找不到」直接送；Chat 失敗時終態送固定文字 |
 | `mac_ai/router/tasks.py` | 背景任務的狀態與事件：`TaskManager.transition` 是唯一改狀態的入口（先更新看板再 emit）、`cancel`（下一次 tick 生效）、`attach_promise`（任務已先結束成 EMPTY → 補發 unmet）、`board()`；`EventBus` 依優先序同步執行 Hook、`before_run` 否決（例外＝否決）；board（UI `task` 事件＋`TASK_LOG`）、promises（`AGENT_SLOW_S` → 一次 slow）、memory（終態寫工具歷程軌道）Hook |
+| `mac_ai/router/task_runner.py` | 背景任務的執行：`TaskRunner`（每個任務一條執行緒 `agent-N`，最多 `AGENT_MAX_CONCURRENT` 個並行、其餘排隊）、旁白執行緒（每 `NARRATE_POLL_S` 跑 promises.poll＋narrator.tick）、資源鎖（只在任務之間互斥）、讓位前景（`foreground()`＋`TalkerGate`）、`drain(timeout)`（`--text` 等背景做完）、`shutdown()`；把 `ThinAgentFSM` 與 Hook 接到 `slow_path`（含 `front_action` 的前景視窗漂移否決）；`threaded=False` 給測試逐步推進 |
 | `mac_ai/router/companion.py` | 前景 Chat 的 user 訊息：純敘事、第三人稱（兩條記憶軌道、看板、場景句 `SCENES`、`COMPANION_MOOD` 投影、V／A 白話直覺、開場別重複）；純函式，嵌進去的文字去掉網址、路徑、標記與狀態符號 |
 | `mac_ai/router/emotion_va.py` | 使用者句子的 valence／arousal（BERT ONNX INT8，`EMOTION_MODEL_DIR`）：同一句只推論一次，缺檔或失敗回 None、只警告一次；數值不送雲端、不進路由，C4 禁止熱路徑引用 |
 | `mac_ai/router/search_client.py` | 長尾回答的網頁搜尋（Brave Search API，`urllib`）：query → 最多 5 筆摘錄；**只做網路與解析，不碰資料庫與子程序；金鑰 `BRAVE_API_KEY` 只在這裡讀、只放標頭；摘錄只活在記憶體**（[0022](docs/decisions/0022-web-answer.md)） |

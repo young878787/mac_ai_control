@@ -1,0 +1,103 @@
+# 背景任務：Agent 規劃、一步一步執行、Hook 閉環與旁白
+
+範圍：`slow_path.launch_agent` 把一句交給背景之後的事：`task_runner.TaskRunner` 的執行緒與排隊、`agent.ThinAgentFSM` 的狀態機、EventBus 的 Hook、`narrator.Narrator` 的旁白。怎麼走到背景（`cloud_lanes`）見 [slow-path.md](slow-path.md) D 章，任務控制（好了沒／算了）與前景讓位見 [main-flow.md](main-flow.md)；計畫見 [v1.0 前景 Chat＋背景 Agent](../plans/active/v1_0_chat_agent.md)。
+
+```mermaid
+flowchart TD
+    Launch["slow_path.launch_agent<br/>runner.launch → 前景 Chat 開場"]
+    Pool{"進行中的任務<br/>少於 AGENT_MAX_CONCURRENT？"}
+    Queued[("queued")]
+    Fsm["agent.ThinAgentFSM.tick()<br/>PLANNING → PREFLIGHT → EXECUTING ⇄ REPLANNING"]
+    Bus["tasks.TaskManager.transition<br/>→ EventBus 依優先序跑 Hook"]
+    Narr["narrator.Narrator.tick()<br/>旁白執行緒每 NARRATE_POLL_S"]
+    Ui["✅ task／narration 事件<br/>終端機印旁白、送桌面"]
+    Launch --> Pool
+    Pool -- "是" --> Fsm
+    Pool -- "否" --> Queued
+    Queued -. "前面的任務結束" .-> Fsm
+    Fsm --> Bus
+    Bus -. "narrate Hook 排進佇列" .-> Narr
+    Narr --> Ui
+```
+
+## L. 任務的一生
+
+階段：背景任務執行緒（`agent-N`，每個任務一條）；旁白執行緒。決策見計畫 §1～§3
+
+```mermaid
+flowchart TD
+    Plan[["slow_path.agent_plan<br/>雲端 Agent（AGENT_SYSTEM_PROMPT）"]]
+    Pre{"slow_path.agent_preflight<br/>看不到的工具、validate_calls、提問守門"}
+    Empty{"計畫是空的？"}
+    Fallback["slow_path.agent_fallback<br/>看畫面補 read_screen／local_miss／會變的事實補 web_answer"]
+    Veto{"safety Hook<br/>agent.safety_veto＋task_runner.front_veto"}
+    Exec["slow_path.agent_execute<br/>任務自己的 ExecContext（拿資源鎖）"]
+    Replan{"還能重新規劃？<br/>（最多 1 次）"}
+    Ok["✅ succeeded"]
+    EmptyEnd["⏭️ succeeded（empty／unmet）"]
+    Fail["❌ failed"]
+    Cancel["⏭️ cancelled"]
+    Plan --> Pre
+    Pre -- "任一步被拒" --> Replan
+    Pre -- "通過" --> Empty
+    Empty -- "是" --> Fallback
+    Fallback -- "還是沒有" --> EmptyEnd
+    Fallback -- "補了一步" --> Veto
+    Empty -- "否" --> Veto
+    Veto -- "否決" --> Replan
+    Veto -- "通過" --> Exec
+    Exec -- "失敗" --> Replan
+    Exec -- "成功、還有下一步" --> Veto
+    Exec -- "做完" --> Ok
+    Replan -- "是" --> Plan
+    Replan -- "否" --> Fail
+    Exec -. "使用者說算了（下一次 tick 前生效）" .-> Cancel
+```
+
+1. `slow_path.launch_agent` 呼叫 `task_runner.TaskRunner.launch`：`tasks.TaskManager.create`（`origin`、啟動時的前景 App、`local_miss`、`blocked`＝這一句 fastpath 用過的工具），建立 `agent.ThinAgentFSM`；進行中的任務少於 `AGENT_MAX_CONCURRENT`（2）就起一條執行緒，否則排隊（`queued`），前面的任務結束時依序開始。
+2. PLANNING：`slow_path.agent_plan` 呼叫雲端 Agent（`AGENT_MAX_TOKENS`、`reasoning_effort` high）。user 訊息是 `slow_path.agent_user_message`：原句、名稱對照、目前視窗、`memory.STORE.render_agent`（工具歷程＋使用者原句，連啟動這一句最多 `AGENT_CHAT_CONTEXT_TURNS`（2）句；不含 Chat 的回覆與旁白）、本機已用過的工具、今天日期。工具是 `cloud_client.agent_tools(web, origin)`（`agent.visible_tools`：`origin="chat"` 看不到電源工具）。
+3. PREFLIGHT：`slow_path.agent_preflight` 每一步各自過：這個任務看不到的工具 → 被拒；`slow_path.validate_calls(agent=True)`（查與開：沒明說要開的開網頁改成 `web_answer`）；提問句不執行會改變狀態的動作。任一步被拒 → 整份不執行，帶著原因重新規劃；只是被封鎖（這一句 fastpath 用過）的步驟略過。
+4. 第一份計畫是空的：`slow_path.agent_fallback` 補一步（要看畫面 → `read_screen`；`origin="agent"` 的 `local_miss` → 記下「找不到」；會變的事實 → `web_answer`），補不出來就結束成 EMPTY（`origin="chat"` 而且回話有承諾 → unmet）。
+5. EXECUTING：每一步執行前先讓前景（`TaskRunner.foreground_busy`，前景這句做完才繼續），再過 safety Hook：`agent.safety_veto`（必須是目前這一步、這個階段看得到、不在 `blocked`）與 `task_runner.front_veto`（`front_action` 執行前前景 App 必須和啟動時一樣，換了就否決，不對換過的視窗動手）。通過才 `slow_path.agent_execute`（拿該工具的資源鎖，只在任務之間互斥），每一步重設任務自己的 `ExecContext`。
+6. 一步失敗或被否決 → REPLANNING：原計畫的 `tool_calls`＋每步一則 `role: tool`（事實句、被拒原因、沒有執行）再問一次 Agent；最多 1 次，用完就 FAILED。計畫停在資訊採集（`web_answer`、`read_screen` 等 `yield_to_replan` 的工具）時，帶著結果用掉這一次重新規劃。
+7. 使用者說「算了」（`pipeline` 的任務控制）→ `tasks.TaskManager.cancel`，下一次 tick 前生效，做完的步驟不復原。
+8. `task_runner.stop`（關閉服務）取消全部任務，執行緒最多等 `EXTERNAL_TIMEOUT_S`；`--text` 一次性模式先 `TaskRunner.drain` 等背景做完再收。
+
+## M. Hook 閉環與旁白
+
+階段：背景任務執行緒（Hook 同步執行）；旁白執行緒（`NARRATE_POLL_S`（0.2 秒）一輪）。決策見計畫 §3.3、§5
+
+```mermaid
+flowchart TD
+    Trans["tasks.TaskManager.transition<br/>唯一能改狀態的入口"]
+    Board["tasks.board_hook<br/>送 UI 的 task 事件＋logs/runtime/tasks.jsonl"]
+    Promise["tasks.Promises<br/>attach_promise、slow 計時"]
+    Mem[("memory.STORE.add_action<br/>終態寫進工具歷程軌道")]
+    Queue[("narrator.Narrator 佇列")]
+    Gate{"narrator.TalkerGate<br/>前景正在講？"}
+    Direct{"最後一步是 read_screen／web_answer？"}
+    Chat[["slow_path.narration_text<br/>雲端 Chat（不帶工具）"]]
+    Fixed["⚠️ 固定文字<br/>narrator.FIXED_OK／FIXED_FAIL"]
+    Send["✅ narration 事件"]
+    Trans --> Board
+    Board --> Promise
+    Promise --> Mem
+    Mem --> Queue
+    Queue -. "旁白執行緒" .-> Gate
+    Gate -- "是：等（progress 超過 NARRATE_TTL_S 丟掉）" --> Queue
+    Gate -- "否" --> Direct
+    Direct -- "是" --> Send
+    Direct -- "否" --> Chat
+    Chat -- "有文字、沒有完成宣稱、承諾有兌現" --> Send
+    Chat -- "失敗或不採用（終態）" --> Fixed
+    Fixed --> Send
+```
+
+1. Hook 依優先序：safety（0，否決權）、front（1，否決權）、board（10）、promises（20）、memory（30）、narrate（90）。一個 Hook 拋例外只記 log，其他照跑、任務不中斷。
+2. board：`origin="chat"` 的任務排出步驟前不送 UI（還不知道要不要做事）；送出的 `task` 事件帶 `task_id`、原句、狀態、`step`（已處理步數, 總步數）、經過秒數。
+3. promises：前景 Chat 的回話用 `slow_path.promised_tools` 抓承諾（`attach_promise`）；任務做完卻沒兌現承諾 → unmet。`origin="agent"` 從建立、`origin="chat"` 從排出步驟起算，過了 `AGENT_SLOW_S`（4 秒）還沒結束發一次 slow。
+4. memory：終態（succeeded／failed／cancelled）寫進工具歷程軌道（`origin="task"`），Agent 與 Chat 下一次都看得到；旁白不寫進任何記憶軌道。
+5. narrate：門檻（progress 的 salience ≥ 0.5；每個任務 progress／slow／終態各一則）、節流 `NARRATE_TASK_GAP_S`（8 秒，含前景開場；終態不等）、同一個任務一輪最多一則進度類、不同任務 `NARRATE_MERGE_S`（1.5 秒）內的合成一則 merged。
+6. 講之前看 `narrator.TalkerGate`：前景正在講就等；progress 等超過 `NARRATE_TTL_S`（3 秒）丟掉，slow、終態、unmet 不過期。
+7. `read_screen`／`web_answer` 是任務最後一步時，結果本身就是回覆，直接送；後面還做了別的動作就走 Chat。「找不到」（`local_miss`）直接送。
+8. 其餘呼叫 `slow_path.narration_text`（場景句＋看板＋事實）；Chat 失敗、`length`、有完成宣稱（失敗類場景）或承諾的動作不在任務的 calls 裡 → 終態送固定文字，進度類不送。

@@ -8,9 +8,10 @@
 |---|---|---|---|
 | [main-flow.md](main-flow.md) | 流程檔 | 輸入 → 路由 → 執行 → 回報，以及點歌、天氣、長尾回答、查詢路由 | A、B、C、E、F、G、H、I、J |
 | [slow-path.md](slow-path.md) | 流程檔 | LLM 規劃、只聊天的一步、`validate_calls` 順序 | D、K |
+| [agent-tasks.md](agent-tasks.md) | 流程檔 | 背景任務：Agent 規劃與執行、Hook 閉環、旁白 | L、M |
 | [module-deps.md](module-deps.md) | 結構檔 | `mac_ai/` 的分層、編排流向、例外與結構債（規則以 `.importlinter` 為準） | — |
 
-下一個可用的章節字母是 **L**。新增檔案或章節時同步更新這張表。
+下一個可用的章節字母是 **N**。新增檔案或章節時同步更新這張表。
 
 ## 1. 何時要畫圖
 
@@ -20,7 +21,7 @@
 ## 2. 檔案
 
 - 分兩類：
-  - **流程檔**：一檔一條入口流程（`main-flow.md`、`slow-path.md`）。箭頭代表執行順序（見 4.3）。
+  - **流程檔**：一檔一條入口流程（`main-flow.md`、`slow-path.md`、`agent-tasks.md`）。箭頭代表執行順序（見 4.3）。
   - **結構檔**：描述靜態結構（`module-deps.md`）。箭頭的意思寫在檔案開頭（例如「A import B」）；第 3 節的章節規則不套用。
 - H1 寫成「名稱：一句話」。第一段寫範圍、相關 flows 與 ADR 連結，接著放總覽圖。
 - 新增檔案時加進上面的表，寫明類別。
