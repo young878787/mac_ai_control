@@ -7,6 +7,7 @@ from mac_ai import config
 from mac_ai.router import llm_client, slow_path
 from mac_ai.router.exec_context import ExecContext
 from mac_ai.router.pipeline import expand_reason
+from support.cloud_script import Script
 from support.llm import FakeLLM, forbid_llm, tc
 from support.screen import Screen
 
@@ -83,9 +84,9 @@ def test_local_chat_reply_answered_by_the_cloud_expands_as_chat(monkeypatch, sh,
     assert out["replies"] == ["哈哈"] and expand(out) == "chat"
 
 
-def test_local_action_plus_cloud_chat_is_chat_not_complex(monkeypatch, sh, cloud):
+def test_local_action_plus_cloud_chat_is_chat_not_complex(monkeypatch, sh, cloud, runner):
     FakeLLM(plan={"tool_calls": [DIM, tc("chat_reply")]}).install(monkeypatch)
-    cloud.reply = {"content": "好"}
+    cloud.reply = {"content": "好"}  # 本機已做的 DIM 算這一句的動作；前景 Chat 被採用 → chat（先於動作數判斷）
     assert expand(r.process_voice_command("把螢幕調暗再陪我聊聊")) == "chat"
 
 
@@ -120,20 +121,25 @@ def test_no_action_reply_does_not_expand(monkeypatch, sh):
 
 
 # ---------- 雲端 ----------
-def test_cloud_text_reply_expands_as_chat(cloud, sh):
-    cloud.reply = {"content": "好的～"}
+def test_cloud_text_reply_expands_as_chat(cloud, sh, runner):
+    cloud.reply = {"content": "好的～"}  # 本機沒選工具 → 背景 Agent＋前景 Chat 開場；開場被採用 → chat
     assert expand(r.process_voice_command("你好呀")) == "chat"
 
 
-def test_cloud_action_with_adopted_text_expands_as_chat(cloud, sh):
-    cloud.reply = {"tool_calls": [DIM], "content": "好"}
+def test_cloud_action_with_adopted_text_expands_as_chat(cloud, sh, runner):
+    cloud.reply = Script(agent=[[DIM]], chat=["好"])  # DIM 在背景任務執行，不算進這一句的 ctx；前景開場「好」被採用
     assert expand(r.process_voice_command(BRIGHT)) == "chat"
+    runner.finish()
+    assert [n for n, _, ok in runner.tasks[0].calls if ok] == ["adjust_screen_brightness"]
 
 
-def test_cloud_text_dropped_after_rejected_tool_does_not_expand(cloud, sh):
-    cloud.reply = {"tool_calls": [tc("not_a_tool")], "content": "已幫你處理好了"}  # 工具被拒絕 → 文字回覆不採用
+def test_cloud_text_dropped_after_rejected_tool_does_not_expand(cloud, sh, runner):
+    cloud.reply = Script(agent=[[tc("not_a_tool")], [tc("not_a_tool")]], chat=["已經幫你調暗了"])  # 背景規劃兩次都被拒；前景開場含完成宣稱 → 不採用
     out = r.process_voice_command(BRIGHT)
-    assert out["steps"][0]["status"] == "rejected" and out["replies"] == [] and expand(out) is None
+    assert out["replies"] == [slow_path.NO_CLOUD_REPLY.format(BRIGHT)] and expand(out) == "complex"  # 固定失敗句夠長；不是 chat
+    runner.finish()
+    task = runner.tasks[0]
+    assert task.state == "failed" and task.extra["fail_reason"] == "rejected" and task.calls == [] and sh == []
 
 
 @pytest.mark.parametrize("text", ["看一下畫面上有什麼"])

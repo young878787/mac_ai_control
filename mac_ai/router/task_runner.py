@@ -125,7 +125,7 @@ class TaskRunner:
     def _run_step(self, task: tasks.Task, name: str, args: dict):
         """任務自己的 ExecContext：每一步重設「這一步」的狀態（前景每步重讀，視窗漂移才看得到）"""
         ctx: ExecContext = task.extra["ctx"]
-        ctx.step, ctx.results, ctx.status, ctx.escalate, ctx.front_loaded = {}, [], None, None, False
+        ctx.step, ctx.results, ctx.status, ctx.escalate, ctx.front_loaded = {"route": "cloud"}, [], None, None, False  # 雲端規劃的步驟（看畫面走雲端視覺）
         return self._execute(ctx, name, args)
 
     def _start(self, task: tasks.Task) -> None:

@@ -213,25 +213,6 @@ def is_no_answer(text: str) -> bool:
     return not t or t.removeprefix("我").startswith(NO_ANSWER)
 
 
-def split_chat_texts(tool_calls: list) -> Tuple[list, List[str]]:
-    """把 chat_reply(text) 從 tool_calls 拿出來（它不是要在本機執行的工具）→ (其餘的呼叫, 文字清單)。格式不對的呼叫原樣留給 validate_tool_call 拒絕"""
-    rest, texts = [], []
-    for call in tool_calls:
-        func = call.get("function") if isinstance(call, dict) else None
-        if isinstance(func, dict) and func.get("name") == "chat_reply":
-            args = func.get("arguments", {})
-            try:
-                args = json.loads(args) if isinstance(args, str) else args
-            except ValueError:
-                args = {}
-            text = args.get("text") if isinstance(args, dict) else None
-            if isinstance(text, str) and clean_text(text):
-                texts.append(clean_text(text))
-        else:
-            rest.append(call)
-    return rest, texts
-
-
 class CloudError(Exception):
     """雲端無法使用（沒設定、熔斷、連線、逾時、HTTP 錯誤、格式錯誤）；呼叫端不改用本機模型聊天（ADR 0037）"""
 

@@ -17,7 +17,6 @@ class ManualRunner(TaskRunner):
         self.fake_clock = clock or Clock()
         self.events: List[dict] = []
         kw.setdefault("emit", self.events.append)
-        kw.setdefault("read_front_app", lambda: None)
         super().__init__(clock=self.fake_clock, threaded=False, **kw)
 
     def narrate(self, now: Optional[float] = None) -> int:
@@ -34,3 +33,14 @@ class ManualRunner(TaskRunner):
 
     def of(self, kind: str) -> List[dict]:
         return [e for e in self.events if e.get("type") == kind]
+
+    def finish(self) -> List[str]:
+        """背景跑完：推進到沒有進行中的任務、講一輪旁白；回傳全部旁白文字（舊→新）"""
+        self.run()
+        self.narrate()
+        return [e["text"] for e in self.of("narration")]
+
+    @property
+    def tasks(self) -> list:
+        """建立過、還沒被 forget_done 丟掉的任務（舊→新）"""
+        return sorted(self.tm._tasks.values(), key=lambda t: t.id)

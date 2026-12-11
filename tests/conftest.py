@@ -179,6 +179,17 @@ def native_calls(request, monkeypatch):
 
 
 @pytest.fixture
+def runner(monkeypatch):
+    """背景任務執行器換成 ManualRunner（不起執行緒、假時鐘），裝成 task_runner.RUNNER：雲端的 Agent 線會在這裡建立任務。
+    process_voice_command 之後用 runner.finish() 把任務跑完並講一輪旁白；runner.tasks、runner.of("narration"|"task") 看結果"""
+    from mac_ai.router import task_runner
+    from support.tasks import ManualRunner
+    run = ManualRunner(log=lambda s: None)
+    monkeypatch.setattr(task_runner, "RUNNER", run)
+    return run
+
+
+@pytest.fixture
 def front(monkeypatch):
     """設定前景 App：front("Safari")、front("Safari", host="www.facebook.com")；front(None)＝讀不到。
     回傳的 reads 記錄讀取（App 名稱；讀網址記 ("host", App)）"""

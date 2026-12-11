@@ -1,9 +1,10 @@
 """雙軌整合路由器：正規化 → 切句 → Fast／Slow 依說話順序執行。"""
+import contextlib
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from mac_ai import config
-from mac_ai.router import catalog, memory, sources, weather_followup
+from mac_ai.router import catalog, memory, sources, task_runner, weather_followup
 from mac_ai.router import local_actions  # noqa: F401  匯入即登錄本機工具（LOCAL_TOOLS），本模組的 run_tool 要靠它
 from mac_ai.router.actions import run_tool
 from mac_ai.router.exec_context import ExecContext, front_app
@@ -11,8 +12,8 @@ from mac_ai.router.fast_path import FastPathMatcher, Match
 from mac_ai.router.find_tools import record_explicit_search
 from mac_ai.router.llm_client import LLMError, LLMUnavailable
 from mac_ai.router.normalize import log_normalization, normalize_utterance, restore_misheard
-from mac_ai.router.query_intent import parse_city_reply
-from mac_ai.router.slow_path import chat_lane, execute_slow_path_llm, local_miss_reply
+from mac_ai.router.query_intent import parse_city_reply, task_intent
+from mac_ai.router.slow_path import TASK_CANCEL_REPLY, TASK_STATUS_REPLY, chat_lane, execute_slow_path_llm, local_miss_reply
 
 
 def _run_match(match: Match, ctx: ExecContext) -> List[str]:
@@ -115,9 +116,31 @@ def _escalate_to_llm(text: str, step: dict, ctx: ExecContext, run: Match, matche
         return [msg]
 
 
+def _task_control(text: str, step: dict, ctx: ExecContext, runner: task_runner.TaskRunner) -> List[str]:
+    """任務控制（計畫 §2.2）：status → Chat 照看板實際狀態說；cancel → 取消最新的進行中任務（下一次 tick 前生效，做完的不復原）→ Chat 應一聲。
+    不呼叫 Agent、不執行任何電腦操作"""
+    intent = step["task_control"] = task_intent(text)
+    board = runner.tm.board()
+    if intent == "cancel":
+        task = runner.tm.active()[-1]
+        runner.tm.cancel(task.id)
+        step["task_id"] = task.id
+        board = [b for b in board if b["task_id"] != task.id]
+        return [f"⏹️ 取消背景任務 #{task.id}"] + chat_lane("cancelled", text, ctx, step, TASK_CANCEL_REPLY.format(task.intent),
+                                                           fact=task.fact, board=board)
+    return chat_lane("status", text, ctx, step, TASK_STATUS_REPLY.format("、".join(f"「{b['intent']}」" for b in board)), board=board)
+
+
 def process_voice_command(stt_text: str) -> dict:
     """依說話順序執行。命中 Fast Path 的子句各自成一步；連續未命中的子句合併成一步送 LLM。
-    回傳 {"stages", "steps": [{kind, text, ms, status, logs, ...}], "replies", "total_ms"}，ms 含該步的執行時間"""
+    回傳 {"stages", "steps": [{kind, text, ms, status, logs, ...}], "replies", "total_ms"}，ms 含該步的執行時間。
+    有背景任務執行器（task_runner.RUNNER）時整句算前景：任務的下一步等這句做完、旁白等前景講完"""
+    runner = task_runner.RUNNER
+    with runner.foreground() if runner is not None else contextlib.nullcontext():
+        return _process(stt_text, runner)
+
+
+def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
     print(f"\n🎙️ 收到語音辨識文字：「{stt_text}」")
     start_time = time.perf_counter()
     catalog.DEFAULT.refresh_if_stale()  # 已安裝 App 清單超過一段時間就重掃（在指令執行緒做，不影響收音）
@@ -144,6 +167,9 @@ def process_voice_command(stt_text: str) -> dict:
         pos = stt_text.find(clause, cursor)  # 子句在整句中的位置（還原誤聽詞時用）
         if pos >= 0:
             cursor = pos + len(clause)
+        if runner is not None and len(clauses) == 1 and task_intent(clause) and runner.tm.active():  # 有進行中的任務才算（§2.2）
+            segments.append(("task", [clause], None))
+            continue
         if pending_source and len(clauses) == 1 and sources.is_yes(clause):
             run = Match([("open_source", {"url": pending_source})], note="打開上一個回答的來源")  # match() 看不到待決狀態，所以不在 Fast Path 規則裡
         elif pending_weather and len(clauses) == 1 and (city := parse_city_reply(clause)):  # 冷啟動問的是「你住哪裡」：回答當成居住地（C1）
@@ -161,14 +187,17 @@ def process_voice_command(stt_text: str) -> dict:
             segments.append(("slow", [clause], None))
     stages["match_ms"] = (time.perf_counter() - t) * 1000
 
-    ctx = ExecContext(misheard=misheard, normalized=stt_text)
+    ctx = ExecContext(misheard=misheard, normalized=stt_text, runner=runner)
     steps = []
     for kind, texts, run in segments:
         text = "，".join(texts)
         step_start = time.perf_counter()
         step: Dict[str, Any] = {"kind": kind, "text": text}
         ctx.step, ctx.utterance, ctx.results, ctx.status, ctx.escalate = step, text, [], None, None
-        if kind == "fast":
+        if kind == "task":
+            logs = _task_control(text, step, ctx, runner)
+            step["ms"] = (time.perf_counter() - step_start) * 1000
+        elif kind == "fast":
             logs = _run_match(run, ctx)
             step["match"] = {"confidence": run.confidence, "note": run.note}
             if run.intent is not None:

@@ -101,7 +101,9 @@ class Narrator:
         if kind == "failed":
             return "failure"
         if kind == "empty":
-            return "empty" if task.origin == "agent" else None  # origin=chat 已經回過話：安靜結束（有承諾時由 unmet 補）
+            if task.origin == "agent":
+                return "empty"
+            return "unmet" if task.promised else None  # origin=chat 已經回過話：安靜結束；回話先承諾了 → unmet（承諾後到的由 attach_promise 補發）
         if kind == "unmet":
             return "unmet"
         return None  # created、queued、planned、step、replanning：不講；cancelled：前景的 cancelled 場景講過了
@@ -120,7 +122,13 @@ class Narrator:
             if self.gate.busy:
                 return 0
             outbox, self._outbox = self._outbox, []
-            ready = [i for i in self._pending if self._ready(i, now)]
+            ready, talking = [], set()
+            for i in sorted((i for i in self._pending if self._ready(i, now)), key=lambda i: i.t):
+                if i.scene not in _TERMINAL_SCENES:  # 同一個任務一輪最多一則進度類，其餘留著等節流
+                    if i.task.id in talking:
+                        continue
+                    talking.add(i.task.id)
+                ready.append(i)
             batches = self._batches(ready)
             for b in batches:
                 for i in b:

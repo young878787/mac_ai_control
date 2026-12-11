@@ -236,6 +236,27 @@ def test_n10_chat_origin_no_slow_before_planned_and_empty_speaks_only_with_a_pro
     assert rig.scenes == ["unmet"] and rig.spoken[0][2]["utterance"] == "你幫我開點音樂"
 
 
+def test_promise_before_empty_also_speaks_unmet_once():
+    rig = Rig()
+    task = rig.tm.create("你幫我開點音樂", origin="chat")
+    rig.tm.attach_promise(task.id, frozenset({"front_action"}))  # 正常順序：前景回話先記帳，任務後來才排不出步驟
+    rig.tm.transition(task, "succeeded", "empty")
+    rig.at(1)
+    rig.at(20)
+    assert rig.scenes == ["unmet"] and rig.spoken[0][2]["utterance"] == "你幫我開點音樂"
+
+
+def test_progress_and_slow_of_one_task_never_go_out_in_the_same_tick():
+    rig = Rig()
+    t = rig.tm.create("幫我整理桌面")
+    rig.tm.transition(t, "running", "step_failed", fact="沒能打開 Finder")
+    rig.tm.transition(t, "slow")
+    rig.at(1)
+    assert rig.scenes == ["progress"]
+    rig.at(1 + 8)
+    assert rig.scenes == ["progress", "slow"]  # slow 不過期，等節流後才講
+
+
 def test_agent_origin_empty_uses_the_empty_scene():
     rig = Rig()
     t = rig.tm.create("你今天好嗎")

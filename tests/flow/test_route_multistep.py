@@ -345,14 +345,14 @@ def test_chat_reply_escalates_to_the_cloud_without_a_local_chat_call(monkeypatch
     assert out["replies"] == ["Python 是一種程式語言"] and out["steps"][0]["status"] == "ok" and sh == []
 
 
-def test_content_only_also_escalates(monkeypatch, sh, cloud):
+def test_content_only_also_escalates(monkeypatch, sh, cloud, runner):
     llm = FakeLLM(plan="（規劃呼叫的文字，不採用）", chat="不該出現").install(monkeypatch)
     cloud.reply = {"content": "你好呀"}
     out = r.process_voice_command("今天心情不錯")
     assert llm.chats == [] and out["replies"] == ["你好呀"] and "規劃呼叫的文字" not in " ".join(out["replies"])
 
 
-def test_cloud_reply_is_traditionalized(monkeypatch, sh, cloud):
+def test_cloud_reply_is_traditionalized(monkeypatch, sh, cloud, runner):
     FakeLLM(plan={}).install(monkeypatch)
     cloud.reply = {"content": "这是浏览器，请打开设置"}
     assert r.process_voice_command("今天心情不錯")["replies"] == ["這是瀏覽器，請打開設定"]
@@ -375,7 +375,7 @@ def test_duplicate_chat_reply_calls_the_cloud_once(monkeypatch, sh, cloud):
     assert len(cloud.requests) == 1 and out["replies"] == ["這是回覆"]
 
 
-def test_tools_and_chat_run_in_listed_order(monkeypatch, sh, installed_apps, cloud):
+def test_tools_and_chat_run_in_listed_order(monkeypatch, sh, installed_apps, cloud, runner):
     installed_apps({"slack": "Slack"})
     FakeLLM(plan=[tc("control_mac_app", '{"app_name":"Slack","action":"open"}'), tc("chat_reply", "{}")]).install(monkeypatch)
     cloud.reply = {"content": "嗨～"}

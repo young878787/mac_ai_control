@@ -67,7 +67,8 @@ flowchart TD
 
 階段：`command_worker` 執行緒；步驟 3 的 `match()` 是比對階段（純函式），其餘是執行階段。
 
-0. `catalog.DEFAULT.refresh_if_stale()`：已安裝 App 清單超過 60 s 才重掃，在指令執行緒上做。
+0. 有背景任務執行器（`task_runner.RUNNER`）時，整句包在 `runner.foreground()` 裡：任務的下一步等這句做完、旁白等前景講完；前景不拿資源鎖、不等任務。
+   `catalog.DEFAULT.refresh_if_stale()`：已安裝 App 清單超過 60 s 才重掃，在指令執行緒上做。
 1. `normalize_utterance`：NFKC＋空白 → 簡轉繁（詞庫 s2t）→ 誤聽詞（記下 misheard，供還原原話）→ 中文數字（只在數值語境）→ 疊詞。接著 `log_normalization`，只記詞庫造成的改動。
 2. `split_clauses`：依標點與「然後／接著／再幫我／順便／還有／並且／以及」切，不以空白切。
 3. 逐子句跑 `FastPathMatcher.match`。這是純比對：不執行、不讀前景、不碰網路或 LLM。順序：
@@ -76,6 +77,7 @@ flowchart TD
    - → `_read_screen_re` →「我最常聽什麼」（含「什麼」，所以在問句守門之前，只收這幾句）→ `classify_query(stage="lead")`（「我住 X」、天氣、會變的事實、查／搜尋＋問句或名詞、明說網路；只豁免問句這一關，要在 `_blocked` 之後；[0021](../decisions/0021-weather-answer.md)、[0023](../decisions/0023-query-routing.md)、[0024](../decisions/0024-home-city-and-answer-timeout.md)，見 G、I）→ `_route_query` → `_QUESTION_RE`（是問句 → 只有客氣請求〔可以／能不能／可不可以／能＋幫我／把…＋嗎〕去掉頭尾後再跑一次 `match()`，[0036](../decisions/0036-fastpath-coverage.md)；其餘 → None）
    - → `_r_front`（「播放」「暫停」「下一首」這類整句說法先比對）→ `_r_music_feedback`（換一首、我喜歡這首）→ `_r_music`（點歌，比對**原句**，不是 canonicalize 後的）→ `_r_tab` → `_r_project` → `_r_volume`（絕對值與相對的 `volume_step`）→ `_r_mute` → `_r_brightness` → `_r_dark` → `_r_lock`
    - → `_r_find`（`classify_query(stage="find")`）→ `_r_pick` → `_r_site` → `_r_app` → `_r_front_degree`（第一個命中的規則勝出）
+   - 例外：有進行中的任務（`runner.tm.active()`，`origin="chat"` 的要排出步驟後才算）、整句只有一個子句、而且 `query_intent.task_intent` 認得是好了沒／算了 → 不跑 `match()`，成一個 task 步驟（任務控制，見下面 4）。
    - 例外：天氣冷啟動的待答在每句開頭 `weather_followup.STORE.take()` 取走。這句只有一個子句、而且 `parse_city_reply` 認得是縣市回答 → 不跑 `match()`，直接 `get_weather`（見 G）。
    - 命中 → `("fast", [子句], Match)`，各自成一步；未命中 → 併進前一個 slow 段（連續的才合併），否則新開 slow 段。
 4. 建立 `ExecContext`（整句共用、不跨語句），依說話順序跑每一段：
@@ -85,6 +87,7 @@ flowchart TD
        - 否則 → `execute_slow_path_llm(local_miss=…)`（本機 LLM 先，需要時才上雲端，見 D）；LLMError → `local_miss_reply`
      - `remember_home`（「我住 X」，已在背景記下居住地）→ `ctx.escalate`（kind chat）→ `slow_path.chat_lane`：同一步只聊天，不帶工具（見 G）
      - `web_answer` 兩把金鑰都沒有 → `ctx.escalate`（kind slow）→ `_escalate_to_llm` 用 `match(answer=False)` 重比：命中就走舊路線（開網頁、找檔案），沒命中交給本機 Slow Path
+   - **task** → `pipeline._task_control`：status → `chat_lane("status", board)`（Chat 照看板實際狀態說，失敗回 `TASK_STATUS_REPLY`）；cancel → `TaskManager.cancel(最新的進行中任務)`（下一次 tick 前生效，做完的不復原）→ `chat_lane("cancelled")`（失敗回 `TASK_CANCEL_REPLY`）。不呼叫 Agent、不執行任何電腦操作。
    - **slow** → `execute_slow_path_llm`（送原句，不是 canonicalize 後的）：本機 LLM 先規劃並執行，`needs_cloud` 成立才上雲端，雲端不能再用這一句前面 Fast 步驟與本機用過的工具；沒有雲端時回錯誤，不改用本機模型聊天（見 D，[0037](../decisions/0037-three-tier-routing.md)）
      - LLMError → `_recover_slow_segment`：`match(candidates=True)` 有候選才執行，否則回「AI 無法使用」
    - `step["status"] = _step_status`：`ctx.status` 優先，再看結果字串前綴（❌⚠️ → exec_failed、⏭️ → skipped）。

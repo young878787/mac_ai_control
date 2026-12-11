@@ -7,6 +7,8 @@ import mac_ai.router as r
 from mac_ai import config
 from mac_ai.router import cloud_client
 from mac_ai.stt import completeness
+from support.cloud_script import Script
+from support.llm import FakeLLM
 
 
 # ---------- .env ----------
@@ -134,12 +136,18 @@ def test_success_and_bad_response_have_no_breaker_field(cloud, monkeypatch):
 
 
 # ---------- 回應快取開關 ----------
-def test_no_cache_flag_adds_cache_control_to_the_body_only_when_on(cloud, monkeypatch):
-    r.process_voice_command("今天心情不錯")
-    assert "cache" not in cloud.requests[-1]                      # 預設：維持 proxy 快取
+def test_no_cache_flag_is_on_for_chat_and_off_for_the_agent_plan(cloud, monkeypatch, runner):
+    FakeLLM(plan={"content": "本機回覆"}).install(monkeypatch)
+    cloud.reply = script = Script(agent=[], chat=["哼，知道了"])
+    r.process_voice_command("今天心情不錯")  # 本機沒選工具 → 前景 Chat 開場＋背景 Agent 規劃
+    runner.finish()
+    assert script.bodies["chat"] and script.bodies["agent"]
+    assert all(b["cache"] == {"no-cache": True} for b in script.bodies["chat"])  # Chat 永遠繞過回應快取（同一句再說要有新回答）
+    assert all("cache" not in b for b in script.bodies["agent"])                 # 預設：Agent 規劃維持 proxy 快取
     monkeypatch.setattr(config, "CLOUD_NO_CACHE", True)
     r.process_voice_command("今天心情不佳")
-    assert cloud.requests[-1]["cache"] == {"no-cache": True}
+    runner.finish()
+    assert all(b["cache"] == {"no-cache": True} for b in script.bodies["agent"][1:])  # 開關開啟：Agent 規劃也帶 no-cache
 
 
 # ---------- 洩漏的思考內容、重複段落、殘留簡體的量測定義 ----------
@@ -153,11 +161,6 @@ def test_clean_text_strips_thinking_fence_and_duplicate_paragraphs():
     assert cloud_client.clean_text("```python\nprint(1)\n```") == "```python\nprint(1)\n```"   # 一般程式碼區塊不動
     assert cloud_client.clean_text("好的～\n\n好的～\n\n再見") == "好的～\n\n再見"          # 只合併連續重複
     assert cloud_client.clean_text("A\n\nB\n\nA") == "A\n\nB\n\nA"
-
-
-def test_chat_reply_text_with_leaked_thinking_is_cleaned_end_to_end(cloud):
-    cloud.reply = {"content": LEAK}
-    assert r.process_voice_command("教我寫一個 for 迴圈")["replies"] == ["for i in range(5): 接著縮排寫迴圈內容喔～"]
 
 
 def test_residual_simplified_ignores_chars_without_a_traditional_form():

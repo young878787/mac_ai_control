@@ -5,6 +5,7 @@ import subprocess
 import pytest
 
 import mac_ai.router as r
+from support.cloud_script import Script
 from support.llm import FakeLLM, forbid_llm, llm_always, tc
 
 
@@ -144,12 +145,14 @@ def test_escalation_chat_reply_without_cloud_confirms_not_found(monkeypatch, fin
     assert len(llm.calls) == 1 and out["replies"][0].startswith("⚠️ 找不到「履歷」")  # 本機不聊天（ADR 0037）：保底的找不到
 
 
-def test_escalation_chat_reply_with_cloud_tells_the_cloud_nothing_was_found(monkeypatch, find_env, cloud):
+def test_escalation_chat_reply_with_cloud_tells_the_cloud_nothing_was_found(monkeypatch, find_env, cloud, runner):
     FakeLLM([tc("chat_reply", "{}")]).install(monkeypatch)
-    cloud.reply = {"content": "電腦裡沒有這份檔案喔"}
+    cloud.reply = script = Script(agent=[], chat=["電腦裡沒有這份檔案喔"])
     out = r.process_voice_command("找我的履歷")
-    assert "本機沒有名為「履歷」的檔案" in cloud.requests[0]["messages"][1]["content"]
-    assert out["replies"][0].startswith("⚠️ 找不到「履歷」")  # 雲端只回文字：與以前相同，回保底的找不到
+    assert out["replies"] == ["電腦裡沒有這份檔案喔"]  # 前景 Chat 開場
+    runner.finish()
+    assert "本機沒有名為「履歷」的檔案" in script.bodies["agent"][0]["messages"][1]["content"]  # 背景 Agent 規劃帶著本機 0 筆的事實
+    assert runner.of("narration")[-1]["text"].startswith("⚠️ 找不到「履歷」")  # 背景沒找到：保底的找不到（固定句，不再呼叫 Chat）
 
 
 def test_escalation_with_rejected_tool_still_confirms_not_found(monkeypatch, find_env):
@@ -176,7 +179,7 @@ def test_search_failure_is_reported_not_escalated(monkeypatch, find_env):
 
 
 @pytest.mark.parametrize("utterance", ["找到了", "找不到我的鑰匙", "找最近的電影", "找影片教學"])
-def test_exception_sentences_go_straight_to_the_model(monkeypatch, find_env, cloud, utterance):
+def test_exception_sentences_go_straight_to_the_model(monkeypatch, find_env, cloud, runner, utterance):
     FakeLLM({"content": "x"}).install(monkeypatch)
     cloud.reply = {"content": "這是回覆"}
     out = r.process_voice_command(utterance)

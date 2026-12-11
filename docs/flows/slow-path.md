@@ -16,17 +16,15 @@ flowchart TD
     Local -- "LLMError" --> Need{"needs_cloud"}
     LocalRun --> Need
     Need -- "否" --> Done["✅／❌ 動作結果"]
-    Need -- "只選 chat_reply 且有雲端" --> Lanes{"verify_query？<br/>動作詞或要看畫面？"}
-    Lanes -- "會變的事實" --> WebAnswer["web_answer（U12）"]
-    Lanes -- "沒有動作詞" --> ChatOnly2[["chat_lane（reply）"]]
+    Need -- "是且有雲端" --> Lanes{"cloud_lanes"}
+    Lanes -- "answer：只選 chat_reply＋會變的事實" --> WebAnswer["web_answer（U12）"]
+    Lanes -- "chat：只選 chat_reply、沒有動作詞" --> ChatOnly2[["chat_lane（reply）"]]
     ChatOnly2 -- "文字回覆" --> Reply
     ChatOnly2 -- "失敗" --> NoCloud
-    Lanes -- "有動作詞或要看畫面" --> Cloud
-    Need -- "是且有雲端（其他）" --> Cloud[["_execute_cloud<br/>blocked＝fastpath_tools"]]
+    Lanes -- "reply_check／opening<br/>且有 ctx.runner" --> Launch[["launch_agent<br/>runner.launch → chat_lane（開場）→ attach_promise"]]
+    Launch --> Reply
+    Lanes -- "reply_check／opening<br/>沒有 ctx.runner" --> AnyAction
     Need -- "是且沒有雲端" --> AnyAction{"本機有執行<br/>chat_reply 以外的動作？"}
-    Cloud -- "CloudError／沒有回應" --> AnyAction
-    Cloud -- "回應" --> CloudRun["validate_calls（含封鎖）→ run_tool<br/>文字依採用規則"]
-    CloudRun --> Reply
     AnyAction -- "是" --> Done
     AnyAction -- "否" --> NoCloud["⚠️ NO_CLOUD_REPLY<br/>local_miss 時回「找不到」"]
 ```
@@ -46,19 +44,14 @@ flowchart TD
   - 沒 calls 也沒被拒、而且原句要看畫面（`_is_look_at_screen`）→ `read_screen` 補救，結果本身就是回覆，不升級。規劃呼叫的 content 不採用。
   - 有 calls → 逐個 `run_tool`（在呼叫雲端之前就執行）。`chat_reply` 不呼叫模型，只回「需要雲端回話」的標記。
 - **`slow_path.needs_cloud`**（純函式）：`LLMError`、沒有任何 call（含全部被拒、被 `info_question` 丟光）、或選了 `chat_reply` → 升級，記 `step["needs_cloud"]`；否則回本機的結果，雲端 0 次。
-- **本機只選 `chat_reply`**（有雲端、沒有 `LLMError`、沒有被拒、不是 `local_miss`；計畫 v1_0_chat_agent §2.1）：
-  - `verify_query(原句)` 成立、網路查詢類沒被這一句用過 → 直接 `web_answer`（U12，查詢字用原話，記 `[Route 導向] 不憑記憶回答`），不呼叫 Chat。
-  - 沒有動作詞（`query_intent.has_action_cue`）、也不是要看畫面 → `chat_lane("reply", fallback＝NO_CLOUD_REPLY)`。
-  - 其他（有動作詞、要看畫面）→ 照下面的雲端規劃（第 7 步改成背景 Agent）。
-- **雲端**（`cloud_client.available()`）→ `_execute_cloud(blocked＝fastpath_tools(ctx))`，記 `cloud_ms`，`llm_ms`＝`local_ms`＋`cloud_ms`。
-  - `slow_path.fastpath_tools`：這一句 `ctx.calls` 裡 Fast Path 與本機 LLM 呼叫過的工具名稱（成功或失敗；不含雲端自己執行的與 `chat_reply`）。本機 `LLMError` 時這一段沒有本機工具，只封鎖同句前面的 Fast Path。
-  - `local_miss`（找我的 X 本機 0 筆）時：user 訊息附本機搜尋結果，網頁搜尋用原話、不導回本機；模型沒有選任何動作 → `local_miss_reply`。
-  - user 訊息＝`build_user_message`（原句＋名稱對照＋目前視窗）＋最近對話（`memory.STORE.render`，最多 `MEMORY_TURNS`（25 輪），含這一句已做的事）＋「這一句本機已用過的工具：…（這些不要再呼叫）」（`web` 時最後再加「## 今天日期」，台北時間）→ `cloud_client.chat(CLOUD_SYSTEM_PROMPT, cloud_tools(web))`，逾時 `CLOUD_SAFETY_TIMEOUT_S`（60 秒）；`web`＝`search_client.available()`（有 `BRAVE_API_KEY`），沒有時工具清單就是 `CLOUD_TOOLS`。工具清單每句固定，不因封鎖縮減。
-  - → `split_chat_texts`（把 `chat_reply(text)` 抽成文字）→ `validate_calls(cloud_schemas(web), blocked)`；被封鎖的記 `step["cloud_blocked"]`（模型原本的工具名稱），log `⏭️ 這一句已經用過，雲端不再執行`。
-  - CloudError，或沒有工具、沒有文字、也沒有被封鎖 → `step["route"]="local"`、`cloud_fallback`，回到下面「沒有雲端」那一步（不改用本機模型聊天）。
-  - 執行通過的 calls（`_run_cloud_tool`，索引記在 `ctx.cloud_calls`）。
-  - **不憑記憶回答**：沒有工具、沒有被拒絕、只回文字，網路查詢類沒被封鎖，而 `query_intent.verify_query(原句)` 成立 → 不採用那段文字，改執行 `web_answer`（查詢字用原話），記 `[Route 導向] 不憑記憶回答`；沒有搜尋金鑰時照 0023 第 4 條開搜尋頁。
-  - 文字回覆只在沒有被拒絕、丟棄、失敗時採用；只是被封鎖照常採用，但被封鎖的工具在 fastpath 失敗了就不採用。`read_screen`、`web_answer` 的結果本身就是回覆（同時有 content 時不採用）。
+- **雲端分線** `slow_path.cloud_lanes`（純函式，有雲端才跑；記 `step["lane"]`；計畫 v1_0_chat_agent §2.1）：
+  - `answer`：本機只選 `chat_reply`、`verify_query(原句)` 成立、網路查詢類沒被這一句用過 → 直接 `web_answer`（U12，查詢字用原話，記 `[Route 導向] 不憑記憶回答`），不呼叫 Chat。
+  - `chat`：本機只選 `chat_reply`、沒有動作詞（`query_intent.has_action_cue`）、也不是要看畫面 → `chat_lane("reply", fallback＝NO_CLOUD_REPLY)`。
+  - `reply_check`：`chat_reply`＋其他工具或被拒的呼叫，或只選 `chat_reply` 但有動作詞／要看畫面 → 背景任務 `origin="chat"`＋Chat 回話兼開場（附本機這一句做好的事實）。
+  - `opening`：`LLMError`、`local_miss`、沒有任何 call（含全部被拒、被 `info_question` 丟光）→ 背景任務 `origin="agent"`＋Chat 開場。
+- **`slow_path.launch_agent`**（`reply_check`、`opening`，而且 `ctx.runner` 不是 None）：先 `ctx.runner.launch`（立刻回來；帶 `local_miss`、目前視窗、這一句做過的 `ctx.calls`、`blocked＝fastpath_tools(ctx)`、對象、`web`、守門結果、啟動時的前景 App），再 `chat_lane(場景, fallback＝NO_CLOUD_REPLY, launched=True)`；回覆的承諾交給 `TaskManager.attach_promise`，採用的開場算這個任務的一則旁白（`Narrator.note_spoken`）。`step["route"]="agent"`、`step["task_id"]`。前景不執行任何雲端規劃的工具；背景怎麼規劃、執行、講旁白見 `task_runner` 與計畫 §3～§5。
+  - `slow_path.fastpath_tools`：這一句 `ctx.calls` 裡 Fast Path 與本機 LLM 呼叫過的工具名稱（成功或失敗；不含雲端自己執行的與 `chat_reply`）。
+- **背景 Agent 的實作**（`task_runner` 注入 `agent.ThinAgentFSM`，`info`＝`task.extra`）：`agent_plan`（`AGENT_SYSTEM_PROMPT`＋`agent_tools(web, origin)`、`AGENT_MAX_TOKENS`、`reasoning_effort` high；user 訊息＝`build_user_message`＋最近對話 `memory.STORE.render_agent`（工具歷程＋少量使用者原句，不含 Chat 回覆與旁白）＋本機已用過的工具＋今天日期）、`agent_preflight`（每一步各自過 `validate_calls(agent=True)`＋提問守門）、`agent_fallback`（第一份計畫是空的：要看畫面補 `read_screen`；`origin="agent"` 的 `local_miss` 記「找不到」；會變的事實補 `web_answer`）、`agent_execute`（任務自己的 `ExecContext`，執行時才把 Agent 名稱換成本機名稱）、`narration_text`（旁白的 Chat）。
 - **沒有雲端或雲端沒處理**：
   - 本機 `LLMError` → 拋出，由 `pipeline` 的 `_recover_slow_segment` 補救（與以前相同）。
   - 本機執行了 `chat_reply` 以外的動作 → 只回各動作的結果。
@@ -75,7 +68,9 @@ flowchart TD
 
 階段：執行階段（`command_worker` 執行緒），在規劃之後、執行之前。
 
-`blocked`（只有雲端那一步傳）：工具名稱在這一句 fastpath 用過（網路查詢類 `web_search_or_open_url`、`site_search`／`context_search`、`federated_search`、`web_answer` 算同一個）就不執行，記在 `meta["cloud_blocked"]`，不算拒絕。檢查的是模型原本的名稱，以及改寫、本機導向之後真正要執行的名稱。
+`blocked`（只有背景 Agent 傳）：工具名稱在這一句 fastpath 用過（網路查詢類 `web_search_or_open_url`、`site_search`／`context_search`、`federated_search`、`web_answer` 算同一個）就不執行，記在 `meta["cloud_blocked"]`，不算拒絕。檢查的是模型原本的名稱，以及改寫、本機導向之後真正要執行的名稱。
+
+`agent=True`（背景 Agent 的 PREFLIGHT）：不做 `answer_mode` 的雙向改寫、不導回本機；查與開：`web_answer` 照用，開網頁類只有原句明說要開（`query_intent.explicit_open`）才開（網址只放行原句字面出現的與說到的詞庫網站首頁），沒明說 → 有 `web_answer` 就改成它、沒有就拒絕；回傳 Agent 的工具名稱。
 
 1. 格式／JSON
 2. `validate_tool_call(schemas)`：唯一的信任邊界（未知工具或參數、缺必填、型別錯、enum 不符一律拒絕；App 必須在詞庫或已安裝清單；專案只從白名單解析）
