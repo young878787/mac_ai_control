@@ -14,6 +14,7 @@ BENCH_LOG_DIR = LOG_DIR / "bench"  # scripts/stt_bench.py 的輸出，一次 run
 NORMALIZE_LOG = RUNTIME_LOG_DIR / "normalize.jsonl"  # STT 原文→正規化結果（回收誤聽詞）
 COMMAND_LOG = RUNTIME_LOG_DIR / "commands.jsonl"  # 每個指令的路由與執行結果（intent、各步 status／ms）
 UI_LOG = RUNTIME_LOG_DIR / "ui.jsonl"  # 桌面角色每則訊息從收到到畫面套用的延遲
+TASK_LOG = RUNTIME_LOG_DIR / "tasks.jsonl"  # 背景任務的每個事件（只寫不讀，稽核與除錯；家目錄換成 ~）
 
 MLX_VLM_HOST = "127.0.0.1"
 MLX_VLM_PORT = 8080
@@ -45,6 +46,7 @@ AGENT_TOKEN_BUDGET = 8000  # 一個任務所有規劃的 completion_tokens 合�
 AGENT_MAX_STEPS = 6  # 一份計畫最多幾步，超過的截掉
 AGENT_MAX_REPLANS = 1  # 重新規劃最多幾次
 AGENT_REPEAT_LIMIT = 3  # 同一組 (tool, args) 連續第幾次就熔斷
+AGENT_SLOW_S = 4.0  # 背景任務過了這麼久還沒結束就發一次 slow（origin=agent 從建立起算，origin=chat 從排出步驟起算）
 AGENT_CHAT_CONTEXT_TURNS = 2  # Agent 的 user 訊息最多帶幾句使用者原句（不帶 Chat 的回覆與旁白，計畫 §4.1）
 
 # --- 前景 Chat（計畫 §6；提示詞規範 docs/guides/chat-prompt.md）：不帶工具、只說話

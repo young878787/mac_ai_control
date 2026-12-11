@@ -65,6 +65,7 @@ source_modules =
     mac_ai.router.search_client
     mac_ai.router.search_prefs
     mac_ai.router.sources
+    mac_ai.router.tasks
     mac_ai.router.tools
     mac_ai.router.weather_client
     mac_ai.router.weather_followup
