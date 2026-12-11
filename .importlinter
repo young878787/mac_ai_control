@@ -43,6 +43,7 @@ name = C3 底層不往上依賴編排層
 type = forbidden
 source_modules =
     mac_ai.router.action_plan
+    mac_ai.router.agent
     mac_ai.router.catalog
     mac_ai.router.choices
     mac_ai.router.cloud_client
