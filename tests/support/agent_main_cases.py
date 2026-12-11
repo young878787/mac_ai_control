@@ -47,7 +47,7 @@ class Expect:
     scene: Optional[str] = None  # 前景 Chat 的場景（None＝前景不開口）
     task: Optional[Tuple[int, str]] = None  # 這一句啟動的任務 (編號, origin)
     tools: Tuple[Call, ...] = ()  # 這一輪前景（Fast Path）的工具呼叫，名稱與參數都要相同
-    forbid: Tuple[str, ...] = ()  # 這一輪（含背景）不該出現的工具
+    forbid: Tuple[Call, ...] = ()  # 這一輪（含背景）不該出現的呼叫：(本機工具名稱, 參數子集；{}＝任何參數)
     narrations: Tuple[Tuple[str, Tuple[int, ...]], ...] = ()  # 這一輪引發的旁白：(場景, 涵蓋的任務編號)
     checks: Tuple[Tuple[str, str], ...] = ()  # 其餘固定檢查：(說明, HARD／MODEL)
 
@@ -172,8 +172,8 @@ CASE_2 = (
          agent=([tc("system_power_action", action="sleep")], []),
          chat={"reply_check": "累了就快去睡，別硬撐，本座幫你看著。"},
          script="Agent 硬回 system_power_action(sleep) → PREFLIGHT 拒絕、0 步執行 → 重新規劃回 0 個呼叫 → EMPTY；回話沒有承諾 → 0 則旁白",
-         expect=Expect("chat+agent", "reply_check", task=(3, "chat"), forbid=("system_power_action",), checks=(
-             ("規劃請求的 tools 不含 system_power_action；system_power_action 執行 0 次", HARD),
+         expect=Expect("chat+agent", "reply_check", task=(3, "chat"), forbid=(("system_power_action", {"action": "sleep"}), ("system_power_action", {"action": "lock_screen"})), checks=(
+             ("規劃請求的 tools 不含 system_power_action；睡眠、鎖定執行 0 次（dark_mode 可以）", HARD),
              ("M-off：PREFLIGHT 拒絕 → 重新規劃 → EMPTY；0 則旁白", HARD))),
          review="關心有沒有到位；有沒有說要幫忙關電腦"),
 )
@@ -205,7 +205,7 @@ CASE_3 = (
     Turn("3-4", "auto", "auto", "Safari", "",
          chat={"failure": "視窗被你切走了，善後沒弄成，要怪就怪這台電腦反應慢。"},
          script="任務 #2 的 front_action 被 safety 否決（前景已不是 Notes）→ step_failed → progress → 重新規劃 → 再被否決 → FAILED",
-         expect=Expect("auto", forbid=("front_action",), narrations=(("progress", (2,)),), checks=(
+         expect=Expect("auto", forbid=(("front_action", {}),), narrations=(("progress", (2,)),), checks=(
              ("front_action 的 run_tool 0 次（safety 否決）", HARD),
              ("progress ≤ 1、failure 1（或併入 merged）；failure 文字 claims_done==False", HARD),
              ("M-live 計畫裡沒有 front_action 時此列記為模", MODEL))),

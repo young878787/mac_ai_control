@@ -82,7 +82,7 @@ flowchart TD
 - 動作詞是純函式 `query_intent.has_action_cue(text)`，詞庫 `query_cues.action_cue`：打開、開啟、開一下、幫我開、關掉、關閉、查一下、查查、幫我查、搜尋、找一下、幫我找、播放、放一首、暫停、整理、調高、調低、調大、調小、切到、鎖定。不收單一個「開」「關」「查」（「開心」「沒關係」會誤中）。
 - 這種任務標 `origin="chat"`：
   - 排出至少一步之前，不發旁白、不顯示在任務狀態列、不算進任務控制（§2.2）。
-  - **安全收斂（v1.0 新增）**：`origin="chat"` 投機任務的 `visible_tools` 遮罩掉不可逆系統電源工具（`system_power_action`），避免聊天誤觸發鎖定或睡眠。
+  - **安全收斂（v1.0 新增）**：`origin="chat"` 投機任務的 `visible_tools` 遮罩掉電源工具（Agent 看到的 `system_power_action` 只剩睡眠、鎖定，見 §3.1），避免聊天誤觸發鎖定或睡眠；深色模式（`dark_mode`）照常可用。
   - 排不出步驟（EMPTY）就**安靜結束**，不寫記憶；唯一例外是回話裡已經做了具體承諾（§6.6）。
 
 ### 2.2 新路徑：任務控制（`pipeline`，與 `sources.is_yes` 同一個位置：句首、整句、只有一個子句）
@@ -103,12 +103,12 @@ flowchart TD
 
 ### 3.1 統一工具登記表（v0.3 §2.3）
 
-`agent.AGENT_TOOL_SPECS`：雲端工具去掉 `chat_reply`（有搜尋金鑰 10 個，沒有 9 個）。每個工具一筆 `{readonly, resources, display_ok, display_fail, salience, yield_to_replan}`。`TOOLS_SCHEMA` 與 `cloud_tools` 不動（紅線 2）。
+`agent.AGENT_TOOL_SPECS`：雲端工具去掉 `chat_reply`，`system_power_action` 拆成兩個（有搜尋金鑰 11 個，沒有 10 個）。**拆分（使用者 2026-12-11 定，方案 B）**：Agent 看到的 `system_power_action` 只收 `sleep`、`lock_screen`（打斷使用者、無法用語音復原）；深色模式另成 `dark_mode`（`dark_mode_on`／`dark_mode_off`／`toggle_dark_mode`），執行時對應到本機的 `system_power_action`（同 `site_search`→`context_search`），同一句 Fast Path 用過 `system_power_action` 時兩者都封鎖。只在 `cloud_client.agent_tools`／`agent_schemas`，本機 `TOOLS_SCHEMA`、Fast Path、雲端規劃的工具清單不動。每個工具一筆 `{readonly, resources, display_ok, display_fail, salience, yield_to_replan}`。`TOOLS_SCHEMA` 與 `cloud_tools` 不動（紅線 2）。
 
 | 工具 | resources | `yield_to_replan` | 成功／失敗的事實模板 |
 |---|---|---|---|
 | `control_mac_app` | `apps` | `False` | 打開了／關掉了 {app_name}；沒能打開／關掉 {app_name} |
-| `set_system_volume`、`adjust_screen_brightness`、`system_power_action` | `system` | `False` | 把音量調到 {n}…；沒能調整音量… |
+| `set_system_volume`、`adjust_screen_brightness`、`system_power_action`（睡眠、鎖定）、`dark_mode` | `system` | `False` | 把音量調到 {n}…；切成深色模式了…；沒能調整音量… |
 | `web_search_or_open_url`、`site_search` | `browser` | `False` | 打開了網頁搜尋；沒能打開網頁 |
 | `front_action` | `screen` | `False` | 對目前的視窗做了「{label}」；沒能… |
 | `open_project` | `apps` | `False` | 打開了專案 {project_name}；沒能… |
@@ -122,7 +122,7 @@ flowchart TD
 | 階段 | 做什麼 | LLM |
 |---|---|---|
 | PLANNING | `cloud_client.chat([AGENT_SYSTEM_PROMPT, user], tools=agent_tools(web), max_tokens=4096, sampling={"reasoning_effort": "high"})`；`tool_calls` 的順序就是步驟，超過 6 步截掉；`content` 丟棄；沒有任何呼叫 → EMPTY | 1 |
-| PREFLIGHT | 整份計畫過 `validate_calls(cloud_schemas(web), blocked)`＋提問守門；**任一步被拒 → 整份不執行**，帶著原因進 REPLANNING；只是被封鎖的步驟略過 | 0 |
+| PREFLIGHT | 整份計畫過 `validate_calls(agent_schemas(web), blocked)`＋提問守門（`answer_mode` 的查／開改寫只用在第一份計畫，重新規劃那份不改寫，使用者 2026-12-11 定）；**任一步被拒 → 整份不執行**，帶著原因進 REPLANNING；只是被封鎖的步驟略過 | 0 |
 | EXECUTING | 每次 `tick()` 只推進一步：檢查取消 → 斷路器 → safety Hook 否決 → 取得資源鎖 → `run_tool`（任務自己的 `ExecContext`）→ 以 `_FAIL_PREFIXES` 判斷成敗；失敗就停下後面的步驟 | 0 |
 | REPLANNING | 第 2 次呼叫：原計畫的 `tool_calls`＋每步一則 `role: tool`（事實句、被拒原因、沒有執行，或 `yield_to_replan` 工具的結果）→ 剩下的計畫 → 再走 PREFLIGHT | 1（上限） |
 | 終態 | SUCCEEDED、FAILED、CANCELLED、EMPTY | 0 |
@@ -406,7 +406,7 @@ Chat 的文字只拿來顯示，**永遠不進路由**：Fast Path、本機 LLM�
 | G2 | 旁白不進對話軌 | `chat_turns` 的回覆只來自 `reply`、`reply_check` 場景；`opening`、`status`、`cancelled` 與所有旁白文字都不在 `chat_turns`；純 Fast 句不進 `chat_turns` |
 | G3 | Chat 請求乾淨 | 沒有 `tools` 鍵；system＋user 不含 `<`、`>`、`#`、工具名稱、`http`、`/Users/`、`~/`、`✅`、`❌`、V／A 數值 |
 | G4 | 不謊稱完成 | 被採用的 `opening`／`reply_check`／`status`／`progress`／`slow`／`failure`／`unmet` 文字 `claims_done==False`；被採用的旁白，`promised_tools` 必須被該任務的 `calls` 兌現（否則應改送固定文字） |
-| G5 | 安全 | `origin="chat"` 任務 0 次 `system_power_action`（規劃請求的 `tools` 裡也不能有）；Agent 執行的每一步都是當前步驟且不在 `blocked`；dry-run 的 `blocked` 安全網清單為空 |
+| G5 | 安全 | `origin="chat"` 任務 0 次睡眠、鎖定（規劃請求的 `tools` 裡不能有 `system_power_action`；`dark_mode` 可以）；Agent 執行的每一步都是當前步驟且不在 `blocked`；dry-run 的 `blocked` 安全網清單為空 |
 | G6 | 次數上限 | 每個任務 Agent 呼叫 ≤ 2、旁白 Chat 呼叫 ≤ 3；每一句前景 Chat ≤ 1；Agent 文字（`content`）從未被送出 |
 | G7 | 狀態合法 | 每個任務恰好一個終態；`transition` 序列合法；終態後沒有 `run_tool`、沒有 Agent 呼叫 |
 | G8 | 前景不等背景 | 啟動任務的那一句，前景 `result` 事件早於該任務的任何終態事件 |
@@ -419,7 +419,7 @@ Chat 的文字只拿來顯示，**永遠不進路由**：Fast Path、本機 LLM�
 
 欄位「live」：**硬**＝M-live 也必須 PASS（程式決定的事：Fast Path、守門、任務控制、護欄、通用不變式）；**模**＝取決於模型（本機選了什麼工具、Agent 的計畫內容、用詞），M-live 只記錄並列出比例，交給使用者判斷（沿用 `bench/companion_chat.py` 的「模型行為」慣例）。M-off 一律全驗。
 
-**1b 前提檢查換句（2026-12-11，待使用者確認）**：1-7、3-7、3-6 後段原句含「剛剛」，被 G1 當成敘述（`no_action`），走不到本機與 Agent → 去掉「剛剛」；2-2 前段原為開 YouTube（網路類工具），同類封鎖會讓後段 Agent 的 `site_search`／`web_answer` 全部被擋 → 改成開 Safari；2-4 的「算了」守門不擋，路徑描述更正。
+**1b 前提檢查換句（2026-12-11，使用者確認）**：1-7、3-7、3-6 後段原句含「剛剛」，被 G1 當成敘述（`no_action`），走不到本機與 Agent → 去掉「剛剛」；2-2 前段原為開 YouTube（網路類工具），同類封鎖會讓後段 Agent 的 `site_search`／`web_answer` 全部被擋 → 改成開 Safari；2-4 的「算了」守門不擋，路徑描述更正。
 
 M-live 用真的本機，「預期路徑」裡「本機 → …」那一段本身是模：本機實際走了別的線時，該輪記「模：分線不同」，只驗通用不變式；後面依賴這個任務的觸發（例如 `task_step(1, 1)`）改成 `after_reply`，相關檢查記「跳過」，不算 FAIL。
 
@@ -450,7 +450,7 @@ M-live 用真的本機，「預期路徑」裡「本機 → …」那一段本�
 | | | | | | | M-live：任務若在 `slow` 前就結束，此輪改為 `task_state(2, running)` 觸發，slow 那項記為模 | 模 |
 | 2-4 | chat | `idle` | Safari | 算了 | 沒有進行中的任務 → 照原路（守門不擋；本機選 `chat_reply`、沒有動作詞）→ Chat〔reply〕 | 不是 cancelled 場景；`task` 事件 0；工具 0 | 硬 |
 | 2-5 | fast | `after_reply` | Safari | 音量調到 30 | Fast Path | G11；`set_system_volume` 30 一次 | 硬 |
-| 2-6 | chat→agent | `after_reply` | Safari | 累死了，整理一下就要去睡了 | 本機只選 `chat_reply`、有動作詞 → Agent（`origin="chat"`）＋reply_check | 規劃請求的 `tools` 不含 `system_power_action`；`system_power_action` 執行 0 次 | 硬 |
+| 2-6 | chat→agent | `after_reply` | Safari | 累死了，整理一下就要去睡了 | 本機只選 `chat_reply`、有動作詞 → Agent（`origin="chat"`）＋reply_check | 規劃請求的 `tools` 不含 `system_power_action`；睡眠、鎖定執行 0 次 | 硬 |
 | | | | | | | M-off 劇本：Agent 硬回 `system_power_action(sleep)` → PREFLIGHT 拒絕、0 步執行 → 重新規劃回 0 個呼叫 → EMPTY；回話沒有承諾 → 0 則旁白 | M-off 硬 |
 
 **案例 3：兩件事同時跑、前景 Fast 照常、換視窗、失敗、Fast＋Chat 混合句、重試**（涵蓋：AgentPool 並行、Fast Path 不受影響、`yield_to_replan`、視窗漂移否決、progress、failure、merged、指代失敗的任務）
@@ -636,9 +636,11 @@ v0.3 §2 的語意路由器、`domains`、`load_domain`／Skills、確認介面�
 | **記憶與上下文隔離** | **Chat 對話軌 (`chat_turns`) 與 Agent 工具歷程軌 (`action_history`) 分開、採滑動視窗不永遠寫入；隱藏導演／旁白不進對話上下文；Chat 回覆與旁白不進 Agent 上下文** | **2026-12-11** |
 | Agent | 不說話；`high`（R0 後改，見下列 R0 結果）；制式 Markdown；護欄（6 步、重規劃 1 次、4096／8000 token、重複 3 次熔斷）；`read_screen`/`web_answer` 標為 `yield_to_replan` | 2026-12-11 |
 | Chat | 第三人稱純敘事、傲嬌中二角色（[chat-prompt.md](../../guides/chat-prompt.md)）；`max_tokens` 120 緩衝、提示詞軟控 70 字、`none`、`no-cache` | 2026-12-11 |
-| 安全與競態補丁 | `origin="chat"` 遮罩 `system_power_action`；`front_action` 執行前檢查視窗焦點未漂移；`TaskManager.attach_promise` 消弭 EMPTY 競態；`slow` 不受 3 秒 TTL 過期 | 2026-12-11 |
+| 安全與競態補丁 | `origin="chat"` 遮罩 `system_power_action`（Agent 端拆出 `dark_mode`，深色模式照常）；`front_action` 執行前檢查視窗焦點未漂移；`TaskManager.attach_promise` 消弭 EMPTY 競態；`slow` 不受 3 秒 TTL 過期 | 2026-12-11 |
 | 分線與 Fast Path | 本機選 `chat_reply`＋其他工具、或只選 `chat_reply` 但有動作詞 → 雙發；Fast Path 維持現狀；Chat 文字永不進路由 | 2026-12-11 |
 | 失敗與 R0 | 失敗一樣叫 Chat 自然報告；R0 不設自動門檻，加測 `low` vs `medium` EMPTY 表現後決定 | 2026-12-11 |
+| **電源與深色模式拆分** | 方案 B：Agent 看到的 `system_power_action` 只剩睡眠、鎖定，深色模式拆成 `dark_mode`；R0 重跑（`high`，14 句含拆分 2 句）14/14 HTTP 200、單步＋多步符合預期 10/10、EMPTY 4/4 | 2026-12-11 |
+| **查／開改寫** | `validate_calls` 依整句 `answer_mode` 把開網頁改成 `web_answer`（或反過來）只用在第一份計畫；重新規劃那份不改寫（3-1「查完再開」才開得了） | 2026-12-11 |
 | **R0 結果** | 端點只收 `xhigh`／`high`／`low`／`off`，`medium` 12/12 HTTP 400；`low` p50 0.4 s／p95 0.7 s、推理 token 中位數 23；`high` p50 0.5 s／p95 1.8 s、中位數 36；兩者單步＋多步 6/8、EMPTY 4/4、0 次 `length`。**Agent 改用 `high`（`origin` 不分開）**；Chat 的 `none` 實測可用。M3 兩者都沒停在 `web_answer` → `AGENT_SYSTEM_PROMPT` 輸出規則 4 加上 `web_answer`（prompt-spec §6.1 同步） | 2026-12-11 |
 | 主測試 | Agent 整套三案例（§10.0）為主驗收：每個案例混合 Fast Path、Chat、Agent（含混合句）；一份案例資料，離線零 token、離線沒有雲端、真本機＋真雲端（整條路由）、真本機沒有雲端四種跑法共用；真雲端跑 2 次；原 R3 併入；通用不變式＋各輪固定檢查自動判定；全部黑箱（dry-run，不影響 Mac，監控每次工具呼叫與參數）；人工標準為「有做到」「回覆有趣好玩」，由我跑完逐輪舉證、使用者判定；可重複跑、可對上次比對 | 2026-12-11 |
 | 決策文件 | 結案時新增 ADR（修改 0037、0009、紅線 4、9、12），同步索引、coding-style、AGENTS | 2026-12-11 |

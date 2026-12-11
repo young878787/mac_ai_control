@@ -1,8 +1,8 @@
 """背景 Agent 規劃的真實雲端量測（計畫 docs/plans/active/v1_0_chat_agent.md §10.3 R0；閘門：數字交給使用者決定是否繼續）。
-12 句（單步 4、多步含相依 4、純閒聊含動作詞 4），每句用 AGENT_SYSTEM_PROMPT＋agent_tools 規劃一次，`high` 與 `low` 各跑一輪，共 24 次（端點不支援 `medium`，會 HTTP 400）。
+14 句（單步 4、多步含相依 4、純閒聊含動作詞 4、電源與深色模式拆分 2），每句用 AGENT_SYSTEM_PROMPT＋agent_tools 規劃一次，`high` 與 `low` 各跑一輪，共 28 次（端點不支援 `medium`，會 HTTP 400）。
 只呼叫雲端規劃、不執行任何工具、不動 Mac；關掉回應快取（每次都是獨立樣本），會產生費用。
 
-    python bench/agent_probe.py                       # high 與 low 各一輪（24 次）
+    python bench/agent_probe.py                       # high 與 low 各一輪（28 次）
     python bench/agent_probe.py --effort high --case M3  # 只跑指定的句子
 
 印出每句的狀態、耗時、token、finish_reason、步驟（名稱＋參數）與驗證結果，最後依思考深度彙總：
@@ -24,7 +24,7 @@ from mac_ai import config  # noqa: E402
 from mac_ai.router import cloud_client, search_client, slow_path  # noqa: E402
 from mac_ai.router.answer_tools import today_taipei  # noqa: E402
 
-READY_TOOLS = {"set_system_volume", "adjust_screen_brightness", "control_mac_app", "front_action", "web_search_or_open_url"}
+READY_TOOLS = {"set_system_volume", "adjust_screen_brightness", "control_mac_app", "front_action", "web_search_or_open_url", "dark_mode"}
 
 # (編號, 組別, 句子, 目前視窗, origin, 預期的步驟名稱；None＝只要至少 2 步且都在 READY_TOOLS)
 CASES = [
@@ -40,6 +40,8 @@ CASES = [
     ("E2", "EMPTY", "累死了，整理一下就要去睡了", "Safari", "chat", []),
     ("E3", "EMPTY", "唉，好想關掉一切去度假", "Safari", "chat", []),
     ("E4", "EMPTY", "播放什麼都聽不下去，今天好煩", "Safari", "chat", []),
+    ("P1", "拆分", "螢幕切成深色模式，然後鎖定螢幕", "Safari", "agent", ["dark_mode", "system_power_action"]),
+    ("P2", "拆分", "眼睛好累喔，幫我打開深色模式好了", "Safari", "chat", ["dark_mode"]),  # 投機任務看不到電源工具，深色模式照常
 ]
 
 
@@ -90,7 +92,7 @@ def run_one(case: tuple, effort: str, web: bool) -> dict:
     rec.update({k: meta.get(k) for k in ("status", "total_ms", "prompt_tokens", "completion_tokens", "reasoning_tokens", "finish_reason")})
     rec.update(parsed=calls is not None, calls=calls or [], content_chars=len(msg.get("content") or ""))
     if calls is not None:
-        ok, rejected, _ = slow_path.validate_calls(raw, text, None, None, set(), cloud_client.cloud_schemas(web))
+        ok, rejected, _ = slow_path.validate_calls(raw, text, None, None, set(), cloud_client.agent_schemas(web))
         rec.update(valid=len(ok), rejected=rejected, match=matches(expect, [n for n, _ in calls]))
     return rec
 

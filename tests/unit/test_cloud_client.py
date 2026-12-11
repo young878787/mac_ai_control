@@ -222,14 +222,40 @@ def test_agent_prompt_is_the_spec_verbatim_markdown():
     assert "<" not in p and "chat_reply" not in p
 
 
-@pytest.mark.parametrize("web, n", [(True, 10), (False, 9)])
-def test_agent_tools_drop_chat_reply_and_mask_power_for_chat_origin(web, n):
+@pytest.mark.parametrize("web, n", [(True, 11), (False, 10)])
+def test_agent_tools_drop_chat_reply_split_power_and_mask_power_for_chat_origin(web, n):
     names = [t["function"]["name"] for t in cloud_client.agent_tools(web)]
-    assert len(names) == n and "chat_reply" not in names and "system_power_action" in names
+    assert len(names) == n and "chat_reply" not in names
+    assert names[names.index("system_power_action") + 1] == "dark_mode"  # 拆開的兩個放在原本的位置
     assert ("web_answer" in names) is web
     chat = [t["function"]["name"] for t in cloud_client.agent_tools(web, origin="chat")]
-    assert chat == [x for x in names if x != "system_power_action"]
-    assert [t["function"]["name"] for t in cloud_client.cloud_tools(web)].count("chat_reply") == 1  # 雲端工具清單本身不動
+    assert chat == [x for x in names if x != "system_power_action"] and "dark_mode" in chat  # 投機任務照常能切深色模式
+    cloud = [t["function"]["name"] for t in cloud_client.cloud_tools(web)]
+    assert cloud.count("chat_reply") == 1 and "dark_mode" not in cloud  # 雲端工具清單本身不動
+    from mac_ai.router.tools import TOOLS_SCHEMA
+    assert "dark_mode" not in [t["function"]["name"] for t in TOOLS_SCHEMA]  # 本機工具不動（紅線 2）
+
+
+@pytest.mark.parametrize("call, ok", [
+    (("dark_mode", {"action": "dark_mode_on"}), True), (("system_power_action", {"action": "sleep"}), True),
+    (("dark_mode", {"action": "sleep"}), False), (("dark_mode", {"action": "lock_screen"}), False),
+    (("system_power_action", {"action": "dark_mode_on"}), False), (("system_power_action", {"action": "toggle_dark_mode"}), False),
+])
+def test_agent_split_tools_only_accept_their_own_actions(call, ok):
+    from mac_ai.router.tools import validate_tool_call
+    clean, err = validate_tool_call(*call, cloud_client.agent_schemas(True))
+    assert (err is None) is ok
+
+
+def test_agent_dark_mode_runs_the_local_power_tool_and_shares_its_block():
+    from mac_ai.router import slow_path
+    from support.llm import tc
+    call = [tc("dark_mode", {"action": "dark_mode_on"})]
+    calls, rejected, _ = slow_path.validate_calls(call, "開深色模式", None, None, set(), cloud_client.agent_schemas(True))
+    assert calls == [("system_power_action", {"action": "dark_mode_on"})] and rejected == []
+    meta: dict = {}
+    calls, _, _ = slow_path.validate_calls(call, "開深色模式", None, meta, set(), cloud_client.agent_schemas(True), {"system_power_action"})
+    assert calls == [] and meta["cloud_blocked"] == ["dark_mode"]  # 這一句 Fast Path 用過本機同名工具 → 封鎖
 
 
 # ---------- 簡體字轉換（hant）----------

@@ -73,7 +73,8 @@ CLOUD_ONLY_TOOLS = [
         "description": "在使用者正在看的網站裡搜尋（例如停在 YouTube 就搜 YouTube）；不是支援站內搜尋的網站時改用一般網頁搜尋。",
         "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "搜尋關鍵字"}}, "required": ["query"]}}},
 ]
-CLOUD_TOOL_TARGETS = {"site_search": "context_search"}  # 雲端工具名稱 → 本機執行的工具（front_action 同名）
+# 雲端工具名稱 → 本機執行的工具（front_action 同名）。dark_mode 只有 Agent 看得到（agent_tools），雲端規劃的工具清單沒有它
+CLOUD_TOOL_TARGETS = {"site_search": "context_search", "dark_mode": "system_power_action"}
 
 
 def _cloud_tools() -> list:
@@ -146,12 +147,40 @@ AGENT_SYSTEM_PROMPT = (
     "不猜測對象 > 工具規則 > 輸出規則"
 )
 AGENT_POWER_TOOL = "system_power_action"  # origin="chat"（聊天句投機啟動）的任務看不到這個工具（計畫 §2.1）
+_DARK_MODE_ACTIONS = ["dark_mode_on", "dark_mode_off", "toggle_dark_mode"]
+# 本機的 system_power_action 同時有睡眠、鎖定（打斷使用者、無法用語音復原）與深色模式（外觀、說一句就能切回）。
+# Agent 看到的拆成兩個工具（使用者 2026-12-11 定，方案 B）：名稱標出風險等級，遮罩、驗證、事實模板都以工具為單位；本機 TOOLS_SCHEMA 不動
+AGENT_SPLIT_TOOLS = [
+    {"type": "function", "function": {
+        "name": AGENT_POWER_TOOL,
+        "description": "讓 Mac 進入睡眠或鎖定螢幕。",
+        "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["lock_screen", "sleep"]}},
+                       "required": ["action"]}}},
+    {"type": "function", "function": {
+        "name": "dark_mode",
+        "description": "切換 macOS 深色／淺色外觀：打開深色模式用 dark_mode_on，關閉（淺色）用 dark_mode_off。",
+        "parameters": {"type": "object", "properties": {"action": {
+            "type": "string", "enum": _DARK_MODE_ACTIONS, "description": "toggle_dark_mode 只在使用者明說『切換』時使用"}},
+            "required": ["action"]}}},
+]
 
 
 def agent_tools(web: bool, origin: str = "agent") -> list:
-    """Agent 規劃用的工具：雲端工具去掉 chat_reply（Agent 不說話；有搜尋金鑰 10 個、沒有 9 個）；origin="chat" 再去掉電源工具"""
-    drop = {"chat_reply"} | ({AGENT_POWER_TOOL} if origin == "chat" else set())
-    return [t for t in cloud_tools(web) if t["function"]["name"] not in drop]
+    """Agent 規劃用的工具：雲端工具去掉 chat_reply（Agent 不說話），system_power_action 換成 AGENT_SPLIT_TOOLS 兩個
+    （有搜尋金鑰 11 個、沒有 10 個）；origin="chat" 再去掉電源工具（深色模式照常）"""
+    out = []
+    for t in cloud_tools(web):
+        name = t["function"]["name"]
+        if name == AGENT_POWER_TOOL:
+            out += [s for s in AGENT_SPLIT_TOOLS if not (origin == "chat" and s["function"]["name"] == AGENT_POWER_TOOL)]
+        elif name != "chat_reply":
+            out.append(t)
+    return copy.deepcopy(out)
+
+
+def agent_schemas(web: bool) -> dict:
+    """Agent 計畫的驗證用（validate_calls）：與 agent_tools 一致，電源與深色模式各自只收自己的 action"""
+    return {t["function"]["name"]: t["function"]["parameters"] for t in agent_tools(web)}
 
 
 def web_answer_messages(utterance: str, results: list, today: str) -> List[dict]:
