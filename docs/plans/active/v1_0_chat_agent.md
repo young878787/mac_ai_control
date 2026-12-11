@@ -657,6 +657,7 @@ v0.3 §2 的語意路由器、`domains`、`load_domain`／Skills、確認介面�
 | 直接送結果 | `read_screen`／`web_answer` 只在是任務最後一步時直接送；後面還做了別的動作走 Chat（M1 案例 3 與 §5 原寫法矛盾，使用者選「最後一步才直接送」）。同時修正 M1 抓到的兩處實作偏差：PREFLIGHT 依 `origin` 拒絕看不到的工具（2-6）、Agent 帶的使用者原句連啟動句共 `AGENT_CHAT_CONTEXT_TURNS` 句（1-7、3-7） | 2026-12-11 |
 
 | 步數與舊分支（第 11 步後） | 看板與桌面的步數改成「正在做第幾步」（`tasks.shown_step`：進行中＝做完幾步＋1、不超過總數，終態＝最後做的那一步；任務內部的 `step` 仍是做完幾步）；`validate_calls` 刪除前景雲端規劃留下的 `answer_mode` 雙向改寫，`agent` 旗標併入 `schemas`（有傳 Agent 的 schema 就是 Agent 模式） | 2026-12-11 |
+| 實測修正（[2026-12-11-v1-live-fixes](2026-12-11-v1-live-fixes.md)） | 完成宣稱只從源頭處理：`G1_NOTE` 只陳述實際發生的事、補功能路徑（防止睡眠 `keep_awake`，只給 Fast Path），不擴充 `claims_done`、不加請求與路由；Chat 看得到工具歷程最新 5 筆（前景操作用 `agent.describe` 的事實句）；本機什麼都沒選、沒有動作詞、不是要看畫面、不是會變的事實 → `chat_agent`（Chat 一般回話＋Agent `origin="chat"` 靜默判斷），採用的開場記成任務的 `last_narration`；本機提示詞收斂草稿 live 未達標（看畫面類 18/18 → 10/18、既有 live 通過數 85 → 83），維持原文 | 2026-12-11 |
 ---
 
 ## 12. 風險與假設
@@ -679,7 +680,7 @@ v0.3 §2 的語意路由器、`domains`、`load_domain`／Skills、確認介面�
 
 決定（擬）：
 
-1. **升級後分線，不再做前景雲端規劃**（修改 0037 第 2 條的後半）：`needs_cloud` 成立後由純函式 `cloud_lanes` 分成 answer／chat／reply_check／opening（§2.1）；後兩者 `launch_agent` 交給背景 Agent，前景只呼叫一次 Chat。Fast Path 與本機規劃不變。
+1. **升級後分線，不再做前景雲端規劃**（修改 0037 第 2 條的後半）：`needs_cloud` 成立後由純函式 `cloud_lanes` 分成 answer／chat／reply_check／chat_agent／opening（§2.1、實測修正 §2.4）；後三者 `launch_agent` 交給背景 Agent，前景只呼叫一次 Chat。Fast Path 與本機規劃不變。
 2. **G1 與「我住 X」改走前景 Chat**（修改 0037 第 5 條的提示詞部分）：用 Chat 的第三人稱敘事提示詞，不帶工具、`claims_done` 照擋；沒有雲端回 `NO_ACTION_REPLY` 不變。
 3. **雲端提示詞與工具分成兩組**（修改 0009 第 4 條）：Chat 不帶工具；Agent 用 `agent_tools`（不含 `chat_reply`，電源與深色模式拆開，`origin="chat"` 遮罩電源）。`chat_reply` 的 `text` 參數刪除；`CLOUD_SYSTEM_PROMPT` 只剩依摘錄回答使用。
 4. **Agent 的工具呼叫一樣過 `validate_calls`，另加 PREFLIGHT 與執行前安全網**（修改 0009 第 5 條）：PREFLIGHT 拒絕 `visible_tools` 看不到的工具；執行前 `safety_veto`（目前這一步、看得到、沒被封鎖）與 `front_action` 視窗漂移否決。完成與否只由 Hook 依工具結果決定，旁白不能謊稱已執行。
