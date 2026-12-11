@@ -42,3 +42,58 @@ def test_clear_empties_everything():
     m.add("打開 Safari", SAFARI, [])
     m.clear()
     assert m.recent() == [] and m.targets() == set() and m.render() is None
+
+
+# ---------- 雙軌隔離（計畫 v1_0_chat_agent §4.1、T5）----------
+def test_chat_turns_keep_the_last_six_and_are_separate_from_actions():
+    m = memory.MemoryStore(clock=Clock(0.0))
+    for i in range(8):
+        m.add_chat_turn(f"說{i}", f"回{i}")
+    m.add_action("打開 Safari", SAFARI)
+    assert [t["user_text"] for t in m.chat_turns()] == [f"說{i}" for i in range(2, 8)]
+    assert [a["intent"] for a in m.action_history()] == ["打開 Safari"]
+    assert all("chat_reply" not in a for a in m.action_history()) and all("calls" not in t for t in m.chat_turns())
+
+
+def test_action_history_keeps_six_and_expires_after_its_ttl():
+    now = Clock(0.0)
+    m = memory.MemoryStore(clock=now, action_ttl_s=600.0)
+    for i in range(8):
+        m.add_action(f"動作{i}", SAFARI, fact_summary=f"事實{i}", origin="task")
+    assert [a["intent"] for a in m.action_history()] == [f"動作{i}" for i in range(2, 8)]
+    assert m.action_history()[-1] | {"t": 0} == {"t": 0, "intent": "動作7", "calls": SAFARI, "fact_summary": "事實7",
+                                                  "status": "ok", "origin": "task"}
+    now.now += 601
+    assert m.action_history() == [] and m.chat_turns() == []
+
+
+def test_action_history_drops_arguments_of_tools_outside_the_schema():
+    m = memory.MemoryStore(clock=Clock(0.0))
+    m.add_action("找報告", [("context_search", {"query": "x"}, True), ("front_action", {"action": "next_tab"}, True)])
+    assert m.action_history()[0]["calls"] == [("context_search", {}, True), ("front_action", {"action": "next_tab"}, True)]
+
+
+def test_clear_empties_both_tracks():
+    m = memory.MemoryStore(clock=Clock(0.0))
+    m.add_chat_turn("嗨", "哼")
+    m.add_action("打開 Safari", SAFARI)
+    m.clear()
+    assert m.chat_turns() == [] and m.action_history() == []
+
+
+def test_concurrent_writes_lose_nothing():
+    import threading
+    m = memory.MemoryStore(clock=Clock(0.0), chat_turns=1000, actions=1000)
+
+    def write(k):
+        for i in range(250):
+            m.add_chat_turn(f"{k}-{i}", "r")
+            m.add_action(f"{k}-{i}", [])
+
+    threads = [threading.Thread(target=write, args=(k,)) for k in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(m.chat_turns()) == 1000 and len(m.action_history()) == 1000
+    assert len({t["user_text"] for t in m.chat_turns()}) == 1000

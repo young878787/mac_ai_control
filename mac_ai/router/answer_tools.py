@@ -74,8 +74,8 @@ def remember_home(city: str, ctx: Optional[ExecContext] = None) -> str:
     saved = conn is not None and "db_error" not in info
     info.update(city=city, set_home="said" if saved else "")
     if ctx is not None:
-        ctx.escalate = ({"kind": "chat", "note": f"已在背景記下使用者的居住地：{city}", "fallback": home_reply(city)} if saved else
-                        {"kind": "chat", "note": f"使用者說居住地是{city}，但這次沒能記下來；回覆不得說已經記住。",
+        ctx.escalate = ({"kind": "chat", "note": f"它已經默默記下使用者住在{city}。", "fallback": home_reply(city)} if saved else
+                        {"kind": "chat", "note": f"使用者說自己住在{city}，可是它這次沒能記下來，不能說已經記住了。",
                          "fallback": f"我聽到你住{city}了，不過這次沒記下來，等一下再跟我說一次好嗎？"})
     return f"✅ 已在背景記下居住地：{city}" if saved else f"⚠️ 偏好資料庫無法使用，沒有記下居住地：{city}"
 

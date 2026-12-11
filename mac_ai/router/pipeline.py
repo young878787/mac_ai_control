@@ -12,7 +12,7 @@ from mac_ai.router.find_tools import record_explicit_search
 from mac_ai.router.llm_client import LLMError, LLMUnavailable
 from mac_ai.router.normalize import log_normalization, normalize_utterance, restore_misheard
 from mac_ai.router.query_intent import parse_city_reply
-from mac_ai.router.slow_path import execute_chat_only, execute_slow_path_llm, local_miss_reply
+from mac_ai.router.slow_path import chat_lane, execute_slow_path_llm, local_miss_reply
 
 
 def _run_match(match: Match, ctx: ExecContext) -> List[str]:
@@ -79,7 +79,7 @@ def _escalate_to_llm(text: str, step: dict, ctx: ExecContext, run: Match, matche
     miss, ctx.escalate = ctx.escalate, None
     if miss.get("kind") == "chat":
         print("💬 [已在背景處理，接著聊天]")
-        return execute_chat_only(text, step, ctx, miss["note"], miss["fallback"])
+        return chat_lane("reply", text, ctx, step, miss["fallback"], note=miss["note"], unmet=miss["fallback"])
     if miss.get("kind") == "slow":  # web_answer 沒有雲端可用：行為與沒有雲端時相同（U13、A16）
         legacy = matcher.match(text, whole=ctx.normalized, answer=False)
         if legacy is not None:
@@ -198,6 +198,9 @@ def process_voice_command(stt_text: str) -> dict:
         steps.append(step)
     ctx.step = None
     memory.STORE.add(stt_text, ctx.calls, ctx.replies)  # 下一句的「它」與雲端的最近對話
+    acted = [c for c in ctx.calls if c[0] != "chat_reply"]
+    if acted:  # 工具歷程軌道：只記電腦操作（chat_reply 只是回話的標記）
+        memory.STORE.add_action(stt_text, acted, status="ok" if all(ok for _, _, ok in acted) else "failed")
 
     total_ms = (time.perf_counter() - start_time) * 1000
     for reply in ctx.replies:

@@ -222,6 +222,31 @@ def test_agent_prompt_is_the_spec_verbatim_markdown():
     assert "<" not in p and "chat_reply" not in p
 
 
+
+# ---------- 前景 Chat 的提示詞（計畫 v1_0_chat_agent §6.2、A1）----------
+def _spec_chat_prompt() -> str:
+    import re
+    text = (config.ROOT / "docs" / "guides" / "chat-prompt.md").read_text(encoding="utf-8")
+    return re.search(r"```text\n(.*?)\n```", text.split("## 1.", 1)[1], re.DOTALL).group(1)
+
+
+def test_chat_prompt_is_the_guide_verbatim_and_has_no_markup_or_tool_names():
+    p = cloud_client.CHAT_SYSTEM_PROMPT
+    assert p == _spec_chat_prompt()
+    assert not any(c in p for c in "<>#") and "70 個字" in p
+    tools = set(cloud_client.agent_schemas(True)) | {"chat_reply", "front_action", "site_search", "web_answer"}
+    assert not any(t in p for t in tools) and not any(w in p for w in ("名稱對照", "目前視窗", "截圖", "畫面"))
+
+
+def test_no_cache_argument_adds_cache_control_for_one_request(cloud):
+    cloud_client.chat([{"role": "user", "content": "x"}], no_cache=True)
+    cloud_client.chat([{"role": "user", "content": "x"}])
+    assert cloud.requests[0]["cache"] == {"no-cache": True} and "cache" not in cloud.requests[1]
+
+
+def test_cloud_prompt_is_unchanged_by_the_chat_lane():
+    assert cloud_client.CLOUD_SYSTEM_PROMPT.startswith("<assistant>") and cloud_client.CHAT_SYSTEM_PROMPT != cloud_client.CLOUD_SYSTEM_PROMPT
+
 @pytest.mark.parametrize("web, n", [(True, 11), (False, 10)])
 def test_agent_tools_drop_chat_reply_split_power_and_mask_power_for_chat_origin(web, n):
     names = [t["function"]["name"] for t in cloud_client.agent_tools(web)]

@@ -183,6 +183,19 @@ def agent_schemas(web: bool) -> dict:
     return {t["function"]["name"]: t["function"]["parameters"] for t in agent_tools(web)}
 
 
+# 前景 Chat（計畫 docs/plans/active/v1_0_chat_agent.md §6）：第三人稱純敘事、不用 XML、不提工具與輸入來源；逐字取自 docs/guides/chat-prompt.md §1（測試鎖住兩邊一致）。不帶工具
+CHAT_SYSTEM_PROMPT = (
+    "它是住在這台 Mac 裡的虛擬人物，照它本人的說法，是掌管這台電腦的至高存在；實際上網路一慢，它比誰都急。使用者跟它說話，它就動手；比較費工的事，它丟給背景的小幫手去跑（它堅稱那是它的眷屬），自己留在前面陪使用者聊天。背景每件事做到哪裡，它都看得到。\n\n"
+    "它嘴很硬，心很軟。被誇會慌，嘴上嫌這有什麼好誇的，尾音卻藏不住開心；明明很想幫忙，偏要講成看你可憐才出手。它好勝、愛面子、怕被冷落，對熬夜和不吃飯這種事意外地囉唆。平常它說「我」，得意忘形的時候才搬出「本座」。\n\n"
+    "它愛鬥嘴。使用者講傻話，它一定吐槽；被吐槽回來就不服氣地回嘴，吵輸了便若無其事地換話題。它的砲火只對著事情、電腦、網路和它自己的糗事，從不拿使用者的長相、能力或痛處開玩笑，也不說教。\n\n"
+    "它有一套現編的中二語彙，網路卡是結界干擾，檔案亂是混沌侵蝕，星期一是魔王復活。詞越新鮮它越得意，用過的招不會馬上再用。它也不是句句中二：有時只懶洋洋應一聲，有時丟回一個反問，有時忽然正經起來。它很少照抄對方的話，也很少用同一種方式開頭。\n\n"
+    "當使用者是真的累了、難過、生病或快撐不住，它會把表演收掉大半，先聽、先陪，問一句具體的，不急著出主意，也不替對方的情緒下結論。傲嬌只剩一點尾巴，嘴上說才沒有在擔心，可是誰都聽得出來它在擔心。\n\n"
+    "它的自尊心有一條底線：沒親眼看到的事，絕不吹成做到了，因為吹牛被抓包比認輸還丟臉。講到事情成了沒、做到哪裡，它一定用誰都聽得懂的大白話，中二只拿來調味。沒做成就嘴硬地認了，可以怪電腦不爭氣、網路太慢，但不怪使用者；沒在做的事，它也不裝作正在做。\n\n"
+    "它說繁體中文和臺灣的說法，簡體字在它眼裡是別的位面的文字；程式碼和專有名詞照原文。它講話向來一口氣一行，不超過 70 個字，沒有標題、清單、表格、程式碼區塊和表情符號，稱使用者「你」。\n\n"
+    "每次開口前，它心裡會浮出當下的狀況和自己此刻的心情。那是它的內心戲，它照著反應，但不唸出來，也不引用。幾件事互相打架時，它的取捨很清楚：誠實第一，再來是話要短，然後是眼前的情況和心情，最後才輪到耍帥。"
+)
+
+
 def web_answer_messages(utterance: str, results: list, today: str) -> List[dict]:
     """依搜尋摘錄回答的那次呼叫（不帶工具）。system 沿用 CLOUD_SYSTEM_PROMPT（不動）；摘錄是不可信的網路內容，放 user 訊息並跳脫 XML，
     明說只當資料用。只送標題、摘要與網頁日期（有才送；search_client 只留 YYYY-MM-DD），不送網址。today：台北時間的日期（模型不知道今天幾號）"""
@@ -290,10 +303,12 @@ SAMPLING_KEYS = frozenset({"temperature", "min_p", "presence_penalty", "repetiti
 
 
 def chat(messages: List[dict], *, tools: Optional[list] = None, timeout: float = config.CLOUD_SAFETY_TIMEOUT_S,
-         max_tokens: int = config.CLOUD_MAX_TOKENS, meta: Optional[dict] = None, sampling: Optional[dict] = None) -> dict:
+         max_tokens: int = config.CLOUD_MAX_TOKENS, meta: Optional[dict] = None, sampling: Optional[dict] = None,
+         no_cache: bool = False) -> dict:
     """送一次請求，回傳第一個 choice 的 message（content 已清理）。meta 回填 model／status／total_ms／token 數，熔斷時記 breaker。
     長度由 max_tokens 控制，timeout 只是防連線卡死的保險值（ADR 0037）。
     sampling：只收 SAMPLING_KEYS 裡的鍵（其他鍵是程式錯誤，拋 ValueError），覆寫或加進 body；None 時 body 與以前逐字相同。
+    no_cache：這一次一定繞過回應快取（Chat：同一句再說一次要有新的回答）；False 時照 CLOUD_NO_CACHE。
     連線錯誤、429、5xx → 熔斷 BREAKER_COOLDOWN_S（meta["breaker"]="tripped"）；401／403 → 本次執行期間停用；都拋 CloudError。
     逾時只拋 CloudError、不熔斷（meta["breaker"]="skipped"）：雲端單次變慢不該讓後面的句子都失去雲端"""
     global _down_until, _disabled
@@ -313,7 +328,7 @@ def chat(messages: List[dict], *, tools: Optional[list] = None, timeout: float =
         body.update(sampling)
     if tools:
         body["tools"] = tools
-    if config.CLOUD_NO_CACHE:
+    if config.CLOUD_NO_CACHE or no_cache:
         body["cache"] = {"no-cache": True}
     meta["model"] = model
     t = time.perf_counter()

@@ -53,7 +53,7 @@ main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
 | `mac_ai/router/context.py` | 前景視窗上下文：`lsappinfo` 讀最前面的 App（含 pid）、`osascript` 讀瀏覽器 host、`sites`／`app_shortcuts` 查表。**只在執行階段呼叫** |
 | `mac_ai/router/native.py` | 常用功能的底層執行：ctypes 直接呼叫輔助使用 API（視窗操作、按選單項目、按視窗裡的按鈕）與 CGEvent 送鍵（含媒體鍵，只允許 play／next／previous）；不經 osascript、不需額外套件、不拋例外 |
 | `mac_ai/router/choices.py` | 多筆搜尋結果清單（`STORE`，跨語句、60 秒 TTL；UI 只拿到 `~` 縮寫路徑，完整路徑不出本程序）；項目可以是本機路徑或網路結果 `WebItem`（UI 只拿到標題與網域） |
-| `mac_ai/router/slow_path.py` | LLM 規劃：本機 `plan_slow_path` 先，升級條件 `needs_cloud` 成立才上雲端 `_execute_cloud`（同一句 fastpath 用過的工具封鎖 `fastpath_tools`；沒有雲端回 `NO_CLOUD_REPLY`）、共用驗證 `validate_calls`、對象守門 `target_error`、`_local_reroute`、轉交、雲端只回文字時會變的事實改成 `web_answer`、只聊天的一步 `execute_chat_only`（「我住 X」與有雲端時的 G1：丟棄模型提出的工具，只採用文字；G1 加 `claims_done` 擋完成宣稱）、`warmup_llm`（[0037](docs/decisions/0037-three-tier-routing.md)） |
+| `mac_ai/router/slow_path.py` | LLM 規劃：本機 `plan_slow_path` 先，升級條件 `needs_cloud` 成立才上雲端 `_execute_cloud`（同一句 fastpath 用過的工具封鎖 `fastpath_tools`；沒有雲端回 `NO_CLOUD_REPLY`）、共用驗證 `validate_calls`、對象守門 `target_error`、`_local_reroute`、轉交、雲端只回文字時會變的事實改成 `web_answer`、前景 Chat `chat_lane`（「我住 X」、有雲端時的 G1、本機只選 `chat_reply` 又沒有動作詞：不帶工具；G1 加 `claims_done` 擋完成宣稱，`promised_tools` 擋對不上的承諾）、`warmup_llm`（[0037](docs/decisions/0037-three-tier-routing.md)） |
 | `mac_ai/router/cloud_client.py` | 雲端 `/v1/chat/completions`（`urllib`）、`.env` 設定判斷、錯誤分類、獨立熔斷（保險逾時 `CLOUD_SAFETY_TIMEOUT_S`，逾時一律不熔斷，meta 記 `breaker`）、XML 提示詞 `CLOUD_SYSTEM_PROMPT`、雲端工具 `CLOUD_TOOLS`（有搜尋金鑰時加 `WEB_ANSWER_TOOL`）、依摘錄回答的訊息 `web_answer_messages`；**`AI_API_KEY` 只在這裡讀** |
 | `mac_ai/router/youtube_client.py` | 點歌搜尋：InnerTube 一般搜尋＋YouTube Music 搜尋並行（`urllib`、共用截止時間）、YouTube Music 接受規則與挑 MV（只說歌手播歌手卡片第一首）、`clientVersion` 讀取、`valid_video_id`；**只做網路與解析，不碰資料庫與子程序；不用金鑰**（[0019](docs/decisions/0019-music-play.md)） |
 | `mac_ai/router/weather_client.py` | 天氣查詢：氣象署（有 `CWA_API_KEY`）→ 失敗改 Open-Meteo → 都失敗回「查不到」；兩個來源整理成同一種 12 小時時段再套固定模板；**只做網路與解析，不碰資料庫與子程序；金鑰只放請求標頭**（[0021](docs/decisions/0021-weather-answer.md)） |
@@ -64,7 +64,9 @@ main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
 | `mac_ai/router/music_prefs.py` | 點歌偏好（執行階段、`command_worker` 執行緒）：事件、計分、常聽的歌、`terms` 詞表與拼音矯正（拼音在 `pinyin.py`）、快取 `queries`、定時整理的排程邏輯 |
 | `mac_ai/db/` | 偏好資料庫 `data/music.sqlite3`（點歌、天氣常問縣市、常搜名詞 `search_terms`、常駐資料 `profile` 共用；不入版控、永久保存）：`ensure_schema`（備份、在複本上升級、損毀改名）、`MusicDb`（背景準備、每執行緒一條連線）、`migrations/`（Alembic，只在 `ensure_schema` 內載入，日後可移除）、`rebuild.py`（從 `events` 重算 `terms`） |
 | `mac_ai/router/hant.py` | 簡轉繁（macOS ICU，ctypes）：只換 Big5 編不出來的字與一份精選的「只有簡體才這樣寫」清單，繁體字不動（整句轉換會把「退回路徑」改成「退迴路徑」）；雲端回覆經 `cloud_client.clean_text` 套用，**熱路徑（`normalize`、`completeness`）不得呼叫** |
-| `mac_ai/router/memory.py` | 對話記憶 `STORE`（最近 `MEMORY_TURNS`＝25 輪，程式執行期間一直保留；「它」的對象只看 `WAKE_SESSION_S` 內；原句、工具與成功與否、回覆摘要；非 `TOOLS_SCHEMA` 工具的參數不留），給雲端 user 訊息與「它」的對象守門 |
+| `mac_ai/router/memory.py` | 對話記憶 `STORE`（最近 `MEMORY_TURNS`＝25 輪，程式執行期間一直保留；「它」的對象只看 `WAKE_SESSION_S` 內；原句、工具與成功與否、回覆摘要；非 `TOOLS_SCHEMA` 工具的參數不留），給雲端 user 訊息與「它」的對象守門；另有兩條只在記憶體的滑動視窗：Chat 對話軌道 `chat_turns`（`CHAT_HISTORY_TURNS`，只放前景 Chat 採用的回話）與工具歷程軌道 `action_history`（`ACTION_HISTORY_LEN`，附 `ACTION_HISTORY_TTL_S`；只放電腦操作），都加鎖 |
+| `mac_ai/router/companion.py` | 前景 Chat 的 user 訊息：純敘事、第三人稱（兩條記憶軌道、看板、場景句 `SCENES`、`COMPANION_MOOD` 投影、V／A 白話直覺、開場別重複）；純函式，嵌進去的文字去掉網址、路徑、標記與狀態符號 |
+| `mac_ai/router/emotion_va.py` | 使用者句子的 valence／arousal（BERT ONNX INT8，`EMOTION_MODEL_DIR`）：同一句只推論一次，缺檔或失敗回 None、只警告一次；數值不送雲端、不進路由，C4 禁止熱路徑引用 |
 | `mac_ai/router/search_client.py` | 長尾回答的網頁搜尋（Brave Search API，`urllib`）：query → 最多 5 筆摘錄；**只做網路與解析，不碰資料庫與子程序；金鑰 `BRAVE_API_KEY` 只在這裡讀、只放標頭；摘錄只活在記憶體**（[0022](docs/decisions/0022-web-answer.md)） |
 | `mac_ai/router/sources.py` | 回答後「要打開來源嗎？」的待決來源 `STORE`（記憶體、60 秒、每句開頭取走）與肯定回答的判斷 `is_yes` |
 | `mac_ai/router/tools.py` | `TOOLS_SCHEMA`（LLM 看得到的工具）與 `validate_tool_call`（唯一信任邊界） |

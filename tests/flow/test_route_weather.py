@@ -346,7 +346,7 @@ def test_i_live_in_x_records_in_the_background_and_chats(chat_cloud, sh, net, at
     out = say(text)
     (step,) = out["steps"]
     assert home_row(music_db) == (city, "said") and rows(music_db) == [(city,)]
-    assert out["replies"] == ["好喔～記住了"] and step["route"] == "cloud" and step["status"] == "ok"
+    assert out["replies"] == ["好喔～記住了"] and step["route"] == "chat" and step["status"] == "ok"
     assert step["logs"][0] == f"✅ 已在背景記下居住地：{city}" and net.calls == [] and sh == []
     assert out.get("expand") == "chat"
 
@@ -359,8 +359,8 @@ def test_tools_proposed_by_the_cloud_are_never_run(chat_cloud, sh, net, at_noon,
     out = say("我住台北")
     (step,) = out["steps"]
     assert ran == [] and [c for c in sh if c and c[0] in ("open", "osascript", "screencapture")] == []
-    assert out["replies"] == ["好喔，記住你住台北了"] and step["chat_dropped"] == ["read_screen", "control_mac_app"]
-    assert home(music_db) == TAIPEI
+    assert "tools" not in chat_cloud.requests[0]  # 前景 Chat 不帶工具，也不從 chat_reply 抽文字：沒有文字就回固定句
+    assert out["replies"] == ["好～記住你住臺北市了，之後問天氣就查臺北市喔"] and home(music_db) == TAIPEI
 
 
 def test_breaker_open_uses_the_fixed_sentence_without_any_model(cloud, sh, net, at_noon, music_db, monkeypatch):

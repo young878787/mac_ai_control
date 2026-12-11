@@ -658,10 +658,9 @@ def test_home_note_is_only_at_the_end_of_the_user_message(cloud, local, sh, musi
     r.process_voice_command("我住台北")
     (body,) = cloud.requests
     system, user = body["messages"]
-    assert system == {"role": "system", "content": cloud_client.CLOUD_SYSTEM_PROMPT} and body["tools"] == cloud_client.CLOUD_TOOLS
-    note = "<note>已在背景記下使用者的居住地：臺北市</note>"
-    assert user["content"].startswith(slow_path.build_user_message("我住台北") + "\n\n") and user["content"].endswith("\n\n" + note)
-    assert user["content"].count("<note>") == 1 and "remember_home() ✅" in user["content"]  # 這一句已執行的本機工具只留名稱（0009 第 6 條）
+    assert system == {"role": "system", "content": cloud_client.CHAT_SYSTEM_PROMPT} and "tools" not in body  # 前景 Chat（計畫 v1_0_chat_agent §6）
+    assert "使用者剛剛說：「我住台北」。" in user["content"] and user["content"].count("它已經默默記下使用者住在臺北市。") == 1
+    assert "<" not in user["content"] and "remember_home" not in user["content"]  # 敘事句，不列工具（0009 第 6 條）
 
 
 def test_other_sentences_have_no_note(cloud, local, sh):

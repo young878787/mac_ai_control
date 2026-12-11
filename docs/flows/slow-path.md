@@ -6,9 +6,9 @@ Fast Path 沒命中的子句（slow 段），以及找檔案 0 筆後的轉交�
 flowchart TD
     Input["slow 段原句"] --> Guard{"intent_guard<br/>local_miss 時不跑"}
     Guard -- "no_action 且沒有雲端" --> NoAction["💬 NO_ACTION_REPLY<br/>不呼叫任何模型"]
-    Guard -- "no_action 且有雲端" --> ChatOnly[["execute_chat_only<br/>NO_ACTION_NOTE，丟棄所有工具"]]
-    ChatOnly -- "CloudError、沒有文字或 claims_done" --> NoAction
-    ChatOnly -- "文字回覆" --> Reply["回覆寫入 ctx.replies"]
+    Guard -- "no_action 且有雲端" --> ChatOnly[["chat_lane（reply）<br/>G1_NOTE，不帶工具"]]
+    ChatOnly -- "CloudError、length、沒有文字、claims_done 或承諾對不上" --> NoAction
+    ChatOnly -- "文字回覆" --> Reply["回覆寫入 ctx.replies<br/>與 Chat 對話軌道"]
     Guard -- "一般／info_question" --> Local[["plan_slow_path<br/>SYSTEM_PROMPT＋TOOLS_SCHEMA"]]
     Local --> Validate{"validate_calls"}
     Validate -- "通過的 calls" --> LocalRun["逐個 run_tool<br/>chat_reply 只標記"]
@@ -16,7 +16,13 @@ flowchart TD
     Local -- "LLMError" --> Need{"needs_cloud"}
     LocalRun --> Need
     Need -- "否" --> Done["✅／❌ 動作結果"]
-    Need -- "是且有雲端" --> Cloud[["_execute_cloud<br/>blocked＝fastpath_tools"]]
+    Need -- "只選 chat_reply 且有雲端" --> Lanes{"verify_query？<br/>動作詞或要看畫面？"}
+    Lanes -- "會變的事實" --> WebAnswer["web_answer（U12）"]
+    Lanes -- "沒有動作詞" --> ChatOnly2[["chat_lane（reply）"]]
+    ChatOnly2 -- "文字回覆" --> Reply
+    ChatOnly2 -- "失敗" --> NoCloud
+    Lanes -- "有動作詞或要看畫面" --> Cloud
+    Need -- "是且有雲端（其他）" --> Cloud[["_execute_cloud<br/>blocked＝fastpath_tools"]]
     Need -- "是且沒有雲端" --> AnyAction{"本機有執行<br/>chat_reply 以外的動作？"}
     Cloud -- "CloudError／沒有回應" --> AnyAction
     Cloud -- "回應" --> CloudRun["validate_calls（含封鎖）→ run_tool<br/>文字依採用規則"]
@@ -31,8 +37,8 @@ flowchart TD
 
 - **`intent_guard`**（`local_miss` 時不跑）
   - `no_action`（任一子句是否定／敘述）→ 不呼叫本機 LLM、不執行任何工具：
-    - 有雲端 → `execute_chat_only(note＝NO_ACTION_NOTE, fallback＝NO_ACTION_REPLY, check_claims)`：模型提出的工具一律不執行；回覆被 `slow_path.claims_done` 判定為完成宣稱（已（經）（幫你）打開／關／調／設定…）→ 換回 `NO_ACTION_REPLY`，記 `step["claims_blocked"]`。
-    - 沒有雲端、CloudError、沒有文字 → 回 `NO_ACTION_REPLY`，不呼叫任何模型。
+    - 有雲端 → `chat_lane("reply", note＝companion.G1_NOTE, fallback＝NO_ACTION_REPLY, check_claims)`：不帶工具；回覆被 `slow_path.claims_done` 判定為完成宣稱（已（經）（幫你）打開／關／調／設定…）→ 換回 `NO_ACTION_REPLY`，記 `step["claims_blocked"]`。
+    - 沒有雲端、CloudError、`length`、沒有文字 → 回 `NO_ACTION_REPLY`，不呼叫任何模型。
   - `info_question`（每個子句都是資訊提問）→ 照常規劃，但執行前丟掉 `STATE_TOOLS`（本機、雲端兩步都丟）。
 - `targets`＝memory 裡最近 `WAKE_SESSION_S`（60 秒）內成功的對象 ∪ 本句前面步驟的對象（給「它」的對象守門用）。
 - **本機先** → `plan_slow_path`：`_llm(SYSTEM_PROMPT＋build_user_message(含本機搜尋結果), PLAN_TIMEOUT_S（10 秒）, max_tokens 192)` → `validate_calls`；`step["route"]="local"`，記 `local_ms`。
@@ -40,6 +46,10 @@ flowchart TD
   - 沒 calls 也沒被拒、而且原句要看畫面（`_is_look_at_screen`）→ `read_screen` 補救，結果本身就是回覆，不升級。規劃呼叫的 content 不採用。
   - 有 calls → 逐個 `run_tool`（在呼叫雲端之前就執行）。`chat_reply` 不呼叫模型，只回「需要雲端回話」的標記。
 - **`slow_path.needs_cloud`**（純函式）：`LLMError`、沒有任何 call（含全部被拒、被 `info_question` 丟光）、或選了 `chat_reply` → 升級，記 `step["needs_cloud"]`；否則回本機的結果，雲端 0 次。
+- **本機只選 `chat_reply`**（有雲端、沒有 `LLMError`、沒有被拒、不是 `local_miss`；計畫 v1_0_chat_agent §2.1）：
+  - `verify_query(原句)` 成立、網路查詢類沒被這一句用過 → 直接 `web_answer`（U12，查詢字用原話，記 `[Route 導向] 不憑記憶回答`），不呼叫 Chat。
+  - 沒有動作詞（`query_intent.has_action_cue`）、也不是要看畫面 → `chat_lane("reply", fallback＝NO_CLOUD_REPLY)`。
+  - 其他（有動作詞、要看畫面）→ 照下面的雲端規劃（第 7 步改成背景 Agent）。
 - **雲端**（`cloud_client.available()`）→ `_execute_cloud(blocked＝fastpath_tools(ctx))`，記 `cloud_ms`，`llm_ms`＝`local_ms`＋`cloud_ms`。
   - `slow_path.fastpath_tools`：這一句 `ctx.calls` 裡 Fast Path 與本機 LLM 呼叫過的工具名稱（成功或失敗；不含雲端自己執行的與 `chat_reply`）。本機 `LLMError` 時這一段沒有本機工具，只封鎖同句前面的 Fast Path。
   - `local_miss`（找我的 X 本機 0 筆）時：user 訊息附本機搜尋結果，網頁搜尋用原話、不導回本機；模型沒有選任何動作 → `local_miss_reply`。
@@ -54,10 +64,12 @@ flowchart TD
   - 本機執行了 `chat_reply` 以外的動作 → 只回各動作的結果。
   - 本機什麼都沒做 → 回 `NO_CLOUD_REPLY`（`⚠️ 沒有雲端 AI，這句沒有處理：「…」`，同時寫進結果，狀態算失敗；本機選的全部被拒時狀態維持 `rejected`）；`local_miss` 時回 `local_miss_reply`（「找不到」）。
 
-**只聊天的一步** `execute_chat_only`（pipeline 的 escalate kind＝chat：「我住 X」，[0024](../decisions/0024-home-city-and-answer-timeout.md)；以及上面 G1 的 `no_action`）：「我住 X」不跑 `intent_guard`（Fast Path 已經命中），原句照原樣送出。
+**前景 Chat** `slow_path.chat_lane`（pipeline 的 escalate kind＝chat：「我住 X」，[0024](../decisions/0024-home-city-and-answer-timeout.md)；上面 G1 的 `no_action`；本機只選 `chat_reply` 又沒有動作詞）：「我住 X」不跑 `intent_guard`（Fast Path 已經命中）。
 
-- 有雲端 → `plan_cloud(note=…)`：user 訊息最後附 `<note>`，system prompt 與工具不變。模型提出的工具呼叫與被拒絕的一律不執行（記在 `step["chat_dropped"]`），只採用文字；`check_claims`（G1）時完成宣稱也不採用。沒有文字回固定句。
-- 沒有雲端、熔斷、CloudError → 回固定句，不呼叫本機模型（本機不聊天，[0037](../decisions/0037-three-tier-routing.md)）。
+- 有雲端 → `companion.build_user_message`（純敘事：Chat 對話軌道 `memory.STORE.chat_turns`、工具歷程軌道 `memory.STORE.action_history` 裡背景任務的 1～2 筆事實、使用者這句（整句 `ctx.normalized`）、note、場景句、心情與 `emotion_va.score` 的白話直覺、開場別重複、收尾）→ `cloud_client.chat(CHAT_SYSTEM_PROMPT, 不帶工具, CHAT_MAX_TOKENS, CHAT_SAMPLING, no_cache)`；`step["route"]="chat"`、`step["chat_scene"]`。
+- 不採用：CloudError、`length`、空字串 → fallback；`check_claims`（G1）時 `claims_done` → fallback；`slow_path.promised_tools`（「我去／幫你／這就／馬上＋具體動作」）不在這一句的 `ctx.calls` 裡 → `unmet`（預設 `NO_ACTION_REPLY`，「我住 X」用它的固定句），記 `step["promise_unmet"]`。
+- 採用的 `reply` 文字寫進 Chat 對話軌道（`memory.STORE.add_chat_turn`）；fallback 不寫。
+- 沒有雲端、熔斷 → 回固定句，不呼叫本機模型（本機不聊天，[0037](../decisions/0037-three-tier-routing.md)）；fallback 是 `NO_CLOUD_REPLY` 時同時寫進結果（狀態算失敗）。
 
 ## K. validate_calls（本機、雲端共用，依序）
 

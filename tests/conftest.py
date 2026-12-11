@@ -12,7 +12,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config, db
-from mac_ai.router import cloud_client, context, lexicon, memory, native, normalize
+from mac_ai.router import cloud_client, context, emotion_va, lexicon, memory, native, normalize
 from support.clock import Clock
 from support.cloud import KEY
 
@@ -34,6 +34,8 @@ def _isolate_router(request, monkeypatch, tmp_path):
     monkeypatch.setattr(normalize, "NORMALIZE_LOG", tmp_path / "logs" / "normalize.jsonl")
     monkeypatch.setattr(config, "LATENCY_LOG", tmp_path / "logs" / "latency.jsonl")
     monkeypatch.setattr(config, "COMMAND_LOG", tmp_path / "logs" / "commands.jsonl")
+    monkeypatch.setattr(config, "EMOTION_MODEL_DIR", tmp_path / "no_emotion_model")  # 不依賴這台電腦有沒有情緒模型（test_emotion_va 自己設）
+    emotion_va.reset()
     if request.node.get_closest_marker("live") is None and not real_cloud:
         def offline(*a, **kw):
             raise urllib.error.URLError("offline test: LLM not mocked")

@@ -45,6 +45,18 @@ AGENT_TOKEN_BUDGET = 8000  # 一個任務所有規劃的 completion_tokens 合�
 AGENT_MAX_STEPS = 6  # 一份計畫最多幾步，超過的截掉
 AGENT_MAX_REPLANS = 1  # 重新規劃最多幾次
 AGENT_REPEAT_LIMIT = 3  # 同一組 (tool, args) 連續第幾次就熔斷
+AGENT_CHAT_CONTEXT_TURNS = 2  # Agent 的 user 訊息最多帶幾句使用者原句（不帶 Chat 的回覆與旁白，計畫 §4.1）
+
+# --- 前景 Chat（計畫 §6；提示詞規範 docs/guides/chat-prompt.md）：不帶工具、只說話
+CHAT_MAX_TOKENS = 120  # 字數由提示詞軟控在 70 字；120 是避免撞到 length 的緩衝（length 一律不採用）
+CHAT_SAMPLING = {"temperature": 0.8, "min_p": 0.06, "presence_penalty": 0.4, "repetition_penalty": 1.0, "reasoning_effort": "none"}
+CHAT_HISTORY_TURNS = 6  # Chat 對話軌道（chat_turns）保留幾輪
+ACTION_HISTORY_LEN = 6  # 工具／任務歷程軌道（action_history）保留幾筆
+ACTION_HISTORY_TTL_S = 600.0  # 工具歷程多久之後不再給 Chat／Agent 看（計畫沒定值，先用 10 分鐘）
+# 角色固定心情（AI_VT_V2 的 mood_v1 欄位；四情緒 0～1、表達軸 0 撒嬌↔1 嘴硬、互動意願 0～1）。中性：不好不壞、正常鬥嘴
+COMPANION_MOOD = {"shy": 0.0, "pleased": 0.0, "genuinely_angry": 0.0, "sad_or_hurt": 0.0,
+                  "masking_positive_feeling": 0.5, "wants_continue_interaction": 0.5}
+EMOTION_MODEL_DIR = ROOT / "AI_models" / "cmu_emo_bert" / "onnx"  # 使用者句子的 V／A（BERT，ONNX INT8）；缺檔時 Chat 照常、只少一句直覺
 MEMORY_TURNS = 25  # 對話記憶保留幾輪（給雲端參考、解析「它」）；程式執行期間一直保留，「它」的對象只看 WAKE_SESSION_S 內的輪（ADR 0037）
 
 _env_file: Optional[Dict[str, str]] = None  # .env 的內容（第一次用到才讀）

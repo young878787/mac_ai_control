@@ -341,7 +341,7 @@ def test_chat_reply_escalates_to_the_cloud_without_a_local_chat_call(monkeypatch
     out = r.process_voice_command("Python 是什麼")
     (plan_kw,) = llm.kws
     assert plan_kw.get("tools", True) is True and plan_kw["max_tokens"] == 192 and llm.chats == []
-    assert cloud.requests[0]["messages"][1]["content"].startswith("Python 是什麼")  # 原句直接送雲端
+    assert "使用者剛剛說：「Python 是什麼」。" in cloud.requests[0]["messages"][1]["content"]  # 原句送前景 Chat
     assert out["replies"] == ["Python 是一種程式語言"] and out["steps"][0]["status"] == "ok" and sh == []
 
 
@@ -360,12 +360,11 @@ def test_cloud_reply_is_traditionalized(monkeypatch, sh, cloud):
 
 def test_mixed_action_and_question(monkeypatch, sh, cloud):
     llm = FakeLLM(plan=[tc("chat_reply", "{}")]).install(monkeypatch)
-    cloud.reply = {"tool_calls": [tc("control_mac_app", '{"app_name":"Google Chrome","action":"open"}'),
-                                  tc("chat_reply", '{"text":"Python 是程式語言"}')]}
+    cloud.reply = {"content": "Python 是程式語言"}
     out = r.process_voice_command("開 Chrome，順便告訴我 Python 是什麼")
-    assert sh == [APP(CHROME)]  # 雲端又提的 Chrome 被封鎖（Fast 已經開過）
-    assert [s["kind"] for s in out["steps"]] == ["fast", "slow"] and out["steps"][1]["cloud_blocked"] == ["control_mac_app"]
-    assert llm.texts == ["告訴我 Python 是什麼"] and cloud.requests[0]["messages"][1]["content"].startswith("告訴我 Python 是什麼")
+    assert sh == [APP(CHROME)]  # Chrome 只開一次（後段沒有動作詞，走不帶工具的前景 Chat）
+    assert [s["kind"] for s in out["steps"]] == ["fast", "slow"] and "tools" not in cloud.requests[0]
+    assert llm.texts == ["告訴我 Python 是什麼"]
     assert out["replies"] == ["Python 是程式語言"]
 
 

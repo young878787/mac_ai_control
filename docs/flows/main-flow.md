@@ -83,13 +83,13 @@ flowchart TD
      - `find_file` 0 筆且不是 `local_only` → `ctx.escalate` → `_escalate_to_llm`（查詢用原話＋`restore_misheard`）
        - 前景是瀏覽器 → `context_search`（不問模型）
        - 否則 → `execute_slow_path_llm(local_miss=…)`（本機 LLM 先，需要時才上雲端，見 D）；LLMError → `local_miss_reply`
-     - `remember_home`（「我住 X」，已在背景記下居住地）→ `ctx.escalate`（kind chat）→ `execute_chat_only`：同一步只聊天，模型提出的工具一律不執行（見 G）
+     - `remember_home`（「我住 X」，已在背景記下居住地）→ `ctx.escalate`（kind chat）→ `slow_path.chat_lane`：同一步只聊天，不帶工具（見 G）
      - `web_answer` 兩把金鑰都沒有 → `ctx.escalate`（kind slow）→ `_escalate_to_llm` 用 `match(answer=False)` 重比：命中就走舊路線（開網頁、找檔案），沒命中交給本機 Slow Path
    - **slow** → `execute_slow_path_llm`（送原句，不是 canonicalize 後的）：本機 LLM 先規劃並執行，`needs_cloud` 成立才上雲端，雲端不能再用這一句前面 Fast 步驟與本機用過的工具；沒有雲端時回錯誤，不改用本機模型聊天（見 D，[0037](../decisions/0037-three-tier-routing.md)）
      - LLMError → `_recover_slow_segment`：`match(candidates=True)` 有候選才執行，否則回「AI 無法使用」
    - `step["status"] = _step_status`：`ctx.status` 優先，再看結果字串前綴（❌⚠️ → exec_failed、⏭️ → skipped）。
    - fast 步驟成功、沒有轉交、而且有分類結果 → `record_explicit_search`（明說範圍的找／搜尋記一筆統計，見 I）。
-5. `memory.STORE.add`（原句、工具與成敗、回覆；只有 Fast 命中、沒有回話的句子也記；最多 `MEMORY_TURNS`（25 輪），程式執行期間一直保留）→ 回傳 `{stages, steps, replies, total_ms}`，有 expand 才帶。
+5. `memory.STORE.add`（原句、工具與成敗、回覆；只有 Fast 命中、沒有回話的句子也記；最多 `MEMORY_TURNS`（25 輪），程式執行期間一直保留）；這一句有 `chat_reply` 以外的操作時再 `memory.STORE.add_action`（工具歷程軌道，`origin="fast"`）→ 回傳 `{stages, steps, replies, total_ms}`，有 expand 才帶。
 6. `expand_reason`（聊天室主動展開，只看這一句的 ctx）：`read_screen` 成功 → screen；`ctx.ai_reply`（被採用的雲端文字）→ chat；動作數（`ctx.calls` 不含 `chat_reply`）≥ `EXPAND_MIN_ACTIONS`，或回覆總字數 > `EXPAND_REPLY_CHARS` → complex；都不是就沒有 expand。
 
 ## E. 執行
@@ -175,7 +175,7 @@ flowchart TD
 - 預設縣市：居住地 `profile.home_city` → 最近 90 天明說次數最多（同票取最近）→ 全部歷史 → 冷啟動。用預設補上的縣市不記。`step["weather"]` 記 `default`（`home`／`stats`）。
 - 居住地只記使用者明說的（`source`：`said`＝我住 X、`cold_start_reply`＝冷啟動後回答的縣市），再說一次就覆寫；只在本機，不送雲端、不進對話記憶。
 - 冷啟動接續：待答在每句開頭取走，下一句不是縣市回答（或有兩個以上子句、超過 60 秒）就作廢。
-- 「我住 X」（`remember_home`）：寫居住地與統計，結果行只進 log；接著 `execute_chat_only` 只聊天。有雲端走雲端規劃，user 訊息最後附 `<note>`，丟棄所有工具呼叫（`step["chat_dropped"]`）；沒有雲端、熔斷或雲端沒給文字回固定句，不呼叫本機模型（[0037](../decisions/0037-three-tier-routing.md)）。資料庫還沒準備好：回 ⚠️，不說已記住。
+- 「我住 X」（`remember_home`）：寫居住地與統計，結果行只進 log；接著 `slow_path.chat_lane` 只聊天。有雲端走前景 Chat（不帶工具，note 是敘事句「它已經默默記下使用者住在…」）；沒有雲端、熔斷、`length` 或雲端沒給文字回固定句，不呼叫本機模型（[0037](../decisions/0037-three-tier-routing.md)）。資料庫還沒準備好：回 ⚠️，不說已記住。
 - 氣象署的 36 小時資料在凌晨問明天、中午問明晚時沒有那個時段，視同失敗改查 Open-Meteo。
 - 錯誤只留分類（timeout、network、http_NNN、bad_json、bad_format、no_data），不含金鑰、網址與回應內容；每個來源各自逾時 `WEATHER_TIMEOUT_S`。
 - 資料庫還沒準備好：明說縣市照常回答、不記；沒說縣市當冷啟動。

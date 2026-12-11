@@ -54,7 +54,7 @@ flowchart TD
 - `fast_path` 只比對、不執行：回傳的 `Match` 只有資料，由 `pipeline` 呼叫工具。
 - `local_actions` 只做本機工具的登錄（載入時把 4 個功能模組的工具放進 `actions.LOCAL_TOOLS`）。
 - `*_tools` 依功能分（[0030](../decisions/0030-router-feature-modules.md)）；`actions` 只做分派（`AVAILABLE_FUNCTIONS`、`_dispatch`、`run_tool`），`exec_context` 是所有工具共用的 `ExecContext` 與前景讀取。
-- 其餘 26 個 router 模組是底層，不得 import（含間接）上面這 14 個（C3）。
+- 其餘 28 個 router 模組是底層，不得 import（含間接）上面這 14 個（C3）。
 
 ```mermaid
 flowchart TD
@@ -75,7 +75,7 @@ flowchart TD
     SlowPath -- "run_tool" --> Actions
     Actions --> ToolsLow["screen_tools、chat_tools、system_tools、browser_tools"]
     ToolsLow --> ExecContext["exec_context"]
-    Low["底層模組 26 個<br/>不得 import 上面 14 個（C3）"]
+    Low["底層模組 28 個<br/>不得 import 上面 14 個（C3）"]
 ```
 
 圖只畫主要的邊；`slow_path` 直接用 `answer_tools.today_taipei`，`pipeline` 直接用 `find_tools.record_explicit_search`，各模組都用 `exec_context`，完整的依賴見下表。上面每個模組都可以 import 底層模組。
@@ -85,7 +85,7 @@ flowchart TD
 | 類別 | 模組 | 直接 import（`mac_ai` 內部，不含 `config`） |
 |---|---|---|
 | 編排 | `router.pipeline` | `actions`、`catalog`、`exec_context`、`fast_path`、`find_tools`、`llm_client`、`local_actions`、`memory`、`normalize`、`query_intent`、`slow_path`、`sources`、`weather_followup` |
-| 編排 | `router.slow_path` | `actions`、`answer_tools`、`cloud_client`、`context`、`exec_context`、`fast_path`、`lexicon`、`llm_client`、`local_actions`、`memory`、`query_intent`、`search_client`、`tools` |
+| 編排 | `router.slow_path` | `actions`、`answer_tools`、`cloud_client`、`companion`、`context`、`emotion_va`、`exec_context`、`fast_path`、`lexicon`、`llm_client`、`local_actions`、`memory`、`query_intent`、`search_client`、`tools` |
 | 編排 | `router.fast_path` | `action_plan`、`catalog`、`context`、`domain`、`lexicon`、`query_intent` |
 | 本機工具登錄 | `router.local_actions` | `actions`、`answer_tools`、`find_tools`、`front_tools`、`music_tools` |
 | 本機工具 | `router.find_tools` | `actions`、`browser_tools`、`choices`、`exec_context`、`front_tools`、`lexicon`、`prefs_db`、`proc`、`search_client`、`search_prefs` |
@@ -114,12 +114,13 @@ flowchart TD
 | 網路 client | `router.search_client` | — |
 | 狀態與偏好 | `router.prefs_db` | `db` |
 | 狀態與偏好 | `router.memory` | `tools` |
+| 前景 Chat | `router.companion`（敘事組裝）、`router.emotion_va`（BERT 推論，`onnxruntime`、`tokenizers` 在函式內載入） | — |
 | 狀態與偏好 | `router.search_prefs` | `lexicon` |
 | 狀態與偏好 | `router.music_prefs` | `pinyin` |
 | 狀態與偏好 | `router.weather_prefs`、`router.profile_store`、`router.choices`、`router.sources`、`router.weather_followup` | — |
 | 文字工具 | `router.hant`、`router.pinyin` | — |
 
-熱路徑（C4）是 `fast_path`、`action_plan`、`query_intent`、`domain`、`normalize`、`lexicon`、`stt.completeness`、`stt.endpoint`、`wake`：不得 import（含間接）5 個網路 client、`native`、`db`、`subprocess`、`sqlite3`、`socket`、`http`。唯一的例外是 `catalog` 經 `proc` 跑 `mdfind`（見下方例外表）。網路 client（C5）不得 import `db`、`sqlite3`、`subprocess`。`urllib` 無法用 import-linter 區分 `parse` 與 `request`，網路呼叫的範圍由 ast-grep 的 `urlopen-only-in-clients` 檢查。
+熱路徑（C4）是 `fast_path`、`action_plan`、`query_intent`、`domain`、`normalize`、`lexicon`、`stt.completeness`、`stt.endpoint`、`wake`：不得 import（含間接）5 個網路 client、`native`、`emotion_va`、`db`、`subprocess`、`sqlite3`、`socket`、`http`。唯一的例外是 `catalog` 經 `proc` 跑 `mdfind`（見下方例外表）。網路 client（C5）不得 import `db`、`sqlite3`、`subprocess`。`urllib` 無法用 import-linter 區分 `parse` 與 `request`，網路呼叫的範圍由 ast-grep 的 `urlopen-only-in-clients` 檢查。
 
 ## 循環
 

@@ -2,7 +2,7 @@
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import slow_path
+from mac_ai.router import companion, slow_path
 from support.llm import FakeLLM, llm_always, tc
 
 
@@ -47,11 +47,11 @@ def test_negative_or_narrative_with_cloud_chats_but_runs_nothing(cloud, llm, sh,
     out = r.process_voice_command(text)
     (step,) = out["steps"]
     assert llm.calls == [] and ran == [] and sh == [] and native_calls == []  # 本機 LLM 0 次、run_tool 0 次
-    assert len(cloud.requests) == 1 and step["guard"] == "no_action" and step["route"] == "cloud"
-    assert step["chat_dropped"] == ["system_power_action", "control_mac_app"] and step["status"] == "ok"
+    assert len(cloud.requests) == 1 and step["guard"] == "no_action" and step["route"] == "chat"
+    assert "tools" not in cloud.requests[0] and step["status"] == "ok"  # 前景 Chat 不帶工具：模型沒有工具可提
     assert out["replies"] == ["了解～有需要再跟我說喔"]
     user = cloud.requests[0]["messages"][1]["content"]
-    assert user.startswith(text) and user.endswith(f"<note>{slow_path.NO_ACTION_NOTE}</note>")
+    assert f"使用者剛剛說：「{text}」。" in user and companion.G1_NOTE in user
 
 
 @pytest.mark.parametrize("err", [OSError("timed out"), OSError("connection refused")])
