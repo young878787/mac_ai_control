@@ -47,6 +47,9 @@ AGENT_MAX_STEPS = 6  # 一份計畫最多幾步，超過的截掉
 AGENT_MAX_REPLANS = 1  # 重新規劃最多幾次
 AGENT_REPEAT_LIMIT = 3  # 同一組 (tool, args) 連續第幾次就熔斷
 AGENT_SLOW_S = 4.0  # 背景任務過了這麼久還沒結束就發一次 slow（origin=agent 從建立起算，origin=chat 從排出步驟起算）
+NARRATE_TASK_GAP_S = 8.0  # 同一個任務兩則旁白（含前景開場）至少隔幾秒；期間的進度合併（slow 也等）
+NARRATE_MERGE_S = 1.5  # 這麼近的時間內、不同任務的旁白合成一則（merged）
+NARRATE_TTL_S = 3.0  # 進度旁白（progress）等前景講完等太久就丟掉；slow、結果、失敗、unmet 不過期
 AGENT_CHAT_CONTEXT_TURNS = 2  # Agent 的 user 訊息最多帶幾句使用者原句（不帶 Chat 的回覆與旁白，計畫 §4.1）
 
 # --- 前景 Chat（計畫 §6；提示詞規範 docs/guides/chat-prompt.md）：不帶工具、只說話

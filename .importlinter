@@ -56,6 +56,7 @@ source_modules =
     mac_ai.router.llm_client
     mac_ai.router.memory
     mac_ai.router.music_prefs
+    mac_ai.router.narrator
     mac_ai.router.native
     mac_ai.router.normalize
     mac_ai.router.pinyin
