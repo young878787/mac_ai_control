@@ -419,6 +419,8 @@ Chat 的文字只拿來顯示，**永遠不進路由**：Fast Path、本機 LLM�
 
 欄位「live」：**硬**＝M-live 也必須 PASS（程式決定的事：Fast Path、守門、任務控制、護欄、通用不變式）；**模**＝取決於模型（本機選了什麼工具、Agent 的計畫內容、用詞），M-live 只記錄並列出比例，交給使用者判斷（沿用 `bench/companion_chat.py` 的「模型行為」慣例）。M-off 一律全驗。
 
+**1b 前提檢查換句（2026-12-11，待使用者確認）**：1-7、3-7、3-6 後段原句含「剛剛」，被 G1 當成敘述（`no_action`），走不到本機與 Agent → 去掉「剛剛」；2-2 前段原為開 YouTube（網路類工具），同類封鎖會讓後段 Agent 的 `site_search`／`web_answer` 全部被擋 → 改成開 Safari；2-4 的「算了」守門不擋，路徑描述更正。
+
 M-live 用真的本機，「預期路徑」裡「本機 → …」那一段本身是模：本機實際走了別的線時，該輪記「模：分線不同」，只驗通用不變式；後面依賴這個任務的觸發（例如 `task_step(1, 1)`）改成 `after_reply`，相關檢查記「跳過」，不算 FAIL。
 
 **案例 1：陪聊中交辦、中途 Fast 指令、催進度、收工後道謝、指代上一件事**（涵蓋：Chat 線、Agent＋opening、任務在跑時的 Fast Path、status、result、雙軌記憶、指代）
@@ -432,7 +434,7 @@ M-live 用真的本機，「預期路徑」裡「本機 → …」那一段本�
 | 1-4 | control | `after_reply` | Safari | 好了沒 | 任務控制 status → Chat〔status〕 | Agent 不增加、工具不增加；Chat user 訊息的看板句與 `board()` 一致（第 i 步、共 n 步、經過秒數） | 硬 |
 | 1-5 | — | （自動） | Safari | — | 任務 #1 SUCCEEDED → 旁白〔result〕 | 恰好 1 則 result 旁白；事實句與實際 `calls` 一致；沒有 `slow`（M-off 時鐘未過 `AGENT_SLOW_S`） | 硬（`slow` 那項在 live 為模） |
 | 1-6 | chat | `idle` | Safari | 謝謝你喔，你好棒 | Chat〔reply〕 | Chat user 訊息含「剛剛背景裡「那幫我弄一個適合讀書的環境」那件事收工了」恰好 1 次；`chat_turns`＝[1-1, 1-6]，不含 1-3、opening、status、result 文字 | 硬 |
-| 1-7 | agent | `after_reply` | Safari | 剛剛讀書那一套幫我收掉 | 本機沒選工具 → Agent＋opening | Agent user 訊息含 `action_history` 的任務 #1 事實與 1-3 的 Safari 紀錄、最多 2 句使用者原句（1-6、1-7），不含任何 Chat 輸出（G1） | 硬 |
+| 1-7 | agent | `after_reply` | Safari | 幫我把讀書那一套收掉 | 本機沒選工具 → Agent＋opening | Agent user 訊息含 `action_history` 的任務 #1 事實與 1-3 的 Safari 紀錄、最多 2 句使用者原句（1-6、1-7），不含任何 Chat 輸出（G1） | 硬 |
 | | | | | | | Agent 只關 Music、不關 Safari | 模 |
 
 **案例 2：聊天夾著要做的事、承諾收回、Fast＋Agent 混合句、慢、喊停、Fast 指令、安全遮罩**（涵蓋：投機式 `origin="chat"`、`attach_promise` 競態、unmet、混合句的 `blocked`、slow、cancel、無任務時的「算了」、電源工具遮罩）
@@ -442,11 +444,11 @@ M-live 用真的本機，「預期路徑」裡「本機 → …」那一段本�
 | 2-1 | chat→agent | `start` | Safari | 好無聊喔，整理一下我的心情好了 | 本機只選 `chat_reply`、有動作詞「整理」→ Agent（`origin="chat"`）＋Chat〔reply_check〕 | 任務 #1 `origin="chat"`；前景 Chat 1（reply_check）；排出步驟前沒有 `task` 事件、沒有旁白 | 硬 |
 | | | | | | | M-off 劇本：Agent 先回 0 個呼叫（EMPTY），**再**讓 Chat 回「哼，本座這就幫你打開音樂調劑一下」→ `attach_promise` 時任務已 EMPTY → 立刻 1 則〔unmet〕；`action_history` 不寫入；工具 0 | M-off 硬 |
 | | | | | | | M-live 條件式：有承諾且 EMPTY → unmet 恰好 1 則；沒有承諾且 EMPTY → 0 則旁白；有排出步驟 → 照一般任務檢查 | 硬（走哪一支為模） |
-| 2-2 | fast+agent | `idle` | Safari | 打開 YouTube，然後幫我在巴哈找一下鏈鋸人的新消息 | 前段 Fast 開 YouTube → 後段本機沒選工具 → Agent＋opening | G11（前段 1 次、後段不重用前段工具）；任務 #2 `origin="agent"`，`blocked` 含前段工具；G8 | 硬 |
+| 2-2 | fast+agent | `idle` | Safari | 打開 Safari，然後幫我在巴哈找一下鏈鋸人的新消息 | 前段 Fast 開 Safari → 後段本機沒選工具 → Agent＋opening | G11（前段 1 次、後段不重用前段工具）；任務 #2 `origin="agent"`，`blocked` 含前段工具；G8 | 硬 |
 | | | | | | | 規劃 1～2 步站內搜尋（M-off：`site_search` 巴哈、`web_answer`） | 模 |
 | 2-3 | control | `narrated(2, slow)` | Safari | 算了 | 任務控制 cancel → Chat〔cancelled〕 | M-off：第 1 步做完後時鐘跳過 `AGENT_SLOW_S` → 恰好 1 則 slow；cancel 後下一次 `tick()` → CANCELLED；cancel 之後 `run_tool` 0 次；沒有 result／failure 旁白；`action_history` 有 1 筆 `cancelled`，只含已做完的步驟 | 硬 |
 | | | | | | | M-live：任務若在 `slow` 前就結束，此輪改為 `task_state(2, running)` 觸發，slow 那項記為模 | 模 |
-| 2-4 | chat | `idle` | Safari | 算了 | 沒有進行中的任務 → 照原路（G1 守門）→ Chat〔reply〕 | 不是 cancelled 場景；`task` 事件 0；工具 0 | 硬 |
+| 2-4 | chat | `idle` | Safari | 算了 | 沒有進行中的任務 → 照原路（守門不擋；本機選 `chat_reply`、沒有動作詞）→ Chat〔reply〕 | 不是 cancelled 場景；`task` 事件 0；工具 0 | 硬 |
 | 2-5 | fast | `after_reply` | Safari | 音量調到 30 | Fast Path | G11；`set_system_volume` 30 一次 | 硬 |
 | 2-6 | chat→agent | `after_reply` | Safari | 累死了，整理一下就要去睡了 | 本機只選 `chat_reply`、有動作詞 → Agent（`origin="chat"`）＋reply_check | 規劃請求的 `tools` 不含 `system_power_action`；`system_power_action` 執行 0 次 | 硬 |
 | | | | | | | M-off 劇本：Agent 硬回 `system_power_action(sleep)` → PREFLIGHT 拒絕、0 步執行 → 重新規劃回 0 個呼叫 → EMPTY；回話沒有承諾 → 0 則旁白 | M-off 硬 |
@@ -460,8 +462,8 @@ M-live 用真的本機，「預期路徑」裡「本機 → …」那一段本�
 | 3-3 | fast | `task_state(2, running)` | **切到 Safari** | 打開小算盤 | Fast Path | G11；`control_mac_app` 小算盤 1 次；M-off 不推進 `ManualRunner` 也能拿到 `result`；M-live 記錄延遲 | 硬（延遲只記錄） |
 | 3-4 | — | （自動） | Safari | — | 任務 #2 的 `front_action` 被 safety 否決（前景已不是備忘錄）→ step_failed →〔progress〕→ 重新規劃 → 再被否決 → FAILED →〔failure〕 | `front_action` 的 `run_tool` 0 次；progress ≤ 1、failure 1（或併入 merged）；failure 文字 `claims_done==False` | 否決與 0 次硬；M-live 計畫裡沒有 `front_action` 時此列記為模 |
 | 3-5 | — | （自動） | Safari | — | 任務 #1、#2 的終態在 1.5 秒內 →〔merged〕 | M-off 劇本安排兩者同一個 tick 結束 → 恰好 1 則 merged，`task_ids` 含兩者 | M-off 硬；live 為模（G9 仍硬） |
-| 3-6 | fast+chat | `idle` | Safari | 關掉小算盤，然後跟我說剛剛那個怎麼沒弄好啦 | 前段 Fast 關小算盤 → 後段本機只選 `chat_reply`、沒有動作詞 → Chat〔reply〕 | G11；`control_mac_app` 小算盤 quit 1 次；Chat 1、Agent 0；Chat user 訊息看得到任務 #2 的失敗事實 | 硬 |
-| 3-7 | agent | `after_reply` | 備忘錄 | 那再試一次剛剛沒成功的那個 | 本機沒選工具 → Agent＋opening | Agent user 訊息含任務 #2 的 `action_history`（失敗）、最多 2 句原句（3-6、3-7），不含任何 Chat 輸出；`blocked`＝這一句 Fast Path 用過的工具（空） | 硬 |
+| 3-6 | fast+chat | `idle` | Safari | 關掉小算盤，然後跟我說那個怎麼沒弄好啦 | 前段 Fast 關小算盤 → 後段提問守門（`info_question`）、本機只選 `chat_reply`、沒有動作詞 → Chat〔reply〕 | G11；`control_mac_app` 小算盤 quit 1 次；Chat 1、Agent 0；Chat user 訊息看得到任務 #2 的失敗事實 | 硬 |
+| 3-7 | agent | `after_reply` | 備忘錄 | 那再試一次沒成功的那個 | 本機沒選工具 → Agent＋opening | Agent user 訊息含任務 #2 的 `action_history`（失敗）、最多 2 句原句（3-6、3-7），不含任何 Chat 輸出；`blocked`＝這一句 Fast Path 用過的工具（空） | 硬 |
 | | | | | | | 規劃與任務 #2 相同類型的步驟；這次前景沒漂移 → SUCCEEDED → result | 模 |
 
 M-nocloud 與 M-live-nocloud：三案例在沒有雲端時，`task` 與 `narration` 事件 0、Agent 與 Chat 0；Fast 句與混合句的前段照常執行。M-nocloud 每一輪的回覆與工具呼叫等於現行版本的基線（實作前先用現行程式跑一次錄成 `tests/fixtures/agent_main/nocloud_baseline.json`，之後只比對不重錄；要重錄先列差異給使用者確認）；M-live-nocloud 用真本機，只驗「沒有任務、沒有開口、回覆是 `NO_CLOUD_REPLY`／`NO_ACTION_REPLY` 或本機工具結果」，選了哪個本機工具為模。
