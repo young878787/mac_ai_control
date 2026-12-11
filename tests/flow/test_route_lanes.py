@@ -117,7 +117,7 @@ def test_cloud_error_type_is_caught(cloud, chatty, ran, sh, monkeypatch):
 
 
 # ---------- 雙軌記憶 ----------
-def test_chat_track_feeds_the_next_chat_and_fast_actions_stay_out_of_it(cloud, chatty, sh):
+def test_chat_track_feeds_the_next_chat_and_fast_actions_are_told_as_facts(cloud, chatty, sh):
     cloud.reply = {"content": "哼，誰叫你不好好休息。"}
     r.process_voice_command("今天好累喔")
     r.process_voice_command("打開小算盤")  # Fast Path：不開口
@@ -125,8 +125,9 @@ def test_chat_track_feeds_the_next_chat_and_fast_actions_stay_out_of_it(cloud, c
     r.process_voice_command("好無聊喔")
     assert len(cloud.requests) == 2
     user = cloud.requests[1]["messages"][1]["content"]
-    assert user.startswith("稍早，使用者說「今天好累喔」，它回了「哼，誰叫你不好好休息。」。\n使用者剛剛說：「好無聊喔」。")
-    assert "小算盤" not in user and "上一次它用「哼」開場" in user  # 前景的 Fast 動作不寫成背景事實
+    assert user.startswith("稍早，使用者說「今天好累喔」，它回了「哼，誰叫你不好好休息。」。\n"
+                           "使用者說「打開小算盤」時，它打開了 Calculator。\n使用者剛剛說：「好無聊喔」。")
+    assert "上一次它用「哼」開場" in user  # Fast 動作不進對話軌，但寫成事實句
     assert [t["user_text"] for t in memory.STORE.chat_turns()] == ["今天好累喔", "好無聊喔"]
     assert [a["intent"] for a in memory.STORE.action_history()] == ["打開小算盤"]
 

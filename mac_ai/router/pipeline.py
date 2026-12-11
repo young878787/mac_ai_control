@@ -4,7 +4,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from mac_ai import config
-from mac_ai.router import catalog, memory, sources, task_runner, weather_followup
+from mac_ai.router import agent, catalog, memory, sources, task_runner, weather_followup
 from mac_ai.router import local_actions  # noqa: F401  匯入即登錄本機工具（LOCAL_TOOLS），本模組的 run_tool 要靠它
 from mac_ai.router.actions import run_tool
 from mac_ai.router.exec_context import ExecContext, front_app
@@ -228,8 +228,9 @@ def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
     ctx.step = None
     memory.STORE.add(stt_text, ctx.calls, ctx.replies)  # 下一句的「它」與雲端的最近對話
     acted = [c for c in ctx.calls if c[0] != "chat_reply"]
-    if acted:  # 工具歷程軌道：只記電腦操作（chat_reply 只是回話的標記）
-        memory.STORE.add_action(stt_text, acted, status="ok" if all(ok for _, _, ok in acted) else "failed")
+    if acted:  # 工具歷程軌道：只記電腦操作（chat_reply 只是回話的標記）；事實句給 Chat 看（不放網址、路徑、原始結果）
+        fact = "，".join(dict.fromkeys(agent.describe(name, args, ok) for name, args, ok in acted))
+        memory.STORE.add_action(stt_text, acted, fact_summary=fact, status="ok" if all(ok for _, _, ok in acted) else "failed")
 
     total_ms = (time.perf_counter() - start_time) * 1000
     for reply in ctx.replies:

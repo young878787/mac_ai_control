@@ -92,7 +92,7 @@ flowchart TD
      - LLMError → `_recover_slow_segment`：`match(candidates=True)` 有候選才執行，否則回「AI 無法使用」
    - `step["status"] = _step_status`：`ctx.status` 優先，再看結果字串前綴（❌⚠️ → exec_failed、⏭️ → skipped）。
    - fast 步驟成功、沒有轉交、而且有分類結果 → `record_explicit_search`（明說範圍的找／搜尋記一筆統計，見 I）。
-5. `memory.STORE.add`（原句、工具與成敗、回覆；只有 Fast 命中、沒有回話的句子也記；最多 `MEMORY_TURNS`（25 輪），程式執行期間一直保留）；這一句有 `chat_reply` 以外的操作時再 `memory.STORE.add_action`（工具歷程軌道，`origin="fast"`）→ 回傳 `{stages, steps, replies, total_ms}`，有 expand 才帶。
+5. `memory.STORE.add`（原句、工具與成敗、回覆；只有 Fast 命中、沒有回話的句子也記；最多 `MEMORY_TURNS`（25 輪），程式執行期間一直保留）；這一句有 `chat_reply` 以外的操作時再 `memory.STORE.add_action`（工具歷程軌道，`origin="fast"`；`fact_summary` 用 `agent.describe` 的事實句，給 Chat 看）→ 回傳 `{stages, steps, replies, total_ms}`，有 expand 才帶。
 6. `expand_reason`（聊天室主動展開，只看這一句的 ctx）：`read_screen` 成功 → screen；`ctx.ai_reply`（被採用的雲端文字）→ chat；動作數（`ctx.calls` 不含 `chat_reply`）≥ `EXPAND_MIN_ACTIONS`，或回覆總字數 > `EXPAND_REPLY_CHARS` → complex；都不是就沒有 expand。
 
 ## E. 執行

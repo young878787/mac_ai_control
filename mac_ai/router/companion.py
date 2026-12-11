@@ -116,12 +116,16 @@ def history_lines(chat_turns: Sequence[dict]) -> List[str]:
     return [f"稍早，使用者說「{_safe(t['user_text'])}」，它回了「{_safe(t['chat_reply'])}」。" for t in chat_turns]
 
 
-def fact_lines(actions: Sequence[dict], limit: int = 2) -> List[str]:
-    """工具歷程軌道裡最近收工的背景任務（origin=task），用獨立的敘事格式（不套用「使用者說」，避免同一句寫兩次）"""
+def fact_lines(actions: Sequence[dict], limit: int = 5) -> List[str]:
+    """工具歷程軌道最新 limit 筆（舊→新）。前景的操作（origin=fast）寫成「使用者說…時，它…」（這句沒進對話軌）；
+    收工的背景任務（origin=task）用獨立的敘事格式（不套用「使用者說」，避免同一句寫兩次）"""
     out = []
-    for a in [a for a in actions if a.get("origin") == "task"][-limit:]:
+    for a in list(actions)[-limit:]:
         intent, fact = _safe(a["intent"]), _safe(a.get("fact_summary") or "")
-        if a["status"] == "ok":
+        if a.get("origin") != "task":
+            fact = fact or ("動手做了" if a["status"] == "ok" else "沒做成")
+            out.append(f"使用者說「{intent}」時，它{fact}。")
+        elif a["status"] == "ok":
             out.append(f"剛剛背景裡「{intent}」那件事收工了" + (f"，那時{fact}。" if fact else "。"))
         elif a["status"] == "cancelled":
             out.append(f"剛剛背景裡「{intent}」那件事被喊停了" + (f"，停手前做完的有：{fact}。" if fact else "。"))

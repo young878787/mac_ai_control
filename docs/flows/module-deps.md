@@ -87,7 +87,7 @@ flowchart TD
 
 | 類別 | 模組 | 直接 import（`mac_ai` 內部，不含 `config`） |
 |---|---|---|
-| 編排 | `router.pipeline` | `actions`、`catalog`、`exec_context`、`fast_path`、`find_tools`、`llm_client`、`local_actions`、`memory`、`normalize`、`query_intent`、`slow_path`、`sources`、`weather_followup` |
+| 編排 | `router.pipeline` | `actions`、`agent`、`catalog`、`exec_context`、`fast_path`、`find_tools`、`llm_client`、`local_actions`、`memory`、`normalize`、`query_intent`、`slow_path`、`sources`、`weather_followup` |
 | 編排 | `router.task_runner` | `agent`、`context`、`exec_context`、`narrator`、`proc`、`slow_path`、`tasks` |
 | 編排 | `router.slow_path` | `actions`、`agent`、`answer_tools`、`cloud_client`、`companion`、`context`、`emotion_va`、`exec_context`、`fast_path`、`lexicon`、`llm_client`、`local_actions`、`memory`、`query_intent`、`search_client`、`tools` |
 | 編排 | `router.fast_path` | `action_plan`、`catalog`、`context`、`domain`、`lexicon`、`query_intent` |

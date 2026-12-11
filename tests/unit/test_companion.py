@@ -80,12 +80,19 @@ def test_message_follows_the_spec_order():
     ]
 
 
-def test_fast_actions_are_not_written_as_facts_and_only_the_last_two_tasks_are():
-    actions = [{"intent": "打開小算盤", "calls": [], "fact_summary": "", "status": "ok", "origin": "fast"}] + [
-        {"intent": f"任務{i}", "calls": [], "fact_summary": f"事實{i}", "status": "ok", "origin": "task"} for i in range(3)]
+def test_fact_lines_show_the_latest_five_foreground_and_task_actions():
+    actions = [{"intent": f"動作{i}", "calls": [], "fact_summary": f"做了事{i}", "status": "ok", "origin": "fast"} for i in range(4)] + [
+        {"intent": "任務", "calls": [], "fact_summary": "事實", "status": "ok", "origin": "task"},
+        {"intent": "打開小算盤", "calls": [], "fact_summary": "打開了 Calculator", "status": "ok", "origin": "fast"}]
     lines = companion.fact_lines(actions)
-    assert lines == ["剛剛背景裡「任務1」那件事收工了，那時事實1。", "剛剛背景裡「任務2」那件事收工了，那時事實2。"]
-    assert "使用者說" not in "".join(lines)  # 事實句不套「使用者說」：同一句不寫兩次
+    assert lines == ["使用者說「動作1」時，它做了事1。", "使用者說「動作2」時，它做了事2。", "使用者說「動作3」時，它做了事3。",
+                     "剛剛背景裡「任務」那件事收工了，那時事實。", "使用者說「打開小算盤」時，它打開了 Calculator。"]
+    assert "使用者說「任務」" not in "".join(lines)  # 背景任務不套「使用者說」：同一句不寫兩次
+
+
+@pytest.mark.parametrize("status, expect", [("ok", "使用者說「x」時，它動手做了。"), ("failed", "使用者說「x」時，它沒做成。")])
+def test_foreground_action_without_fact_still_says_what_happened(status, expect):
+    assert companion.fact_lines([{"intent": "x", "fact_summary": "", "status": status, "origin": "fast"}]) == [expect]
 
 
 @pytest.mark.parametrize("status, expect", [("failed", "剛剛背景裡「x」那件事沒成，網路斷了。"),

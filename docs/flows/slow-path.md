@@ -59,7 +59,7 @@ flowchart TD
 
 **前景 Chat** `slow_path.chat_lane`（pipeline 的 escalate kind＝chat：「我住 X」，[0024](../decisions/0024-home-city-and-answer-timeout.md)；上面 G1 的 `no_action`；本機只選 `chat_reply` 又沒有動作詞）：「我住 X」不跑 `intent_guard`（Fast Path 已經命中）。
 
-- 有雲端 → `companion.build_user_message`（純敘事：Chat 對話軌道 `memory.STORE.chat_turns`、工具歷程軌道 `memory.STORE.action_history` 裡背景任務的 1～2 筆事實、使用者這句（整句 `ctx.normalized`）、note、場景句、心情與 `emotion_va.score` 的白話直覺、開場別重複、收尾）→ `cloud_client.chat(CHAT_SYSTEM_PROMPT, 不帶工具, CHAT_MAX_TOKENS, CHAT_SAMPLING, no_cache)`；`step["route"]="chat"`、`step["chat_scene"]`。
+- 有雲端 → `companion.build_user_message`（純敘事：Chat 對話軌道 `memory.STORE.chat_turns`、工具歷程軌道 `memory.STORE.action_history` 最新 5 筆的事實句（前景操作寫成「使用者說…時，它…」，背景任務寫成收工／沒成／被喊停）、使用者這句（整句 `ctx.normalized`）、note、場景句、心情與 `emotion_va.score` 的白話直覺、開場別重複、收尾）→ `cloud_client.chat(CHAT_SYSTEM_PROMPT, 不帶工具, CHAT_MAX_TOKENS, CHAT_SAMPLING, no_cache)`；`step["route"]="chat"`、`step["chat_scene"]`。
 - 不採用：CloudError、`length`、空字串 → fallback；`check_claims`（G1）時 `claims_done` → fallback；`slow_path.promised_tools`（「我去／幫你／這就／馬上＋具體動作」）不在這一句的 `ctx.calls` 裡 → `unmet`（預設 `NO_ACTION_REPLY`，「我住 X」用它的固定句），記 `step["promise_unmet"]`。
 - 採用的 `reply` 文字寫進 Chat 對話軌道（`memory.STORE.add_chat_turn`）；fallback 不寫。
 - 沒有雲端、熔斷 → 回固定句，不呼叫本機模型（本機不聊天，[0037](../decisions/0037-three-tier-routing.md)）；fallback 是 `NO_CLOUD_REPLY` 時同時寫進結果（狀態算失敗）。
