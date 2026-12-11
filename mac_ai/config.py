@@ -39,7 +39,7 @@ CLOUD_NO_CACHE = False  # True＝請求帶 cache:{no-cache:true} 繞過 LiteLLM 
 CLOUD_VISION_ENABLED = True  # 雲端規劃的看畫面請求，截圖送雲端辨識（使用者 2026-11-15 同意）；失敗退回本機 VL
 CLOUD_IMAGE_MAX_BYTES = 250_000  # 送雲端的截圖上限：JPEG 品質 80 超過就改 60（實測整個螢幕縮到 1280、品質 80 約 311 KB）
 # --- 背景 Agent（計畫 docs/plans/active/v1_0_chat_agent.md §3）：一次規劃、照計畫執行，不說話
-AGENT_REASONING_EFFORT = "medium"  # 規劃的思考深度（R0 量測 low 與 medium 後由使用者決定）
+AGENT_REASONING_EFFORT = "high"  # 規劃的思考深度。端點只收 xhigh／high／low／off（medium 會 HTTP 400）；R0 後使用者 2026-12-11 定 high
 AGENT_MAX_TOKENS = 4096  # 每次規劃的上限（含推理）；finish_reason=length → 這份計畫不執行
 AGENT_TOKEN_BUDGET = 8000  # 一個任務所有規劃的 completion_tokens 合計上限
 AGENT_MAX_STEPS = 6  # 一份計畫最多幾步，超過的截掉

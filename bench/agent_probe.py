@@ -1,9 +1,9 @@
 """背景 Agent 規劃的真實雲端量測（計畫 docs/plans/active/v1_0_chat_agent.md §10.3 R0；閘門：數字交給使用者決定是否繼續）。
-12 句（單步 4、多步含相依 4、純閒聊含動作詞 4），每句用 AGENT_SYSTEM_PROMPT＋agent_tools 規劃一次，`medium` 與 `low` 各跑一輪，共 24 次。
+12 句（單步 4、多步含相依 4、純閒聊含動作詞 4），每句用 AGENT_SYSTEM_PROMPT＋agent_tools 規劃一次，`high` 與 `low` 各跑一輪，共 24 次（端點不支援 `medium`，會 HTTP 400）。
 只呼叫雲端規劃、不執行任何工具、不動 Mac；關掉回應快取（每次都是獨立樣本），會產生費用。
 
-    python bench/agent_probe.py                  # medium 與 low 各一輪（24 次）
-    python bench/agent_probe.py --effort medium  # 只跑 medium（12 次）
+    python bench/agent_probe.py                       # high 與 low 各一輪（24 次）
+    python bench/agent_probe.py --effort high --case M3  # 只跑指定的句子
 
 印出每句的狀態、耗時、token、finish_reason、步驟（名稱＋參數）與驗證結果，最後依思考深度彙總：
 HTTP 200 次數、length 次數、tool_calls 可解析比例、p50／p95 耗時、推理 token 中位數、步驟順序與 EMPTY 準確率。
@@ -119,7 +119,8 @@ def summarize(recs: List[dict], effort: str) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--effort", default="medium,low", help="逗號分隔：medium、low（預設兩個都跑）")
+    ap.add_argument("--effort", default="high,low", help="逗號分隔：xhigh、high、low（預設 high 與 low）")
+    ap.add_argument("--case", default="", help="逗號分隔的編號（例如 M3,M4）；預設全部")
     args = ap.parse_args()
     if cloud_client.settings() is None:
         print("❌ 雲端未設定（.env 要有 AI_API_URL、AI_MODEL、AI_API_KEY）")
@@ -127,14 +128,16 @@ def main() -> int:
     config.CLOUD_NO_CACHE = True  # 量測一律獨立樣本
     web = search_client.available()
     efforts = [e.strip() for e in args.effort.split(",") if e.strip()]
-    print(f"{cloud_client.status_line()}｜工具 {len(cloud_client.agent_tools(web))} 個｜{len(CASES)} 句 × {efforts}")
+    ids = {c.strip() for c in args.case.split(",") if c.strip()}
+    cases = [c for c in CASES if not ids or c[0] in ids]
+    print(f"{cloud_client.status_line()}｜工具 {len(cloud_client.agent_tools(web))} 個｜{len(cases)} 句 × {efforts}")
     out_dir = config.LOG_DIR / "agent_probe"
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     recs: List[dict] = []
     with out.open("w", encoding="utf-8") as f:
         for effort in efforts:
-            for case in CASES:
+            for case in cases:
                 rec = run_one(case, effort, web)
                 recs.append(rec)
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")

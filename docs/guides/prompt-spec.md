@@ -132,7 +132,7 @@ _fn(
 1. 只輸出工具呼叫。不需要任何操作時，不呼叫工具。
 2. 一次列出全部步驟，依執行順序排列，最多 6 步；每一步都必須帶齊參數。
 3. 只使用提供的工具。
-4. 後面的步驟要先看到畫面內容才能決定時，只規劃到 read_screen 為止。
+4. 後面的步驟要先看到畫面內容或查詢結果才能決定時，只規劃到 read_screen 或 web_answer 為止。
 5. 使用者訊息列出「本機已用過的工具」時，不得再呼叫那些工具。
 
 # 工具規則
@@ -161,7 +161,7 @@ _fn(
 |---|---|
 | 入口 | `cloud_client.chat`（不得自己發 HTTP） |
 | `tools` | 雲端工具去掉 `chat_reply` |
-| `reasoning_effort` | `medium` |
+| `reasoning_effort` | `high`（端點不支援 `medium`，R0 2026-12-11） |
 | `max_tokens` | 4096；`finish_reason` 是 `length` 時整份計畫不執行 |
 | 模型寫的文字 | 丟棄 |
 

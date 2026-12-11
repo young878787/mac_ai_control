@@ -12,7 +12,7 @@
 前景能一直聊天，背景同時跑 Agent，兩邊不互相卡住，且**記憶與上下文各自隔離**。
 
 - **Chat（前景，Talker）**：掌管這台電腦的角色（傲嬌可愛、中二、愛嘴炮但會認真關心），看得到背景每件事的即時狀態，用自己的話說出來：聊天、開場、進度、卡住、完成、失敗（電腦不爭氣也照實說）。提示詞是第三人稱純敘事，不用 XML，不提工具與輸入來源。
-- **Agent（背景，Reasoner）**：一次規劃出可以直接執行的步驟，Python 一步一步執行，配三道護欄；thinking 用 `medium`，提示詞是制式的 Markdown；不說話。
+- **Agent（背景，Reasoner）**：一次規劃出可以直接執行的步驟，Python 一步一步執行，配三道護欄；thinking 用 `high`（R0：端點不支援 `medium`），提示詞是制式的 Markdown；不說話。
 - **Router 同步雙發**：不是由 Chat 觸發 Agent，而是確定性路由（`cloud_lanes`）同時啟動背景 Agent 與前景 Chat；Chat 說的話永遠不進路由或 Agent。
 - **雙軌隔離記憶（v1.0 定案）**：Chat 與 Agent 的上下文分開控管、採滑動視窗不永久寫入；**隱藏導演／旁白不進入對話上下文**，**Chat 嘴炮與旁白不進入 Agent 上下文**，兩邊只透過精簡的事實／工具歷程交換必要資訊。
 - **Hook 閉環**：所有狀態變化只走 `TaskManager.transition()`，經 EventBus 依優先序觸發 Hook（安全、看板、承諾、記憶、旁白）。
@@ -121,7 +121,7 @@ flowchart TD
 
 | 階段 | 做什麼 | LLM |
 |---|---|---|
-| PLANNING | `cloud_client.chat([AGENT_SYSTEM_PROMPT, user], tools=agent_tools(web), max_tokens=4096, sampling={"reasoning_effort": "medium"})`；`tool_calls` 的順序就是步驟，超過 6 步截掉；`content` 丟棄；沒有任何呼叫 → EMPTY | 1 |
+| PLANNING | `cloud_client.chat([AGENT_SYSTEM_PROMPT, user], tools=agent_tools(web), max_tokens=4096, sampling={"reasoning_effort": "high"})`；`tool_calls` 的順序就是步驟，超過 6 步截掉；`content` 丟棄；沒有任何呼叫 → EMPTY | 1 |
 | PREFLIGHT | 整份計畫過 `validate_calls(cloud_schemas(web), blocked)`＋提問守門；**任一步被拒 → 整份不執行**，帶著原因進 REPLANNING；只是被封鎖的步驟略過 | 0 |
 | EXECUTING | 每次 `tick()` 只推進一步：檢查取消 → 斷路器 → safety Hook 否決 → 取得資源鎖 → `run_tool`（任務自己的 `ExecContext`）→ 以 `_FAIL_PREFIXES` 判斷成敗；失敗就停下後面的步驟 | 0 |
 | REPLANNING | 第 2 次呼叫：原計畫的 `tool_calls`＋每步一則 `role: tool`（事實句、被拒原因、沒有執行，或 `yield_to_replan` 工具的結果）→ 剩下的計畫 → 再走 PREFLIGHT | 1（上限） |
@@ -339,8 +339,8 @@ Chat 的文字只拿來顯示，**永遠不進路由**：Fast Path、本機 LLM�
 | 面向 | 變化 |
 |---|---|
 | 前景延遲 | Chat 線：1 次 Chat（`none`、120 token）。Agent 線與「回話＋Agent」：前景只付一次 Chat，**不等 Agent**；`command_worker` 最差卡住約 70 秒（本機 10＋Chat 60），與現在一樣 |
-| 背景延遲 | `medium` 規劃，未量測（R0）；每個任務 1～2 次 Agent＋0～3 次旁白 |
-| 雲端費用 | Agent 線每句 2～6 次呼叫（現在 1 次）；本機判成聊天但有動作詞、或聊天＋動作的句子，多 1 次 `medium` 的 Agent 呼叫 |
+| 背景延遲 | `high` 規劃，R0 實測單次 p50 0.5 s、p95 1.8 s；每個任務 1～2 次 Agent＋0～3 次旁白 |
+| 雲端費用 | Agent 線每句 2～6 次呼叫（現在 1 次）；本機判成聊天但有動作詞、或聊天＋動作的句子，多 1 次 `high` 的 Agent 呼叫 |
 | 行為 | G1、我住 X 改走 Chat（不帶工具）；雙軌記憶隔離（旁白不進對話、嘴炮不進 Agent）；部分合法計畫改重規劃；有任務時「算了」取消任務；背景結果晚於 `result` 出現；`origin="chat"` 遮罩電源工具；`front_action` 檢查視窗焦點 |
 | 不變 | Fast Path（命中時不開口）、`match()`、`completeness`、端點偵測、本機規劃、`validate_tool_call`、工具名稱封鎖、`web_answer` 回答那次、看圖、沒有雲端時的行為 |
 | 既有測試（改之前逐條列給使用者看） | `tests/flow/test_route_cloud.py`、`test_route_guard.py`、`test_route_web_answer.py`、`test_route_weather.py`、`tests/unit/test_cloud_client.py`、`test_memory.py`、`test_dry_run.py`、`tests/unit/test_ui_contract.py`、`bench/companion_chat.py` |
@@ -525,7 +525,7 @@ M-nocloud 與 M-live-nocloud：三案例在沒有雲端時，`task` 與 `narrati
 |---|---|---|---|
 | A1 | `pytest tests/unit/test_cloud_client.py tests/unit/test_companion.py` | Agent system 依序有 5 個 `#` 標題、不含 `chat_reply`、`<`；Chat system 與組好的 user 訊息**不含 `<`、`>`、`#`**、任何工具名稱、「名稱對照」「目前視窗」「截圖」「畫面」；含「70 字」；`CLOUD_SYSTEM_PROMPT` 逐字不變 | 修提示詞 |
 | A2 | `pytest tests/unit/test_cloud_client.py tests/flow/test_route_web_answer.py` | `sampling=None` 時 body 與現在相同；`web_answer` 回答那次不變 | 修 `chat()` |
-| A3 | `pytest tests/flow/test_route_lanes.py` | Agent body：`reasoning_effort=="medium"`、`max_tokens==4096`、`tools==agent_tools(web)`、沒有取樣鍵；**Agent user 訊息不含 Chat 回覆與旁白**；Chat body：沒有 `tools`、`max_tokens==120`、取樣鍵符合 §6.1 | 修接線 |
+| A3 | `pytest tests/flow/test_route_lanes.py` | Agent body：`reasoning_effort=="high"`、`max_tokens==4096`、`tools==agent_tools(web)`、沒有取樣鍵；**Agent user 訊息不含 Chat 回覆與旁白**；Chat body：沒有 `tools`、`max_tokens==120`、取樣鍵符合 §6.1 | 修接線 |
 | A4 | `pytest tests/unit/test_companion.py` | 情緒投影同第 3 版 A4；`chat_turns` 僅含前景對話（不含旁白）、`action_history` 用獨立事實句；看板句子與 `board()` 一致 | 修 `companion` |
 | A5 | `pytest tests/unit/test_emotion_va.py` | 缺檔回 `None`、只警告一次、Chat 照常；同一句多次 Chat 只推論 1 次 | 修 `emotion_va` |
 | A6 | 同 A3 | user 訊息不含 V／A 與情緒數值、`http`、`/Users/`、`~/`、`✅`、`❌` | 修組裝 |
@@ -632,11 +632,12 @@ v0.3 §2 的語意路由器、`domains`、`load_domain`／Skills、確認介面�
 |---|---|---|
 | 架構 | Router 同步雙發（前景 Chat＋背景 Agent 並行）；完整 Hook 閉環、旁白導演、資源鎖、任務控制 | 2026-12-11 |
 | **記憶與上下文隔離** | **Chat 對話軌 (`chat_turns`) 與 Agent 工具歷程軌 (`action_history`) 分開、採滑動視窗不永遠寫入；隱藏導演／旁白不進對話上下文；Chat 回覆與旁白不進 Agent 上下文** | **2026-12-11** |
-| Agent | 不說話；`medium`；制式 Markdown；護欄（6 步、重規劃 1 次、4096／8000 token、重複 3 次熔斷）；`read_screen`/`web_answer` 標為 `yield_to_replan` | 2026-12-11 |
+| Agent | 不說話；`high`（R0 後改，見下列 R0 結果）；制式 Markdown；護欄（6 步、重規劃 1 次、4096／8000 token、重複 3 次熔斷）；`read_screen`/`web_answer` 標為 `yield_to_replan` | 2026-12-11 |
 | Chat | 第三人稱純敘事、傲嬌中二角色（[chat-prompt.md](../../guides/chat-prompt.md)）；`max_tokens` 120 緩衝、提示詞軟控 70 字、`none`、`no-cache` | 2026-12-11 |
 | 安全與競態補丁 | `origin="chat"` 遮罩 `system_power_action`；`front_action` 執行前檢查視窗焦點未漂移；`TaskManager.attach_promise` 消弭 EMPTY 競態；`slow` 不受 3 秒 TTL 過期 | 2026-12-11 |
 | 分線與 Fast Path | 本機選 `chat_reply`＋其他工具、或只選 `chat_reply` 但有動作詞 → 雙發；Fast Path 維持現狀；Chat 文字永不進路由 | 2026-12-11 |
 | 失敗與 R0 | 失敗一樣叫 Chat 自然報告；R0 不設自動門檻，加測 `low` vs `medium` EMPTY 表現後決定 | 2026-12-11 |
+| **R0 結果** | 端點只收 `xhigh`／`high`／`low`／`off`，`medium` 12/12 HTTP 400；`low` p50 0.4 s／p95 0.7 s、推理 token 中位數 23；`high` p50 0.5 s／p95 1.8 s、中位數 36；兩者單步＋多步 6/8、EMPTY 4/4、0 次 `length`。**Agent 改用 `high`（`origin` 不分開）**；Chat 的 `none` 實測可用。M3 兩者都沒停在 `web_answer` → `AGENT_SYSTEM_PROMPT` 輸出規則 4 加上 `web_answer`（prompt-spec §6.1 同步） | 2026-12-11 |
 | 主測試 | Agent 整套三案例（§10.0）為主驗收：每個案例混合 Fast Path、Chat、Agent（含混合句）；一份案例資料，離線零 token、離線沒有雲端、真本機＋真雲端（整條路由）、真本機沒有雲端四種跑法共用；真雲端跑 2 次；原 R3 併入；通用不變式＋各輪固定檢查自動判定；全部黑箱（dry-run，不影響 Mac，監控每次工具呼叫與參數）；人工標準為「有做到」「回覆有趣好玩」，由我跑完逐輪舉證、使用者判定；可重複跑、可對上次比對 | 2026-12-11 |
 | 決策文件 | 結案時新增 ADR（修改 0037、0009、紅線 4、9、12），同步索引、coding-style、AGENTS | 2026-12-11 |
 
