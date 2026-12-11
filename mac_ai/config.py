@@ -46,6 +46,7 @@ AGENT_TOKEN_BUDGET = 8000  # 一個任務所有規劃的 completion_tokens 合�
 AGENT_MAX_STEPS = 6  # 一份計畫最多幾步，超過的截掉
 AGENT_MAX_REPLANS = 1  # 重新規劃最多幾次
 AGENT_REPEAT_LIMIT = 3  # 同一組 (tool, args) 連續第幾次就熔斷
+AGENT_MAX_CONCURRENT = 2  # 背景任務最多幾個同時跑（AgentPool）；第 3 個以後排隊（queued）
 AGENT_SLOW_S = 4.0  # 背景任務過了這麼久還沒結束就發一次 slow（origin=agent 從建立起算，origin=chat 從排出步驟起算）
 NARRATE_TASK_GAP_S = 8.0  # 同一個任務兩則旁白（含前景開場）至少隔幾秒；期間的進度合併（slow 也等）
 NARRATE_MERGE_S = 1.5  # 這麼近的時間內、不同任務的旁白合成一則（merged）

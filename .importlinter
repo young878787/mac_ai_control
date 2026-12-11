@@ -27,6 +27,7 @@ type = layers
 containers = mac_ai.router
 layers =
     pipeline
+    task_runner
     slow_path
     fast_path
     local_actions
@@ -75,6 +76,7 @@ source_modules =
     mac_ai.router.youtube_client
 forbidden_modules =
     mac_ai.router.pipeline
+    mac_ai.router.task_runner
     mac_ai.router.slow_path
     mac_ai.router.fast_path
     mac_ai.router.local_actions

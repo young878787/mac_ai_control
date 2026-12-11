@@ -49,16 +49,19 @@ flowchart TD
 
 主流程的方向（C2，只能往下；同一列用 `｜` 分隔的彼此互不 import）：
 
-`pipeline` > `slow_path` > `fast_path` > `local_actions` > `find_tools` > `front_tools` > `music_tools`｜`answer_tools` > `actions` > `screen_tools`｜`chat_tools`｜`system_tools` > `browser_tools` > `exec_context`
+`pipeline` > `task_runner` > `slow_path` > `fast_path` > `local_actions` > `find_tools` > `front_tools` > `music_tools`｜`answer_tools` > `actions` > `screen_tools`｜`chat_tools`｜`system_tools` > `browser_tools` > `exec_context`
 
+- `task_runner` 跑背景任務（AgentPool、旁白執行緒、資源鎖、讓位前景），把 `agent` 的 FSM 與 `tasks` 的 Hook 接到 `slow_path` 的 Agent 實作。
 - `fast_path` 只比對、不執行：回傳的 `Match` 只有資料，由 `pipeline` 呼叫工具。
 - `local_actions` 只做本機工具的登錄（載入時把 4 個功能模組的工具放進 `actions.LOCAL_TOOLS`）。
 - `*_tools` 依功能分（[0030](../decisions/0030-router-feature-modules.md)）；`actions` 只做分派（`AVAILABLE_FUNCTIONS`、`_dispatch`、`run_tool`），`exec_context` 是所有工具共用的 `ExecContext` 與前景讀取。
-- 其餘 31 個 router 模組是底層，不得 import（含間接）上面這 14 個（C3）。
+- 其餘 31 個 router 模組是底層，不得 import（含間接）上面這 15 個（C3）。
 
 ```mermaid
 flowchart TD
     Pipeline["pipeline"] --> SlowPath["slow_path"]
+    Pipeline --> TaskRunner["task_runner"]
+    TaskRunner -- "Agent 的規劃、執行、旁白" --> SlowPath
     Pipeline --> FastPath["fast_path"]
     SlowPath --> FastPath
     Pipeline -- "匯入即登錄本機工具" --> LocalActions["local_actions"]
@@ -75,7 +78,7 @@ flowchart TD
     SlowPath -- "run_tool" --> Actions
     Actions --> ToolsLow["screen_tools、chat_tools、system_tools、browser_tools"]
     ToolsLow --> ExecContext["exec_context"]
-    Low["底層模組 31 個<br/>不得 import 上面 14 個（C3）"]
+    Low["底層模組 31 個<br/>不得 import 上面 15 個（C3）"]
 ```
 
 圖只畫主要的邊；`slow_path` 直接用 `answer_tools.today_taipei`，`pipeline` 直接用 `find_tools.record_explicit_search`，各模組都用 `exec_context`，完整的依賴見下表。上面每個模組都可以 import 底層模組。
@@ -85,7 +88,8 @@ flowchart TD
 | 類別 | 模組 | 直接 import（`mac_ai` 內部，不含 `config`） |
 |---|---|---|
 | 編排 | `router.pipeline` | `actions`、`catalog`、`exec_context`、`fast_path`、`find_tools`、`llm_client`、`local_actions`、`memory`、`normalize`、`query_intent`、`slow_path`、`sources`、`weather_followup` |
-| 編排 | `router.slow_path` | `actions`、`answer_tools`、`cloud_client`、`companion`、`context`、`emotion_va`、`exec_context`、`fast_path`、`lexicon`、`llm_client`、`local_actions`、`memory`、`query_intent`、`search_client`、`tools` |
+| 編排 | `router.task_runner` | `agent`、`context`、`exec_context`、`narrator`、`proc`、`slow_path`、`tasks` |
+| 編排 | `router.slow_path` | `actions`、`agent`、`answer_tools`、`cloud_client`、`companion`、`context`、`emotion_va`、`exec_context`、`fast_path`、`lexicon`、`llm_client`、`local_actions`、`memory`、`query_intent`、`search_client`、`tools` |
 | 編排 | `router.fast_path` | `action_plan`、`catalog`、`context`、`domain`、`lexicon`、`query_intent` |
 | 本機工具登錄 | `router.local_actions` | `actions`、`answer_tools`、`find_tools`、`front_tools`、`music_tools` |
 | 本機工具 | `router.find_tools` | `actions`、`browser_tools`、`choices`、`exec_context`、`front_tools`、`lexicon`、`prefs_db`、`proc`、`search_client`、`search_prefs` |

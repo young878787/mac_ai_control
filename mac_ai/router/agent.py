@@ -184,6 +184,7 @@ class ThinAgentFSM:
         self._executed = 0               # 處理過的步驟數（含失敗、被否決）
         self._ok = 0                     # 成功的步驟數
         self._failed: Optional[str] = None  # 最近一次沒補救回來的失敗原因
+        self._failed_detail = ""
         self._replan_input: Optional[Replan] = None
         task.extra["fsm"] = self
 
@@ -258,7 +259,7 @@ class ThinAgentFSM:
         self._facts.append(fact)
         step = (self._executed, self._executed + len(self._queue))
         if not ok:
-            self._failed = "vetoed" if why else "step"
+            self._failed, self._failed_detail = ("vetoed" if why else "step"), why or ""
             self._observations.append(f"{fact}（{why}）" if why else fact)
             self.tm.transition(self.task, "running", "step_failed", step=step, tool=name, fact=fact)
             return self._replan_or_fail(self._failed, why or "", self._observations + ["沒有執行"] * len(self._queue))
@@ -293,7 +294,7 @@ class ThinAgentFSM:
     def _conclude(self) -> None:
         """沒有步驟可以做了：之前的失敗沒補救 → FAILED；做成過任何一步 → SUCCEEDED；什麼都沒做 → EMPTY"""
         if self._failed is not None:
-            return self._fail(self._failed)
+            return self._fail(self._failed, self._failed_detail)
         if self._ok:
             return self._finish("succeeded", "succeeded", self._fact())
         self._finish("succeeded", "empty", None)

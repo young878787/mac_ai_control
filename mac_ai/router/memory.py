@@ -9,7 +9,8 @@ from collections import deque
 from typing import Callable, Deque, List, Optional, Set, Tuple
 from xml.sax.saxutils import escape
 
-from mac_ai.config import ACTION_HISTORY_LEN, ACTION_HISTORY_TTL_S, CHAT_HISTORY_TURNS, MEMORY_TURNS, WAKE_SESSION_S
+from mac_ai.config import (ACTION_HISTORY_LEN, ACTION_HISTORY_TTL_S, AGENT_CHAT_CONTEXT_TURNS, CHAT_HISTORY_TURNS, MEMORY_TURNS,
+                           WAKE_SESSION_S)
 from mac_ai.router.tools import TOOLS_SCHEMA
 
 Call = Tuple[str, dict, bool]  # (工具, 參數, 是否成功)
@@ -99,6 +100,21 @@ class MemoryStore:
         now = self.clock()
         with self._lock:
             return [dict(x) for x in self._actions if now - x["t"] <= self.action_ttl_s]
+
+    def render_agent(self, current: Optional[List[Call]] = None, user_turns: int = AGENT_CHAT_CONTEXT_TURNS) -> Optional[str]:
+        """背景 Agent 的「最近對話」（計畫 §4.1）：工具歷程軌道（原句＋操作）＋最近 user_turns 句使用者原句，依時間排；
+        不帶 Chat 的回覆、旁白與事實句（嘴炮不進規劃）。current＝啟動那一句已經執行的工具。沒有內容回傳 None"""
+        now = self.clock()
+        with self._lock:
+            entries = [(a["t"], a["intent"], a["calls"]) for a in self._actions if now - a["t"] <= self.action_ttl_s]
+            entries += [(c["t"], c["user_text"], []) for c in (list(self._chat)[-user_turns:] if user_turns > 0 else [])]
+        turns = [f'<turn seconds_ago="{int(now - t)}"><user>{escape(user)}</user>'
+                 + (f"<actions>{escape('；'.join(call_text(*c) for c in calls))}</actions>" if calls else "") + "</turn>"
+                 for t, user, calls in sorted(entries, key=lambda e: e[0])]
+        parts = ["<recent_turns>\n" + "\n".join(turns) + "\n</recent_turns>"] if turns else []
+        if current:
+            parts.append(f"<this_sentence_done>{escape('；'.join(call_text(*c) for c in current))}</this_sentence_done>")
+        return "\n".join(parts) or None
 
     def render(self, current: Optional[List[Call]] = None) -> Optional[str]:
         """XML 片段（雲端 user 訊息用）；current＝這一句前面幾步已經執行的工具。沒有內容回傳 None"""
