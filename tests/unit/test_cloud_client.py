@@ -174,6 +174,64 @@ def test_cloud_prompt_pins_length_single_line_and_traditional_rules():
     assert "最多五句話" in cloud_client.CLOUD_VISION_SYSTEM_PROMPT          # 看圖的長度規則不動（沒有 A/B 過）
 
 
+# ---------- 取樣參數（計畫 v1_0_chat_agent §6.1、A2）----------
+def test_no_sampling_keeps_the_body_exactly_as_before(cloud):
+    cloud_client.chat([{"role": "user", "content": "x"}])
+    cloud_client.chat([{"role": "user", "content": "x"}], sampling=None)
+    cloud_client.chat([{"role": "user", "content": "x"}], sampling={})
+    assert all(set(b) == {"model", "messages", "max_tokens", "reasoning_effort"} for b in cloud.requests)
+    assert all(b["reasoning_effort"] == config.CLOUD_REASONING_EFFORT for b in cloud.requests)
+
+
+def test_sampling_overrides_and_adds_whitelisted_keys(cloud):
+    chat = {"temperature": 0.8, "min_p": 0.06, "presence_penalty": 0.4, "repetition_penalty": 1.0, "reasoning_effort": "none"}
+    cloud_client.chat([{"role": "user", "content": "x"}], max_tokens=120, sampling=chat)
+    cloud_client.chat([{"role": "user", "content": "x"}], max_tokens=4096, sampling={"reasoning_effort": "medium"})
+    a, b = cloud.requests
+    assert {k: a[k] for k in chat} == chat and a["max_tokens"] == 120
+    assert b["reasoning_effort"] == "medium" and not {"temperature", "min_p", "presence_penalty", "repetition_penalty"} & set(b)
+
+
+def test_unknown_sampling_key_is_a_programming_error_and_sends_nothing(cloud):
+    with pytest.raises(ValueError, match="top_k"):
+        cloud_client.chat([{"role": "user", "content": "x"}], sampling={"top_k": 20})
+    assert cloud.requests == []
+
+
+def test_reasoning_tokens_are_recorded_only_when_the_server_reports_them(cloud, monkeypatch):
+    meta: dict = {}
+    cloud_client.chat([{"role": "user", "content": "x"}], meta=meta)
+    assert "reasoning_tokens" not in meta
+    monkeypatch.setattr(cloud_client, "_post", lambda *a: {"choices": [{"message": {"content": "x"}, "finish_reason": "stop"}],
+                                                            "usage": {"completion_tokens": 50, "completion_tokens_details": {"reasoning_tokens": 42}}})
+    cloud_client.chat([{"role": "user", "content": "x"}], meta=meta)
+    assert meta["reasoning_tokens"] == 42 and meta["completion_tokens"] == 50
+
+
+# ---------- 背景 Agent 的提示詞與工具（計畫 v1_0_chat_agent §3.1、A1）----------
+def _spec_agent_prompt() -> str:
+    import re
+    text = (config.ROOT / "docs" / "guides" / "prompt-spec.md").read_text(encoding="utf-8")
+    return re.search(r"```markdown\n(.*?)\n```", text.split("### 6.1", 1)[1], re.DOTALL).group(1)
+
+
+def test_agent_prompt_is_the_spec_verbatim_markdown():
+    p = cloud_client.AGENT_SYSTEM_PROMPT
+    assert p == _spec_agent_prompt()
+    assert [l for l in p.splitlines() if l.startswith("#")] == ["# 角色", "# 輸出規則", "# 工具規則", "# 輸入說明", "# 衝突時的優先順序"]
+    assert "<" not in p and "chat_reply" not in p
+
+
+@pytest.mark.parametrize("web, n", [(True, 10), (False, 9)])
+def test_agent_tools_drop_chat_reply_and_mask_power_for_chat_origin(web, n):
+    names = [t["function"]["name"] for t in cloud_client.agent_tools(web)]
+    assert len(names) == n and "chat_reply" not in names and "system_power_action" in names
+    assert ("web_answer" in names) is web
+    chat = [t["function"]["name"] for t in cloud_client.agent_tools(web, origin="chat")]
+    assert chat == [x for x in names if x != "system_power_action"]
+    assert [t["function"]["name"] for t in cloud_client.cloud_tools(web)].count("chat_reply") == 1  # 雲端工具清單本身不動
+
+
 # ---------- 簡體字轉換（hant）----------
 from mac_ai.router import hant  # noqa: E402
 from support.cloud import KEY

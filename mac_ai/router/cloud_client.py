@@ -114,6 +114,46 @@ def cloud_schemas(web: bool) -> dict:
     return {**CLOUD_SCHEMAS, "web_answer": WEB_ANSWER_TOOL["function"]["parameters"]} if web else CLOUD_SCHEMAS
 
 
+# 背景 Agent（計畫 docs/plans/active/v1_0_chat_agent.md §3）：制式 Markdown、逐字取自 docs/guides/prompt-spec.md §6.1（測試鎖住兩邊一致）
+AGENT_SYSTEM_PROMPT = (
+    "# 角色\n"
+    "規劃器替 macOS 桌面語音助手決定要執行哪些電腦操作，在背景執行。規劃器不與使用者對話：寫出的文字一律不顯示，回話由另一個角色負責。\n"
+    "\n"
+    "# 輸出規則\n"
+    "1. 只輸出工具呼叫。不需要任何操作時，不呼叫工具。\n"
+    "2. 一次列出全部步驟，依執行順序排列，最多 6 步；每一步都必須帶齊參數。\n"
+    "3. 只使用提供的工具。\n"
+    "4. 後面的步驟要先看到畫面內容才能決定時，只規劃到 read_screen 為止。\n"
+    "5. 使用者訊息列出「本機已用過的工具」時，不得再呼叫那些工具。\n"
+    "\n"
+    "# 工具規則\n"
+    "1. app_name 使用 macOS 標準英文名稱。\n"
+    "2. 「打開瀏覽器查某事」只呼叫 web_search_or_open_url，不另外開瀏覽器。\n"
+    "3. 只有使用者明說「專案」時才呼叫 open_project。\n"
+    "4. 使用者要看、讀、翻譯、解釋或總結畫面內容時呼叫 read_screen。\n"
+    "5. 捲動、翻頁、放大縮小、播放暫停、全螢幕、關閉視窗這類對正在看的視窗的操作，呼叫 front_action；「再往下」「多滑一點」依最近對話判斷要重複哪個操作。\n"
+    "6. 在正在看的網站裡找東西呼叫 site_search；明說 Google、上網或要開網址時用 web_search_or_open_url。\n"
+    "7. 純聊天、抒發心情，或不需要查證的提問，不呼叫任何工具。\n"
+    "\n"
+    "# 輸入說明\n"
+    "- 「名稱對照」：語音辨識常見的說法對照。\n"
+    "- 「目前視窗」：使用者正在看的 App。\n"
+    "- 「最近對話」：recent_turns 是前幾輪的摘要（舊到新），this_sentence_done 是這一句前面已經執行的操作。\n"
+    "- 使用者說「它」「剛剛那個」時，從最近對話找對象；找不到就不呼叫工具，不得猜測。\n"
+    "- 出現工具執行結果時（重新規劃）：只規劃還沒完成的部分，不重複已經成功的步驟；失敗的步驟換一種做法；做不到就不呼叫工具。\n"
+    "\n"
+    "# 衝突時的優先順序\n"
+    "不猜測對象 > 工具規則 > 輸出規則"
+)
+AGENT_POWER_TOOL = "system_power_action"  # origin="chat"（聊天句投機啟動）的任務看不到這個工具（計畫 §2.1）
+
+
+def agent_tools(web: bool, origin: str = "agent") -> list:
+    """Agent 規劃用的工具：雲端工具去掉 chat_reply（Agent 不說話；有搜尋金鑰 10 個、沒有 9 個）；origin="chat" 再去掉電源工具"""
+    drop = {"chat_reply"} | ({AGENT_POWER_TOOL} if origin == "chat" else set())
+    return [t for t in cloud_tools(web) if t["function"]["name"] not in drop]
+
+
 def web_answer_messages(utterance: str, results: list, today: str) -> List[dict]:
     """依搜尋摘錄回答的那次呼叫（不帶工具）。system 沿用 CLOUD_SYSTEM_PROMPT（不動）；摘錄是不可信的網路內容，放 user 訊息並跳脫 XML，
     明說只當資料用。只送標題、摘要與網頁日期（有才送；search_client 只留 YYYY-MM-DD），不送網址。today：台北時間的日期（模型不知道今天幾號）"""
@@ -217,13 +257,19 @@ def _post(url: str, key: str, body: dict, timeout: float) -> dict:
         return json.load(resp)
 
 
+SAMPLING_KEYS = frozenset({"temperature", "min_p", "presence_penalty", "repetition_penalty", "reasoning_effort"})
+
+
 def chat(messages: List[dict], *, tools: Optional[list] = None, timeout: float = config.CLOUD_SAFETY_TIMEOUT_S,
-         max_tokens: int = config.CLOUD_MAX_TOKENS, meta: Optional[dict] = None) -> dict:
+         max_tokens: int = config.CLOUD_MAX_TOKENS, meta: Optional[dict] = None, sampling: Optional[dict] = None) -> dict:
     """送一次請求，回傳第一個 choice 的 message（content 已清理）。meta 回填 model／status／total_ms／token 數，熔斷時記 breaker。
     長度由 max_tokens 控制，timeout 只是防連線卡死的保險值（ADR 0037）。
+    sampling：只收 SAMPLING_KEYS 裡的鍵（其他鍵是程式錯誤，拋 ValueError），覆寫或加進 body；None 時 body 與以前逐字相同。
     連線錯誤、429、5xx → 熔斷 BREAKER_COOLDOWN_S（meta["breaker"]="tripped"）；401／403 → 本次執行期間停用；都拋 CloudError。
     逾時只拋 CloudError、不熔斷（meta["breaker"]="skipped"）：雲端單次變慢不該讓後面的句子都失去雲端"""
     global _down_until, _disabled
+    if sampling and not sampling.keys() <= SAMPLING_KEYS:
+        raise ValueError(f"不支援的取樣參數：{sorted(sampling.keys() - SAMPLING_KEYS)}")
     meta = meta if meta is not None else {}
     s = settings()
     if s is None:
@@ -234,6 +280,8 @@ def chat(messages: List[dict], *, tools: Optional[list] = None, timeout: float =
         raise CloudError("雲端暫時無法使用（熔斷中）")
     url, model, key = s
     body = {"model": model, "messages": messages, "max_tokens": max_tokens, "reasoning_effort": config.CLOUD_REASONING_EFFORT}
+    if sampling:
+        body.update(sampling)
     if tools:
         body["tools"] = tools
     if config.CLOUD_NO_CACHE:
@@ -271,6 +319,9 @@ def chat(messages: List[dict], *, tools: Optional[list] = None, timeout: float =
     usage = data.get("usage") or {}
     meta.update(status="ok", prompt_tokens=usage.get("prompt_tokens"), completion_tokens=usage.get("completion_tokens"),
                 finish_reason=data["choices"][0].get("finish_reason"))  # length＝碰到 max_tokens，內容可能被截斷
+    details = usage.get("completion_tokens_details")
+    if isinstance(details, dict) and details.get("reasoning_tokens") is not None:  # 伺服器有回才記（Agent 的 R0 量測）
+        meta["reasoning_tokens"] = details["reasoning_tokens"]
     return {**message, "content": clean_text(message.get("content") or "")}
 
 
