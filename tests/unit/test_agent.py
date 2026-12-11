@@ -182,13 +182,15 @@ def test_all_blocked_steps_are_empty():
 def test_plan_ending_at_web_answer_replans_once_with_the_result():
     rig = Rig([[SEARCH], [OPEN_PAGE]]).run()
     assert rig.replans[1].calls == [SEARCH] and rig.replans[1].observations == ["✅ 結果文字"]
-    assert rig.ran == [SEARCH, OPEN_PAGE] and rig.task.state == "succeeded" and rig.task.extra["reply"] == "✅ 結果文字"
+    assert rig.ran == [SEARCH, OPEN_PAGE] and rig.task.state == "succeeded"
+    assert "reply" not in rig.task.extra  # web_answer 不是最後一步：結果走 Chat，不直接送查詢的回答
     assert rig.kinds.count("replanning") == 1
 
 
 def test_web_answer_with_nothing_more_to_do_succeeds_after_the_replan():
     rig = Rig([[SEARCH], []]).run()
     assert rig.task.state == "succeeded" and rig.kinds[-1] == "succeeded" and rig.fsm.plans == 2
+    assert rig.task.extra["reply"] == "✅ 結果文字"  # web_answer 是最後一步：結果直接送
 
 
 def test_the_single_replan_is_not_spent_twice():

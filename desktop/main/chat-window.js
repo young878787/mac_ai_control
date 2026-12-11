@@ -39,7 +39,7 @@ export function createChatWindow({ root, role }) {
     const snap = chat.snapshot();
     if (snap.rev !== sentRev) {
       sentRev = snap.rev; sentPartial = snap.partial;
-      win.webContents.send('chat-state', { entries: snap.entries, pending: snap.pending, partial: snap.partial });
+      win.webContents.send('chat-state', { entries: snap.entries, pending: snap.pending, partial: snap.partial, tasks: snap.tasks });
     } else if (snap.partial !== sentPartial) {
       sentPartial = snap.partial;
       win.webContents.send('chat-live', { partial: snap.partial });

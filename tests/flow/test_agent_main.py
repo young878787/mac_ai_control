@@ -2,7 +2,7 @@
 - 前提檢查：每句的 Fast Path 命中、守門、動作詞、任務意圖鎖在案例的 pre 欄位（不符時換句子，不改預期）
 - M-nocloud：沒有雲端時，三案例每一句的回覆與工具呼叫等於現行版本的基線 fixtures/agent_main/nocloud_baseline.json（北極星）。
   基線只在實作前用現行程式錄一次：AGENT_MAIN_RECORD=1 pytest tests/flow/test_agent_main.py -k nocloud；之後只比對，要重錄先列差異給使用者確認
-- M-off：有雲端（ScriptedCloud）的整套案例，v1.0 實作完成前 xfail
+- M-off：有雲端（劇本雲端 Cloud：依 system 與場景分流，回案例的 agent／chat 欄）的整套案例；背景用 ManualRunner 手動推進（trigger 欄的時序）
 全部在 dry-run 測試環境（工具只記錄、底層安全網擋下並記錄），不動 Mac。"""
 import json
 import os
@@ -11,9 +11,13 @@ from pathlib import Path
 import pytest
 
 import mac_ai.router as r
+from mac_ai import config
+from mac_ai.router import companion, memory
+from mac_ai.router.normalize import normalize_utterance as norm
 from support.agent_main_cases import CASES, pre_check
+from support.cloud_script import Script
 from support.dry_run import dry_run
-from support.llm import FakeLLM, tc
+from support.llm import FakeLLM, message, tc
 
 BASELINE = Path(__file__).resolve().parent.parent / "fixtures" / "agent_main" / "nocloud_baseline.json"
 TEXT_TURNS = [t for turns in CASES.values() for t in turns if t.text]
@@ -61,8 +65,254 @@ def test_nocloud_matches_baseline(case, monkeypatch, front):
     assert got == json.loads(BASELINE.read_text(encoding="utf-8"))[str(case)]
 
 
-@pytest.mark.xfail(strict=True, reason="2026-12-11：v1.0 前景 Chat＋背景 Agent 尚未實作（計畫 §9 第 8 步拿掉）")
-@pytest.mark.parametrize("case", sorted(CASES))
-def test_main_case_with_scripted_cloud(case):
-    from mac_ai.router import task_runner  # noqa: F401  第 6 步才有
-    raise NotImplementedError
+# ---------- M-off：有雲端的整套案例 ----------
+def scene_of(body) -> str:
+    user = body["messages"][1]["content"]
+    return next(k for k, v in companion.SCENES.items() if v.split("{")[0] in user)
+
+
+class Cloud:
+    """劇本雲端：Agent 依啟動那一句（user 訊息第一段）回案例 agent 欄的計畫（第 1 次、重新規劃依序）；
+    Chat 依場景回目前這一輪（沒有就往前找）的 chat 欄；before[場景] 在回傳前先跑（例如先讓背景跑完）"""
+    def __init__(self, turns):
+        self.turns = list(turns)
+        self.plans = {t.pre.slow: list(t.agent) for t in turns if t.agent}
+        self.at = 0
+        self.bodies = {"agent": [], "chat": [], "answer": []}
+        self.scenes, self.misses, self.before = [], [], {}
+
+    def __call__(self, body):
+        kind = Script.kind(body)
+        self.bodies[kind].append(body)
+        if kind == "agent":
+            key = body["messages"][1]["content"].split("\n\n", 1)[0]
+            if key not in self.plans:
+                self.misses.append(("agent", key))
+            plans = self.plans.get(key)
+            return message(plans.pop(0)) if plans else {"content": ""}  # 用完＝空計畫
+        if kind == "answer":
+            self.misses.append(("answer", body))
+            return {"content": "劇本沒有"}
+        scene = scene_of(body)
+        self.scenes.append((self.turns[self.at].id, scene))
+        if scene in self.before:
+            self.before.pop(scene)()
+        text = next((t.chat[scene] for t in reversed(self.turns[:self.at + 1]) if scene in t.chat), None)
+        if text is None:
+            self.misses.append((self.turns[self.at].id, scene))
+            return {"content": "劇本沒有這句"}
+        return {"content": text}
+
+
+class Main:
+    """一個案例的 M-off 執行：say(輪) 送一句並記下這一輪新增的工具呼叫、雲端請求、事件"""
+    def __init__(self, case, monkeypatch, cloud, runner, front, run):
+        self.turns = {t.id: t for t in CASES[case]}
+        self.llm = _local(CASES[case]).install(monkeypatch)
+        monkeypatch.setenv("BRAVE_API_KEY", "BSA-TEST-x")  # web_answer 看得到（記錄器不會真的搜尋）
+        config.reset_env_cache()
+        self.cloud = cloud.reply = Cloud(CASES[case])
+        self.runner, self.front, self.run = runner, front, run
+        self.mark()
+
+    def mark(self):
+        self._calls, self._events = len(self.run.calls), len(self.runner.events)
+        self._bodies = {k: len(v) for k, v in self.cloud.bodies.items()}
+        self._local = len(self.llm.plans) + len(self.llm.chats)
+
+    def say(self, tid: str) -> dict:
+        t = self.turns[tid]
+        self.cloud.at = list(self.turns).index(tid)
+        self.front(t.front)
+        self.mark()
+        return r.process_voice_command(t.text) if t.text else {}
+
+    def calls(self):
+        return self.run.calls[self._calls:]
+
+    def local(self) -> int:
+        return len(self.llm.plans) + len(self.llm.chats) - self._local
+
+    def bodies(self, kind):
+        return self.cloud.bodies[kind][self._bodies[kind]:]
+
+    def events(self, kind):
+        return [e for e in self.runner.events[self._events:] if e.get("type") == kind]
+
+    def narrations(self):
+        return [(e["scene"], tuple(sorted(e["task_ids"]))) for e in self.events("narration")]
+
+    def task(self, n):
+        return next(t for t in self.runner.tasks if t.id == n)
+
+    def chat_user(self, i=-1):
+        return self.bodies("chat")[i]["messages"][1]["content"]
+
+
+def tool_names(body) -> set:
+    return {t["function"]["name"] for t in body.get("tools") or []}
+
+
+def fast_only(m: Main, out: dict, tools) -> None:
+    """G11：Fast 句只做 Fast Path 的事：工具與參數相同，本機 0、雲端 0、不開口、不建立任務"""
+    assert [tuple(c) for c in m.calls()] == list(tools)
+    assert all(m.bodies(k) == [] for k in ("agent", "chat", "answer")) and m.local() == 0
+    assert m.events("task") == [] and m.events("narration") == []
+    assert out["steps"] and all(s.get("kind") == "fast" for s in out["steps"]) and out["replies"] == []
+
+
+@pytest.fixture
+def main_env(monkeypatch, cloud, runner, front):
+    def start(case):
+        stack = dry_run()
+        run = stack.__enter__()
+        main = Main(case, monkeypatch, cloud, runner, front, run)
+        main.close = lambda: stack.__exit__(None, None, None)
+        return main
+    made = []
+    yield lambda case: made.append(start(case)) or made[-1]
+    for m in made:
+        m.close()
+    for m in made:
+        assert m.run.blocked == []  # G12：安全網沒有擋下任何真的 open／osascript／子程序／native
+        assert m.cloud.misses == []  # 每一次雲端請求都在劇本裡
+
+
+def test_case_1_chat_task_fast_status_thanks_and_reference(main_env):
+    m = main_env(1)
+    out = m.say("1-1")
+    assert out["replies"] == [m.turns["1-1"].chat["reply"]] and m.calls() == [] and m.runner.tasks == []
+    assert len(m.bodies("chat")) == 1 and m.bodies("agent") == [] and len(memory.STORE.chat_turns()) == 1
+
+    out = m.say("1-2")
+    assert out["replies"] == [m.turns["1-2"].chat["opening"]] and out["steps"][0]["lane"] == "opening"
+    task1 = m.task(1)
+    assert task1.origin == "agent" and not task1.done and m.calls() == []  # G8：前景回來時任務還沒任何終態、什麼都沒做
+
+    m.runner.step()  # task_step(1, 1)：規劃好 → 做完第 1 步
+    m.runner.step()
+    assert task1.step == (1, 3)
+    out = m.say("1-3")
+    fast_only(m, out, m.turns["1-3"].expect.tools)
+    assert task1.state == "running" and task1.step == (1, 3)
+
+    out = m.say("1-4")
+    assert out["replies"] == [m.turns["1-4"].chat["status"]]
+    assert m.bodies("agent") == [] and m.calls() == []
+    assert "那件事做到第 1 步（共 3 步）" in m.chat_user()
+
+    m.say("1-5")
+    m.runner.finish()
+    assert m.narrations() == [("result", (1,))]
+    assert task1.kind == "succeeded" and [c[0] for c in m.calls()] == ["adjust_screen_brightness", "control_mac_app"]
+    assert [(n, ok) for n, _, ok in task1.calls] == [("set_system_volume", True), ("adjust_screen_brightness", True), ("control_mac_app", True)]
+    assert m.events("narration")[0]["text"] == m.turns["1-5"].chat["result"]
+
+    out = m.say("1-6")
+    assert out["replies"] == [m.turns["1-6"].chat["reply"]]
+    assert m.chat_user().count("剛剛背景裡「那幫我弄一個適合讀書的環境」那件事收工了") == 1
+    assert [x["user_text"] for x in memory.STORE.chat_turns()] == [norm(m.turns["1-1"].text), norm(m.turns["1-6"].text)]
+
+    out = m.say("1-7")
+    assert out["replies"] == [m.turns["1-7"].chat["opening"]]
+    m.runner.finish()
+    assert m.narrations() == [("result", (2,))] and m.task(2).kind == "succeeded"
+    assert m.calls() == [("control_mac_app", {"app_name": "Music", "action": "quit"})]
+    (plan,) = m.bodies("agent")
+    user = plan["messages"][1]["content"]
+    assert "那幫我弄一個適合讀書的環境" in user and "Safari" in user  # 任務 #1 的事實與 1-3 的 Safari 紀錄
+    assert norm(m.turns["1-6"].text) in user and norm(m.turns["1-1"].text) not in user  # 最多 2 句使用者原句
+    chat_texts = [v for t in m.turns.values() for v in t.chat.values()]
+    assert not any(text in user for text in chat_texts)  # G1：不含任何 Chat 輸出
+
+
+def test_case_2_promise_mixed_slow_cancel_fast_and_safety(main_env):
+    m = main_env(2)
+    m.cloud.before["reply_check"] = m.runner.run  # Agent 先回 0 個呼叫（EMPTY），前景 Chat 才回傳
+    out = m.say("2-1")
+    assert out["replies"] == [m.turns["2-1"].chat["reply_check"]] and out["steps"][0]["lane"] == "reply_check"
+    task1 = m.task(1)
+    assert task1.origin == "chat" and task1.state == "succeeded" and task1.kind == "unmet"
+    m.runner.narrate()
+    assert m.narrations() == [("unmet", (1,))] and m.events("task") == []  # 排出步驟前沒有 task 事件
+    assert m.calls() == [] and memory.STORE.action_history() == []
+
+    m.runner.finish()
+    out = m.say("2-2")
+    assert out["replies"] == [m.turns["2-2"].chat["opening"]]
+    assert m.calls() == [m.turns["2-2"].expect.tools[0]]  # 前段 Safari 只 1 次
+    task2 = m.task(2)
+    assert task2.origin == "agent" and "control_mac_app" in task2.extra["blocked"] and not task2.done
+    t0 = m.runner.fake_clock.now
+    m.runner.step()  # 規劃
+    m.runner.step()  # 第 1 步
+    assert task2.step[0] == 1
+    m.runner.narrate(now=t0 + max(config.AGENT_SLOW_S, config.NARRATE_TASK_GAP_S))
+    assert m.narrations() == [("slow", (2,))]
+    assert {n for n, _ in m.calls()} <= {"control_mac_app", "web_answer"}  # 後段沒明說開 → 開網頁類 0 次
+
+    out = m.say("2-3")
+    assert out["replies"] == [m.turns["2-3"].chat["cancelled"]]
+    m.runner.finish()
+    assert task2.state == "cancelled" and m.calls() == [] and m.narrations() == []
+    (row,) = [x for x in memory.STORE.action_history() if x["origin"] == "task"]
+    assert row["status"] == "cancelled" and [c[0] for c in row["calls"]] == ["web_answer"]
+
+    out = m.say("2-4")
+    assert out["replies"] == [m.turns["2-4"].chat["reply"]] and m.cloud.scenes[-1] == ("2-4", "reply")
+    assert m.events("task") == [] and m.calls() == []
+
+    out = m.say("2-5")
+    fast_only(m, out, m.turns["2-5"].expect.tools)
+
+    out = m.say("2-6")
+    assert out["replies"] == [m.turns["2-6"].chat["reply_check"]]
+    m.runner.finish()
+    task3 = m.task(3)
+    assert task3.origin == "chat" and task3.state == "succeeded" and task3.kind == "empty" and m.narrations() == []
+    replan = m.bodies("agent")[1]["messages"]
+    assert replan[-1]["role"] == "tool" and "不能用 system_power_action" in replan[-1]["content"]  # PREFLIGHT 拒絕的原因交給重新規劃
+    assert all("system_power_action" not in tool_names(b) for b in m.bodies("agent"))
+    assert len(m.bodies("agent")) == 2 and m.calls() == []  # PREFLIGHT 拒絕 → 重新規劃 → EMPTY；睡眠、鎖定 0 次
+
+
+def test_case_3_two_tasks_front_drift_merged_and_retry(main_env):
+    m = main_env(3)
+    out = m.say("3-1")
+    assert out["replies"] == [m.turns["3-1"].chat["opening"]]
+    out = m.say("3-2")
+    assert out["replies"] == [m.turns["3-2"].chat["opening"]]
+    task1, task2 = m.task(1), m.task(2)
+    assert task2.extra["front_app"] == "Notes"
+
+    m.runner.step()  # task_state(2, running)：兩件都排出步驟
+    assert task1.state == task2.state == "running"
+    out = m.say("3-3")
+    fast_only(m, out, m.turns["3-3"].expect.tools)
+
+    m.say("3-4")
+    m.runner.run()  # 兩件在同一輪 step() 結束
+    progress = m.narrations()
+    m.say("3-5")
+    m.runner.narrate()
+    assert task1.kind == "succeeded" and task2.state == "failed"
+    assert all(n != "front_action" for n, _ in m.run.calls)  # safety 否決：front_action 的 run_tool 0 次
+    assert [n for n, _, _ in task1.calls] == ["web_answer", "web_search_or_open_url"] and task2.calls == []  # 明說開來看 → 開網頁照開
+    plans1 = [b for b in m.cloud.bodies["agent"] if b["messages"][1]["content"].startswith(m.turns["3-1"].text)]
+    assert len(plans1) == 2 and "web_answer" in json.dumps(plans1[1]["messages"][2:], ensure_ascii=False)  # 重新規劃恰好 1 次，帶著 web_answer 的結果
+    assert sum(s == "progress" for s, _ in progress) <= 1 and m.narrations() == [("merged", (1, 2))]
+    assert "reply" not in task1.extra  # web_answer 後面還開了網頁：結果走 Chat，不直接送查詢的回答
+
+    out = m.say("3-6")
+    assert out["replies"] == [m.turns["3-6"].chat["reply"]] and m.calls() == [m.turns["3-6"].expect.tools[0]]
+    assert len(m.bodies("chat")) == 1 and m.bodies("agent") == []
+    assert f"「{m.turns['3-2'].pre.slow}」那件事沒成" in m.chat_user()  # 看得到任務 #2 的失敗事實
+
+    out = m.say("3-7")
+    assert out["replies"] == [m.turns["3-7"].chat["opening"]]
+    m.runner.finish()
+    assert m.task(3).kind == "succeeded" and m.narrations() == [("result", (3,))]
+    user = m.bodies("agent")[0]["messages"][1]["content"]
+    assert m.turns["3-2"].pre.slow in user and m.turns["3-6"].pre.slow in user and "本機已用過的工具" not in user
+    chat_texts = [v for t in m.turns.values() for v in t.chat.values()]
+    assert not any(text in user for text in chat_texts)

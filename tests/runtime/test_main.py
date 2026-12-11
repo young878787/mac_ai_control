@@ -80,6 +80,33 @@ def test_text_mode_sends_text_without_starting_anything(monkeypatch, env):
     assert log == []
 
 
+def test_text_mode_waits_for_background_tasks_then_stops_runner(monkeypatch, env):
+    """--text：起背景任務執行器 → 執行 → 等任務做完（drain）→ 一定收掉"""
+    events = []
+
+    class Runner:
+        def drain(self, timeout):
+            events.append(("drain", timeout))
+            return True
+    monkeypatch.setattr(main.task_runner, "start", lambda emit: events.append("start") or Runner())
+    monkeypatch.setattr(main.task_runner, "stop", lambda: events.append("stop"))
+    monkeypatch.setattr(main, "process_voice_command", lambda text: events.append(text))
+    assert main.main(["--text", "幫我弄個讀書環境"]) == 0
+    assert events == ["start", "幫我弄個讀書環境", ("drain", main.TEXT_DRAIN_S), "stop"]
+
+
+def test_task_events_print_narration_and_publish_to_ui(capsys):
+    sent = []
+    bus = type("Bus", (), {"publish": lambda self, e: sent.append(e)})()
+    narration = {"type": "narration", "task_ids": [1], "scene": "result", "text": "弄好了"}
+    task = {"type": "task", "task_id": 1, "state": "running"}
+    main.task_events(bus)(narration)
+    main.task_events(bus)(task)
+    main.task_events(None)(narration)
+    assert sent == [narration, task]
+    assert capsys.readouterr().out == "💬 弄好了\n💬 弄好了\n"
+
+
 # ---------- 正常流程 ----------
 def test_full_start_order_and_cleanup(env, capsys):
     log, _ = env
@@ -90,6 +117,7 @@ def test_full_start_order_and_cleanup(env, capsys):
     assert kind == "voice_loop" and execute is main.process_voice_command
     assert "露醬" in hints and "Google Chrome" in hints  # 詞表逐行讀入，含空白的詞不被拆開
     assert log[9:] == ["mic.close", ("stop_all", ["llm", "stt"])]
+    assert main.task_runner.RUNNER is None  # 背景任務執行器在 finally 收掉
     out = capsys.readouterr().out
     assert "LLM 就緒" in out and "STT 就緒" in out and "喚醒詞已關閉" in out
 

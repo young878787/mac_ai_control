@@ -266,6 +266,8 @@ class ThinAgentFSM:
         self._ok += 1
         if spec is not None and spec.yield_to_replan:
             self.task.extra["reply"] = result
+        else:  # 工具回覆只在它是最後一步時直接送；後面還做了別的動作 → 結果走 Chat（說的要包含後面做的事）
+            self.task.extra.pop("reply", None)
         self._observations.append(result if spec is not None and spec.yield_to_replan else fact)
         self.tm.transition(self.task, "running", "step", step=step, tool=name, fact=fact)
         if self._queue:

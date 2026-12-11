@@ -229,7 +229,7 @@ v0.3 §6.2 全套，並對齊時間常數：
 | `queued` | 0.3 | 不講（看板有顯示） |
 | `step_failed`→要重新規劃、`preflight_rejected` | 0.8 | progress |
 | `slow` | 0.6 | slow |
-| `succeeded` | 終態 | result；計畫裡有 `read_screen`／`web_answer` 時直接送工具回覆，不呼叫 Chat |
+| `succeeded` | 終態 | result；`read_screen`／`web_answer` 是最後一步時直接送工具回覆，不呼叫 Chat；後面還做了別的動作（例如查完再開網頁）走 Chat（result／merged），說的才包含後面做的事（第 8 步 M1 案例 3 確認） |
 | `failed` | 終態 | failure（一樣呼叫 Chat，讓它自然地說不行） |
 | `cancelled` | 終態 | 已經由前景的 cancelled 場景講過，不再講 |
 | `empty`（`origin="agent"`） | 終態 | empty |
@@ -654,6 +654,7 @@ v0.3 §2 的語意路由器、`domains`、`load_domain`／Skills、確認介面�
 | **R0 結果** | 端點只收 `xhigh`／`high`／`low`／`off`，`medium` 12/12 HTTP 400；`low` p50 0.4 s／p95 0.7 s、推理 token 中位數 23；`high` p50 0.5 s／p95 1.8 s、中位數 36；兩者單步＋多步 6/8、EMPTY 4/4、0 次 `length`。**Agent 改用 `high`（`origin` 不分開）**；Chat 的 `none` 實測可用。M3 兩者都沒停在 `web_answer` → `AGENT_SYSTEM_PROMPT` 輸出規則 4 加上 `web_answer`（prompt-spec §6.1 同步） | 2026-12-11 |
 | 主測試 | Agent 整套三案例（§10.0）為主驗收：每個案例混合 Fast Path、Chat、Agent（含混合句）；一份案例資料，離線零 token、離線沒有雲端、真本機＋真雲端（整條路由）、真本機沒有雲端四種跑法共用；真雲端跑 2 次；原 R3 併入；通用不變式＋各輪固定檢查自動判定；全部黑箱（dry-run，不影響 Mac，監控每次工具呼叫與參數）；人工標準為「有做到」「回覆有趣好玩」，由我跑完逐輪舉證、使用者判定；可重複跑、可對上次比對 | 2026-12-11 |
 | 決策文件 | 結案時新增 ADR（修改 0037、0009、紅線 4、9、12），同步索引、coding-style、AGENTS | 2026-12-11 |
+| 直接送結果 | `read_screen`／`web_answer` 只在是任務最後一步時直接送；後面還做了別的動作走 Chat（M1 案例 3 與 §5 原寫法矛盾，使用者選「最後一步才直接送」）。同時修正 M1 抓到的兩處實作偏差：PREFLIGHT 依 `origin` 拒絕看不到的工具（2-6）、Agent 帶的使用者原句連啟動句共 `AGENT_CHAT_CONTEXT_TURNS` 句（1-7、3-7） | 2026-12-11 |
 
 ---
 

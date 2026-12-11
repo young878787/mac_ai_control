@@ -1,7 +1,9 @@
 // 聊天室畫面：依主程序送來的紀錄顯示對話、收發指令。文字一律用 textContent，不解析成 HTML。
+import { TASK_TERMINAL_STATES } from '../../shared/contract.js';
+
 /** @type {(id: string) => any} */
 const $ = (id) => document.getElementById(id);
-const log = $('log'), live = $('live'), box = $('box'), form = $('form'), send = $('send'), empty = $('empty');
+const log = $('log'), live = $('live'), box = $('box'), form = $('form'), send = $('send'), empty = $('empty'), taskBar = $('tasks');
 const FAIL = new Set(['exec_failed', 'llm_unavailable', 'llm_error']);
 const SOURCE = { voice: '🎙️ 語音', typed: '⌨️ 打字', click: '🖱️ 點選' };
 const icon = (status) => (status === 'ok' ? '✅' : status === 'skipped' ? '⏭️' : FAIL.has(status) ? '❌' : '⚠️');
@@ -16,7 +18,7 @@ const el = (tag, cls, text) => {
 };
 
 function renderEntry(entry) {
-  const row = el('div', `msg ${entry.role}${entry.role === 'assistant' && !entry.ok ? ' fail' : ''}`);
+  const row = el('div', `msg ${entry.role}${entry.role === 'assistant' && !entry.ok ? ' fail' : ''}${entry.narration ? ' narration' : ''}`);
   if (entry.role === 'user') {
     row.append(el('span', 'tag', SOURCE[entry.source] || ''), el('div', 'body', entry.text));
     return row;
@@ -41,7 +43,7 @@ function renderEntry(entry) {
 const rows = new Map();
 let pendingRow = null;
 function nearBottom() { return log.scrollHeight - log.scrollTop - log.clientHeight < 40; }
-function applyState({ entries, pending, partial }) {
+function applyState({ entries, pending, partial, tasks = [] }) {
   const stick = nearBottom();
   const ids = new Set(entries.map(e => e.id));
   for (const [id, row] of rows) if (!ids.has(id)) { row.remove(); rows.delete(id); }
@@ -50,12 +52,33 @@ function applyState({ entries, pending, partial }) {
   if (pending) { pendingRow = el('div', 'msg assistant pending'); pendingRow.append(el('div', 'body', '…')); log.append(pendingRow); }
   empty.hidden = entries.length > 0 || pending;
   applyLive({ partial });
+  applyTasks(tasks);
   if (stick) log.scrollTop = log.scrollHeight;
 }
 function applyLive({ partial }) {
   live.hidden = !partial;
   live.textContent = partial ? `🎙️ ${partial}` : '';
 }
+
+// ---------- 任務狀態列：聊天室上方，每個任務一行（原句、第 i／n 步、經過秒數）；沒有任務就隱藏 ----------
+const STATE_LABEL = { created: '排隊中', queued: '排隊中', running: '進行中', slow: '進行中（較慢）', succeeded: '完成', failed: '失敗', cancelled: '取消' };
+let taskList = [], taskAt = 0;   // 秒數是收到當下的值；之後用本機時間補上，讓數字每秒跳動
+function applyTasks(tasks) {
+  taskList = tasks; taskAt = performance.now();
+  renderTasks();
+}
+function renderTasks() {
+  taskBar.hidden = !taskList.length;
+  taskBar.replaceChildren(...taskList.map((t) => {
+    const done = TASK_TERMINAL_STATES.includes(t.state);
+    const secs = done ? t.elapsed_s : t.elapsed_s + (performance.now() - taskAt) / 1000;
+    const prog = [t.step ? `第 ${t.step[0]}／${t.step[1]} 步` : '', STATE_LABEL[t.state] || ''].filter(Boolean).join(' · ');
+    const row = el('div', `task${done ? ' done' : ''}`);
+    row.append(el('span', 'intent', t.intent), el('span', 'prog', prog), el('span', 'sec', `${Math.round(secs)} 秒`));
+    return row;
+  }));
+}
+setInterval(() => { if (taskList.length) renderTasks(); }, 1000);
 
 // ---------- 輸入 ----------
 function fit() { box.style.height = 'auto'; box.style.height = `${Math.min(box.scrollHeight, 120)}px`; }

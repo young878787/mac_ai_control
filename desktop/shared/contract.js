@@ -9,3 +9,9 @@ export const COMMAND_MAX_CHARS = 200;
 export const CHOICES_MAX = 5;
 /** result 事件的 expand 欄位可能的值（pipeline.expand_reason 的回傳） */
 export const EXPAND_REASONS = Object.freeze(['screen', 'chat', 'complex']);
+/** narration 事件的 scene（narrator.NARRATION_SCENES） */
+export const NARRATION_SCENES = Object.freeze(['progress', 'slow', 'result', 'failure', 'empty', 'unmet', 'merged']);
+/** task 事件的 state（tasks.State） */
+export const TASK_STATES = Object.freeze(['created', 'queued', 'running', 'slow', 'succeeded', 'failed', 'cancelled']);
+/** 任務的終態（tasks.TERMINAL） */
+export const TASK_TERMINAL_STATES = Object.freeze(['succeeded', 'failed', 'cancelled']);

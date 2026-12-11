@@ -3,7 +3,7 @@ import json
 import re
 import time
 from typing import Dict, List, Optional, Sequence, Set, Tuple
-from mac_ai.config import (AGENT_MAX_TOKENS, AGENT_REASONING_EFFORT, CHAT_MAX_TOKENS, CHAT_SAMPLING, COMPANION_MOOD, PLAN_TIMEOUT_S,
+from mac_ai.config import (AGENT_CHAT_CONTEXT_TURNS, AGENT_MAX_TOKENS, AGENT_REASONING_EFFORT, CHAT_MAX_TOKENS, CHAT_SAMPLING, COMPANION_MOOD, PLAN_TIMEOUT_S,
                            WARMUP_TIMEOUT_S)
 from mac_ai.router import agent, cloud_client, companion, context, emotion_va, memory, search_client
 from mac_ai.router import local_actions  # noqa: F401  匯入即登錄本機工具（LOCAL_TOOLS），本模組的 run_tool 要靠它
@@ -507,7 +507,7 @@ def agent_user_message(info: dict) -> str:
     """Agent 的 user 訊息（§4.1 上下文隔離）：build_user_message（原句、名稱對照、本機搜尋結果、目前視窗）＋最近對話（工具歷程＋極少量使用者原句，
     不含 Chat 回覆與旁白）＋本機已用過的工具＋今天日期（有 web_answer 時）"""
     user = build_user_message(info["utterance"], info.get("local_miss"), info.get("front"))
-    recent = memory.STORE.render_agent(info.get("done"))
+    recent = memory.STORE.render_agent(info.get("done"), user_turns=AGENT_CHAT_CONTEXT_TURNS - 1)  # 啟動這一句本身算一句
     if recent:
         user += "\n\n## 最近對話\n" + recent
     if info.get("blocked"):
@@ -548,9 +548,13 @@ def agent_plan(info: dict, replan: Optional[agent.Replan]) -> agent.Plan:
 def agent_preflight(info: dict, calls: List[Tuple[str, dict]]) -> agent.Preflight:
     """PREFLIGHT：每一步各自過 validate_calls（agent 模式：查與開）＋提問守門；被封鎖的略過（記在 info["cloud_blocked"]），被拒的記原因（整份不執行）"""
     schemas = cloud_client.agent_schemas(info["web"])
+    visible = agent.visible_tools("planning", info["origin"], web=info["web"])
     ok: List[Tuple[str, dict]] = []
     rejected: Dict[int, str] = {}
     for i, (name, args) in enumerate(calls):
+        if name in schemas and name not in visible:  # 這個任務看不到的工具（origin=chat 的電源工具）：整份不執行，不等到執行時才被否決
+            rejected[i] = f"這個任務不能用 {name}"
+            continue
         meta: dict = {}
         passed, rej, reroutes = validate_calls([{"function": {"name": name, "arguments": args}}], info["utterance"], info.get("local_miss"),
                                                meta, info.get("targets") or set(), schemas, info.get("blocked"), agent=True)

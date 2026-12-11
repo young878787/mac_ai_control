@@ -33,6 +33,15 @@ def test_not_explicit_open(text):
     assert not explicit_open(text)
 
 
+# ---------- PREFLIGHT：這個任務看不到的工具 ----------
+def test_chat_origin_power_tool_is_rejected_at_preflight():
+    """origin=chat 規劃時看不到電源工具；模型硬回 → PREFLIGHT 整份拒絕（不是等到執行時才被否決、變成 FAILED）"""
+    sleep = ("system_power_action", {"action": "sleep"})
+    check = preflight("累死了，整理一下就要去睡了", sleep, origin="chat")
+    assert check.calls == [] and check.rejected == {0: "這個任務不能用 system_power_action"}
+    assert preflight("讓電腦睡覺", sleep).rejected == {}  # origin=agent 看得到
+
+
 # ---------- PREFLIGHT：查與開 ----------
 def test_open_web_without_explicit_open_becomes_background_query():
     info_ = info("台積電現在股價多少")

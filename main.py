@@ -18,8 +18,8 @@ import build_vocab
 from mac_ai import config
 from mac_ai.assistant import MusicMaintenance, run_voice_loop
 from mac_ai.router import (
-    LEXICON, catalog, cloud_client, music_prefs, pinyin, prefs_db, process_choice, process_voice_command, warmup_llm,
-    youtube_client,
+    LEXICON, catalog, cloud_client, emotion_va, music_prefs, pinyin, prefs_db, process_choice, process_voice_command,
+    task_runner, warmup_llm, youtube_client,
 )
 from mac_ai.services import ServiceError, check_ui_ready, llm_service, stop_all, stt_service, ui_service, xasr_stt_service
 from mac_ai.stt.mic import MicSource
@@ -27,6 +27,7 @@ from mac_ai.ui_bus import UiBus
 from mac_ai.wake import WakeGate
 
 MUSIC_DB_WAIT_S = 30.0  # --text 一次性模式等資料庫準備好的上限（冷啟動 import alembic 實測最久約 5 秒）
+TEXT_DRAIN_S = 120.0  # --text 一次性模式等背景任務做完的上限；逾時就取消（task_runner.stop）
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
@@ -68,6 +69,16 @@ def announce_music_db(music_db) -> None:
     music_db.wait_ready()
     if music_db.message:
         print(music_db.message)
+
+
+def task_events(bus: Optional[UiBus]):
+    """背景任務的事件：旁白印出來；有桌面角色時 task／narration 事件都送 UI"""
+    def emit(event: dict) -> None:
+        if event.get("type") == "narration":
+            print(f"💬 {event['text']}")
+        if bus is not None:
+            bus.publish(event)
+    return emit
 
 
 def music_maintenance(music_db) -> MusicMaintenance:
@@ -142,6 +153,7 @@ def run(args: argparse.Namespace) -> int:
         music_db.start()  # 背景準備 schema（不阻塞）；準備好之前點歌照常播放、只是不寫紀錄
         threading.Thread(target=announce_music_db, args=(music_db,), daemon=True).start()
         threading.Thread(target=pinyin.warm, daemon=True).start()  # 先付掉第一次開 ICU 的 42 ms
+        threading.Thread(target=emotion_va.warmup, daemon=True).start()  # 情緒模型首次載入不讓第一句 Chat 付
         voice_args = {"maintenance": music_maintenance(music_db)}
         if args.ui:
             bus = UiBus(token=secrets.token_urlsafe(32))
@@ -175,6 +187,7 @@ def run(args: argparse.Namespace) -> int:
             print("🎤 開始收音：喚醒詞已關閉，直接說出指令，Ctrl+C 結束")
         hints = config.STT_HINTS_PATH.read_text(encoding="utf-8").splitlines()
         show_partial = (lambda t: print(f"\r\033[K👂 {t}", end="", flush=True)) if sys.stdout.isatty() else None
+        task_runner.start(task_events(bus))
         run_voice_loop(mic, process_voice_command, stop, hints=hints, show_partial=show_partial, choose=process_choice, **voice_args)
         return 0
     finally:
@@ -182,6 +195,7 @@ def run(args: argparse.Namespace) -> int:
         if mic is not None:
             mic.close()
         print("\n🛑 關閉服務中…")
+        task_runner.stop()
         stop_all(started)
         if bus is not None:
             bus.stop()
@@ -195,7 +209,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         music_db.wait_ready(MUSIC_DB_WAIT_S)
         if music_db.message:
             print(music_db.message)
-        process_voice_command(" ".join(args.text))
+        runner = task_runner.start(task_events(None))
+        try:
+            process_voice_command(" ".join(args.text))
+            if not runner.drain(TEXT_DRAIN_S):
+                print(f"⚠️ 背景任務 {TEXT_DRAIN_S:.0f} 秒內沒做完，取消")
+        finally:
+            task_runner.stop()
         return 0
     previous = signal.signal(signal.SIGTERM, signal.default_int_handler)  # kill 也走 KeyboardInterrupt 的收尾流程
     try:

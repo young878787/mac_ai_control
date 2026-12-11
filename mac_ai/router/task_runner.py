@@ -197,6 +197,22 @@ class TaskRunner:
                 self._finished(task)
         return moved
 
+    def drain(self, timeout: float) -> bool:
+        """等進行中與排隊的任務全部結束（--text 一次性模式），再講一輪旁白；逾時回 False（不取消，交給 shutdown）"""
+        deadline = time.monotonic() + timeout
+        while True:
+            with self._lock:
+                running = list(self._running)
+            if not running:
+                break
+            left = deadline - time.monotonic()
+            thread = self._threads.get(running[0].id)
+            if left <= 0 or thread is None:
+                return False
+            thread.join(left)
+        self.narrate()
+        return True
+
     # ---- 關閉 ----
     def shutdown(self, timeout: float = EXTERNAL_TIMEOUT_S) -> None:
         """取消全部任務；排隊中的直接 CANCELLED；執行緒最多等 timeout 秒（不等雲端回應），還沒結束的強制 CANCELLED"""

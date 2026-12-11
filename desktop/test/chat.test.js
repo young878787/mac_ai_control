@@ -1,7 +1,7 @@
 // 聊天室紀錄與開關狀態機測試：node --test test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createChat, bodyOf, CHAT_MAX, AUTO_CLOSE_MS, PARTIAL_MS, PENDING_MS } from '../domain/chat-log.js';
+import { createChat, bodyOf, CHAT_MAX, AUTO_CLOSE_MS, PARTIAL_MS, PENDING_MS, TASK_LINGER_MS } from '../domain/chat-log.js';
 
 const T0 = 1_000_000;
 const types = fx => fx.map(e => e.type);
@@ -208,4 +208,111 @@ test('關掉聊天室不會清掉紀錄；不認得的事件忽略', () => {
   assert.deepEqual(c.handle({ type: 'stt', state: 'connected' }, T0), []);
   assert.deepEqual(c.handle(null, T0), []);
   assert.deepEqual(c.handle({ type: 'whatever' }, T0), []);
+});
+
+// ---------- 旁白（D1） ----------
+test('narration：記成一則 assistant 訊息（narration、scene 附上）；不改變處理中標記', () => {
+  const c = createChat();
+  c.handle({ type: 'narration', task_ids: [1], scene: 'progress', text: '卡了一下' }, T0);
+  const s = c.snapshot();
+  assert.deepEqual(s.entries.map(e => [e.role, e.ok, e.narration, e.scene, e.text, e.steps]), [['assistant', true, true, 'progress', '卡了一下', []]]);
+  assert.equal(s.pending, false);
+  c.handle({ type: 'executing', command: 'x' }, T0);
+  c.handle({ type: 'narration', task_ids: [2], scene: 'failure', text: '沒成' }, T0 + 1);   // 處理中照樣記，也不清掉處理中
+  const after = c.snapshot();
+  assert.equal(after.pending, true);
+  assert.deepEqual(after.entries.filter(e => e.narration).map(e => [e.scene, e.ok]), [['progress', true], ['failure', false]]);
+});
+
+test('narration 與 result：result 先到、narration 後到，順序照到達，pending 由 result 清掉', () => {
+  const c = createChat();
+  c.handle({ type: 'executing', command: '幫我整理' }, T0);
+  c.handle(res({ command: '幫我整理', replies: ['好了'] }), T0 + 10);
+  c.handle({ type: 'narration', task_ids: [3], scene: 'result', text: '整理好了' }, T0 + 20);
+  const s = c.snapshot();
+  assert.deepEqual(s.entries.map(e => [e.role, e.text]), [['user', '幫我整理'], ['assistant', '好了'], ['assistant', '整理好了']]);
+  assert.equal(s.pending, false);
+  assert.equal(s.entries[2].ok, true);
+});
+
+test('narration：failure／unmet 算失敗、其餘算成功；不認得的 scene 整則丟掉；沒有文字不記；text 限長', () => {
+  const c = createChat();
+  for (const scene of ['progress', 'slow', 'result', 'empty', 'merged']) c.handle({ type: 'narration', scene, text: '好' }, T0);
+  c.handle({ type: 'narration', scene: 'unmet', text: '收回' }, T0);
+  assert.deepEqual(c.snapshot().entries.map(e => e.ok), [true, true, true, true, true, false]);
+  const r0 = c.snapshot().rev;
+  c.handle({ type: 'narration', scene: 'gossip', text: '亂講' }, T0);
+  c.handle({ type: 'narration', scene: 'slow', text: '   ' }, T0);
+  c.handle({ type: 'narration', scene: 'slow' }, T0);
+  assert.equal(c.snapshot().entries.length, 6);
+  assert.equal(c.snapshot().rev, r0);
+  c.handle({ type: 'narration', scene: 'slow', text: '慢'.repeat(5000) }, T0);
+  assert.equal(c.snapshot().entries.at(-1).text.length, 2000);
+});
+
+// ---------- 任務狀態列（D2） ----------
+const task = (over = {}) => ({ type: 'task', task_id: 7, intent: '幫我整理巴哈熱門', state: 'running', step: [1, 3], fact: null, elapsed_s: 2.5, ...over });
+
+test('task：更新任務狀態列（快照多一個 tasks）；內容沒變 rev 不動；改變才加', () => {
+  const c = createChat();
+  const r0 = c.snapshot().rev;
+  c.handle(task(), T0);
+  let s = c.snapshot();
+  assert.deepEqual(s.tasks, [{ task_id: 7, intent: '幫我整理巴哈熱門', state: 'running', step: [1, 3], elapsed_s: 2.5 }]);
+  assert.ok(s.rev > r0);
+  const r1 = s.rev;
+  c.handle(task(), T0 + 1);
+  assert.equal(c.snapshot().rev, r1);
+  c.handle(task({ state: 'slow', step: [2, 3], elapsed_s: 6 }), T0 + 2);
+  s = c.snapshot();
+  assert.deepEqual([s.tasks[0].state, s.tasks[0].step, s.tasks[0].elapsed_s], ['slow', [2, 3], 6]);
+  assert.ok(s.rev > r1);
+  c.handle(task({ task_id: 8, intent: '第二件', state: 'queued', step: null }), T0 + 3);
+  assert.deepEqual(c.snapshot().tasks.map(t => t.task_id), [7, 8]);
+});
+
+test('task：終態先留在狀態列，收到後 5 秒由 tick 移除（恰好 5 秒就移除），移除時 rev 加一；進行中的不會被移除', () => {
+  assert.equal(TASK_LINGER_MS, 5000);
+  const c = createChat();
+  c.handle(task({ task_id: 1, state: 'succeeded', step: null, elapsed_s: 9 }), T0);
+  c.handle(task({ task_id: 2, state: 'running' }), T0);
+  assert.deepEqual(c.snapshot().tasks.map(t => t.task_id), [1, 2]);
+  c.tick(T0 + TASK_LINGER_MS - 1);
+  assert.equal(c.snapshot().tasks.length, 2);
+  const r = c.snapshot().rev;
+  c.tick(T0 + TASK_LINGER_MS);
+  assert.deepEqual(c.snapshot().tasks.map(t => t.task_id), [2]);
+  assert.equal(c.snapshot().rev, r + 1);
+  c.tick(T0 + 600000);
+  assert.deepEqual(c.snapshot().tasks.map(t => t.task_id), [2]);
+});
+
+test('task：未知欄位不報錯、不進快照；elapsed_s 不是數字當 0；step 格式不對當沒有', () => {
+  const c = createChat();
+  c.handle(task({ state: 'queued', step: 'bad', elapsed_s: 'x', weird: { a: 1 }, extra: 1 }), T0);
+  assert.deepEqual(c.snapshot().tasks, [{ task_id: 7, intent: '幫我整理巴哈熱門', state: 'queued', step: null, elapsed_s: 0 }]);
+});
+
+test('task：格式不對整則略過（task_id 不是整數、state 不認得、intent 不是字串、沒有欄位）', () => {
+  const c = createChat();
+  const r0 = c.snapshot().rev;
+  c.handle(task({ task_id: '7' }), T0);
+  c.handle(task({ task_id: 1.5 }), T0);
+  c.handle(task({ state: 'exploded' }), T0);
+  c.handle(task({ intent: undefined }), T0);
+  c.handle({ type: 'task' }, T0);
+  assert.deepEqual(c.snapshot().tasks, []);
+  assert.equal(c.snapshot().rev, r0);
+});
+
+test('task：原句限長 200 字；超過 8 個任務丟最舊的；hello（重新連線）清掉狀態列', () => {
+  const c = createChat();
+  c.handle(task({ intent: '句'.repeat(500) }), T0);
+  assert.equal(c.snapshot().tasks[0].intent.length, 200);
+  for (let id = 8; id <= 15; id++) c.handle(task({ task_id: id, intent: `第${id}件` }), T0);   // 連同 7 共 9 個
+  assert.deepEqual(c.snapshot().tasks.map(t => t.task_id), [8, 9, 10, 11, 12, 13, 14, 15]);
+  const r = c.snapshot().rev;
+  c.handle({ type: 'hello', paused: false, remaining_s: 0 }, T0 + 1);
+  assert.deepEqual(c.snapshot().tasks, []);
+  assert.equal(c.snapshot().rev, r + 1);
 });

@@ -34,6 +34,7 @@ def _isolate_router(request, monkeypatch, tmp_path):
     monkeypatch.setattr(normalize, "NORMALIZE_LOG", tmp_path / "logs" / "normalize.jsonl")
     monkeypatch.setattr(config, "LATENCY_LOG", tmp_path / "logs" / "latency.jsonl")
     monkeypatch.setattr(config, "COMMAND_LOG", tmp_path / "logs" / "commands.jsonl")
+    monkeypatch.setattr(config, "TASK_LOG", tmp_path / "logs" / "tasks.jsonl")
     monkeypatch.setattr(config, "EMOTION_MODEL_DIR", tmp_path / "no_emotion_model")  # 不依賴這台電腦有沒有情緒模型（test_emotion_va 自己設）
     emotion_va.reset()
     if request.node.get_closest_marker("live") is None and not real_cloud:

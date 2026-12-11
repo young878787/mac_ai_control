@@ -16,6 +16,7 @@ from mac_ai.router.tasks import Task, TaskEvent
 
 FIXED_OK = "✅ 背景完成"
 FIXED_FAIL = "❌ 背景沒完成"
+NARRATION_SCENES = ("progress", "slow", "result", "failure", "empty", "unmet", "merged")  # narration 事件的 scene（desktop/shared/contract.js 鏡像）
 _TERMINAL_SCENES = frozenset({"result", "failure", "empty", "unmet"})
 _MERGE_WORDS = {"progress": "卡了一下", "slow": "還沒好", "result": "成了", "failure": "沒成"}
 

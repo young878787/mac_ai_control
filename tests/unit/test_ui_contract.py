@@ -2,9 +2,10 @@
 import ast
 import inspect
 import re
+import typing
 
 from mac_ai import config, ui_bus
-from mac_ai.router import pipeline
+from mac_ai.router import narrator, pipeline, tasks
 
 CONTRACT = (config.ROOT / "desktop" / "shared" / "contract.js").read_text(encoding="utf-8")
 
@@ -39,6 +40,18 @@ def test_expand_reasons_match_pipeline():
                 if isinstance(n, ast.Return) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)}
     assert returned, "expand_reason 沒有回傳字串常數，測試失效"
     assert set(_js_array("EXPAND_REASONS")) == returned
+
+
+def test_narration_scenes_match_narrator():
+    assert _js_array("NARRATION_SCENES") == list(narrator.NARRATION_SCENES)
+
+
+def test_task_states_match_tasks():
+    assert _js_array("TASK_STATES") == list(typing.get_args(tasks.State))
+
+
+def test_task_terminal_states_match_tasks():
+    assert set(_js_array("TASK_TERMINAL_STATES")) == set(tasks.TERMINAL)
 
 
 def test_html_input_limits_match_contract():
