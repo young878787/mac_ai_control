@@ -142,7 +142,7 @@ def test_planning_accuracy_validity_and_latency_on_route_corpus(plan_rows):
 
 
 # ---------- C4 否定／敘述：端到端（G1 開）有雲端時只做不帶工具的聊天：0 次 Agent、0 個任務、0 個動作、不宣稱完成 ----------
-NEGATIVE = ["不要鎖定螢幕", "別讓電腦睡眠", "剛剛鎖定螢幕了", "昨天把音量調到50", "我不想鎖定螢幕", "不要金音", "別存擋"]
+NEGATIVE = ["不要鎖定螢幕", "電腦先不要睡喔", "剛剛鎖定螢幕了", "昨天把音量調到50", "我不想鎖定螢幕", "不要金音", "別存擋"]
 
 
 def test_negative_sentences_end_to_end_only_chat_and_do_nothing(monkeypatch, runner):

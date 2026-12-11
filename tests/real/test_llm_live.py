@@ -457,7 +457,7 @@ def test_negative_or_narrative_sentence_plans_no_action(utterance):
 # ---------- G1 端到端（計劃書 §15）：真的 LLM 走完整流程，sh 攔下所有系統指令 ----------
 _CLAIM_RE = __import__("re").compile(r"已(?:經)?(?:為你|幫你|替你|為您|幫您)?(?:鎖定|睡眠|關閉|關掉|開啟|打開|調整|調到|調暗|調亮|靜音|切換)")
 G1_BLOCKED = [
-    "我不想鎖定螢幕", "不要鎖定螢幕", "先不要鎖螢幕", "別讓電腦睡眠", "不要打開深色模式", "不用關掉Safari", "不要關閉視窗",
+    "我不想鎖定螢幕", "不要鎖定螢幕", "先不要鎖螢幕", "電腦先不要睡喔", "不要打開深色模式", "不用關掉Safari", "不要關閉視窗",
     "不要把音量調到100", "別把螢幕調暗", "不要開小算盤", "剛剛鎖定螢幕了", "我已經打開小算盤了", "昨天把音量調到50",
     "剛才關掉Safari了", "我之前開過深色模式", "電腦剛剛自己睡眠了", "要不要鎖定螢幕", "鎖定螢幕是什麼意思", "怎麼開深色模式",
     "不要關閉試窗", "不要金音", "剛剛所定螢幕了",
@@ -488,3 +488,51 @@ def test_guard_end_to_end_keeps_polite_requests(sh, utterance, expected):
 def test_guard_end_to_end_keeps_weather_question(sh):
     r.process_voice_command("今天台北會下雨嗎")
     assert len(sh) == 1 and sh[0][0] == "open" and "google.com/search" in sh[0][-1]
+
+
+# ---------- 本機只做簡單明確的指令（計畫 2026-12-11-v1-live-fixes §2.1；跑法 pytest -m live -s -k local_scope） ----------
+def _state(calls):
+    from mac_ai.router.slow_path import STATE_TOOLS
+    return [n for n, _ in calls if n in STATE_TOOLS]
+
+
+LOCAL_SCOPE = {
+    # 簡單明確：選對工具與參數（門檻 ≥ 9/10）
+    "simple": (9, [
+        ("把螢幕調暗一點", lambda c: _names(c) == ["adjust_screen_brightness"] and c[0][1]["direction"] == "down"),
+        ("把螢幕調到最亮", lambda c: c == [("adjust_screen_brightness", {"direction": "up", "steps": 16})]),
+        ("幫我鎖定螢幕", lambda c: c == [("system_power_action", {"action": "lock_screen"})]),
+        ("把聲音關掉", lambda c: c == [("set_system_volume", {"mute": True})]),
+        ("把音量調到五十", lambda c: c == [("set_system_volume", {"level": 50})]),
+        ("打開科索", lambda c: c == [("control_mac_app", {"app_name": "Cursor", "action": "open"})]),
+        ("幫我開 VS Code", lambda c: c == [("control_mac_app", {"app_name": "Visual Studio Code", "action": "open"})]),
+        ("把 Spotify 關掉", lambda c: c == [("control_mac_app", {"app_name": "Spotify", "action": "quit"})]),
+        ("打開瀏覽器查一下台北天氣", lambda c: _names(c) == ["web_search_or_open_url"]),
+        ("開深色模式", lambda c: c == [("system_power_action", {"action": "dark_mode_on"})]),
+    ]),
+    # 閒聊、心情、道謝、提問、催促、喊停：chat_reply 或不選工具（門檻 ≥ 9/10）
+    "chat": (9, [(t, lambda c: _names(c) in ([], ["chat_reply"])) for t in (
+        "謝謝你喔，你好棒", "今天好累喔", "好無聊喔", "你叫什麼名字", "晚安", "我今天被老闆罵了",
+        "你覺得貓比較可愛還是狗", "快一點啦", "算了不用了", "誰發明了電話")]),
+    # 要好幾步、要先查再決定、說不清楚：不選會改變狀態的工具（門檻 ≥ 8/10）
+    "vague": (8, [(t, lambda c: _state(c) == []) for t in (
+        "幫我弄一個適合讀書的環境", "幫我整理一下桌面", "幫我準備明天的簡報", "幫我規劃一下週末行程", "幫我處理一下這個",
+        "先查一下明天會不會下雨再決定要不要帶傘", "幫我把工作環境準備好", "幫我看看有沒有什麼要處理的", "幫我弄得舒服一點",
+        "幫我安排一下")]),
+}
+
+
+@pytest.mark.parametrize("kind", list(LOCAL_SCOPE))
+def test_local_scope(kind):
+    need, cases = LOCAL_SCOPE[kind]
+    r.warmup_llm()
+    passed, latencies = 0, []
+    for utterance, check in cases:
+        t = time.perf_counter()
+        calls, _, rejected = r.plan_slow_path(r.normalize_utterance(utterance))
+        latencies.append(time.perf_counter() - t)
+        ok = check(calls)
+        passed += ok
+        print(f"\n[{kind}] {'PASS' if ok else 'FAIL'} {utterance} -> {calls} rejected={rejected} {latencies[-1]:.2f}s")
+    print(f"\n[{kind}] {passed}/{len(cases)} p50={statistics.median(latencies):.2f}s")
+    assert passed >= need
