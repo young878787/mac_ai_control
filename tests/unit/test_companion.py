@@ -72,7 +72,7 @@ def test_message_follows_the_spec_order():
     assert msg.splitlines() == [
         "稍早，使用者說「今天好累喔」，它回了「哼，誰叫你不好好休息。」。",
         "剛剛背景裡「打開 Chrome」那件事收工了，那時打開了 Google Chrome。",
-        "現在背景裡，「幫我整理巴哈熱門」那件事做到第 2 步（共 3 步），已經過了 6 秒。",
+        "現在背景裡，「幫我整理巴哈熱門」那件事正在做第 2 步（共 3 步），已經過了 6 秒。",
         "使用者剛剛說：「好無聊喔」。",
         companion.SCENES["reply"],
         "它現在心情不好不壞，有力氣鬥嘴，但沒打算沒完沒了。它直覺對方這句聽起來有點悶，這種事放在心裡就好。上一次它用「哼」開場，同一招再用就遜了。",
@@ -97,7 +97,7 @@ def test_fact_lines_say_how_the_task_ended(status, expect):
 @pytest.mark.parametrize("item, line", [
     ({"intent": "a", "step": None, "elapsed_s": 1.6, "state": "running"}, "現在背景裡，「a」那件事還在想要怎麼做，已經過了 1 秒。"),
     ({"intent": "a", "step": None, "elapsed_s": 0, "state": "queued"}, "現在背景裡，「a」那件事還在排隊，已經過了 0 秒。"),
-    ({"intent": "a", "step": (1, 2), "elapsed_s": 3, "state": "running"}, "現在背景裡，「a」那件事做到第 1 步（共 2 步），已經過了 3 秒。"),
+    ({"intent": "a", "step": (1, 2), "elapsed_s": 3, "state": "running"}, "現在背景裡，「a」那件事正在做第 1 步（共 2 步），已經過了 3 秒。"),
 ])
 def test_board_lines_match_the_board(item, line):
     assert companion.board_lines([item]) == [line]

@@ -11,7 +11,7 @@ from mac_ai.router.actions import run_tool
 from mac_ai.router.answer_tools import today_taipei
 from mac_ai.router.cloud_client import CloudError
 from mac_ai.router.exec_context import _FAIL_PREFIXES, ExecContext, front_context
-from mac_ai.router.fast_path import _NARR_RE, _NEG_RE, FastPathMatcher, Match, answer_mode, canonicalize_clause
+from mac_ai.router.fast_path import _NARR_RE, _NEG_RE, FastPathMatcher, Match, canonicalize_clause
 from mac_ai.router.lexicon import QUERY_CUES, _OPEN, _alias_index, _alt, _compact, build_hint_lines, project_index
 from mac_ai.router.llm_client import LLMError, _llm, reset_llm_breaker
 from mac_ai.router.query_intent import explicit_open, has_action_cue, verify_query
@@ -35,7 +35,6 @@ _SEARCH_INTENT_RE = re.compile(_alt(QUERY_CUES["search_intent"]), re.IGNORECASE)
 _URL_RE = re.compile(r"^(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[/?#]\S*)?$", re.IGNORECASE)
 
 
-_WEB_TOOLS = ("web_answer", "web_search_or_open_url", "site_search")  # 開網頁或回答由原句決定的幾個工具（validate_calls）
 
 # 『打開 YouTube』『上 YouTube』『去 GitHub』：句子明說了詞庫裡的網站、也有開啟的動詞，模型給的網址又屬於那個網站時，放行並改成網站首頁
 # （實測雲端對這類說法都回正確的網址，卻被 _search_intent_error 全部擋下：9 種說法 0 通過）。改成首頁而不用模型的網址：模型可能編出深層連結
@@ -243,16 +242,15 @@ def build_user_message(utterance: str, local_miss: Optional[dict] = None, front:
 
 def validate_calls(tool_calls: list, utterance: str, local_miss: Optional[dict], meta: Optional[dict],
                    targets: Set[str], schemas: Optional[dict] = None,
-                   blocked: Optional[Set[str]] = None, agent: bool = False) -> Tuple[List[Tuple[str, dict]], List[str], List[str]]:
-    """模型回傳的 tool_calls（本機、雲端共用）→ (通過驗證的 [(工具, 參數)], 被拒絕的原因, 導向本機的紀錄)。
-    依序：格式 → validate_tool_call → 對象守門 → 搜尋意圖守門 → 轉交時用原話 → 本機優先導向 → 工具名稱封鎖。
-    blocked：這一句 fastpath 用過的工具（雲端才傳，見 fastpath_tools）；同類（_SAME_KIND）也算。被封鎖的不執行、不算拒絕，記在 meta["cloud_blocked"]。
-    schemas：雲端工具的 schema（背景 Agent 傳 agent_schemas：多了 front_action、site_search、dark_mode；有搜尋金鑰時再多 web_answer）；site_search 通過後換成本機的 context_search 執行。
-    開網頁或回答由原句決定、不由模型決定（answer_mode，計畫 §4.1）：模型呼叫 web_answer 但原句明說要看畫面 → 改成開網頁；
-    模型要開網頁搜尋（web_search_or_open_url、site_search）但原句是在問事情，而且這次有 web_answer → 改成 web_answer。query 沿用模型給的。
-    agent（背景 Agent，計畫 §3.2「查與開」）：不做上面的雙向改寫，改成——web_answer 照用；開網頁類只有原句明說要開（explicit_open）才開，
-    明說要開本身就算搜尋意圖，網址只放行原句字面出現的與原句說的詞庫網站首頁；沒明說開 → 改成 web_answer（沒有搜尋金鑰則照舊規則：搜尋意圖守門、網站首頁）；
+                   blocked: Optional[Set[str]] = None) -> Tuple[List[Tuple[str, dict]], List[str], List[str]]:
+    """模型回傳的 tool_calls → (通過驗證的 [(工具, 參數)], 被拒絕的原因, 導向的紀錄)。兩個呼叫端：本機規劃（schemas=None，本機 TOOLS_SCHEMA）
+    與背景 Agent 的 PREFLIGHT（schemas=agent_schemas：多了 front_action、site_search、dark_mode；有搜尋金鑰時再多 web_answer）。
+    依序：格式 → validate_tool_call → 對象守門 →（Agent）查與開 → 搜尋意圖守門 → 轉交時用原話 →（本機）本機優先導向 → 工具名稱封鎖。
+    blocked：這一句 fastpath 用過的工具（Agent 才傳，見 fastpath_tools）；同類（_SAME_KIND）也算。被封鎖的不執行、不算拒絕，記在 meta["cloud_blocked"]。
+    Agent 的查與開（計畫 §3.2）：web_answer 照用；開網頁類只有原句明說要開（explicit_open）才開，明說要開本身就算搜尋意圖，
+    網址只放行原句字面出現的與原句說的詞庫網站首頁；沒明說開 → 改成 web_answer（沒有搜尋金鑰則照舊規則：搜尋意圖守門、網站首頁）；
     不導回本機；回傳 Agent 的工具名稱（dark_mode、site_search 不換成本機名稱，執行時才換）"""
+    agent = schemas is not None
     calls: List[Tuple[str, dict]] = []
     rejected: List[str] = []
     reroutes: List[str] = []
@@ -295,14 +293,6 @@ def validate_calls(tool_calls: list, utterance: str, local_miss: Optional[dict],
                 reroutes.append(f"[Agent 導向] 沒說開，改背景查：{name}「{clean['query']}」→ web_answer")
                 name = "web_answer"
             # 沒有搜尋金鑰（不能背景查）：照下面的舊規則（搜尋意圖守門、說到的網站首頁、轉交用原話；使用者 2026-12-11 定）
-        elif not err and name in _WEB_TOOLS and schemas and "web_answer" in schemas and not agent:
-            mode = answer_mode(utterance)
-            if name == "web_answer" and mode == "open":
-                name = "web_search_or_open_url"
-                reroutes.append(f"[Answer 導向] web_answer「{clean['query']}」→ 開網頁（原句要看畫面）")
-            elif name != "web_answer" and mode == "answer":
-                reroutes.append(f"[Answer 導向] {name}「{clean['query']}」→ web_answer（原句是在問事情）")
-                name = "web_answer"
         if not err and name == "web_search_or_open_url" and not agent_open:
             err = _search_intent_error(utterance, clean["query"])
             home = site_open_home(utterance, clean["query"]) if err else None  # 只放寬原本會拒絕的；原本放行的（有搜尋字詞、字面網址）維持不變
@@ -330,9 +320,8 @@ def validate_calls(tool_calls: list, utterance: str, local_miss: Optional[dict],
                 if meta is not None:
                     meta["intent"] = local.intent.to_log()
                 continue
-        target = cloud_client.CLOUD_TOOL_TARGETS.get(name, name)
-        if allowed(func.get("name", ""), name, target):
-            calls.append((name if agent else target, clean))
+        if allowed(func.get("name", ""), name, cloud_client.CLOUD_TOOL_TARGETS.get(name, name)):
+            calls.append((name, clean))  # 本機的工具名稱本來就是執行名稱；Agent 的別名（site_search、dark_mode）執行時才換
     return calls, rejected, reroutes
 
 
@@ -557,7 +546,7 @@ def agent_preflight(info: dict, calls: List[Tuple[str, dict]]) -> agent.Prefligh
             continue
         meta: dict = {}
         passed, rej, reroutes = validate_calls([{"function": {"name": name, "arguments": args}}], info["utterance"], info.get("local_miss"),
-                                               meta, info.get("targets") or set(), schemas, info.get("blocked"), agent=True)
+                                               meta, info.get("targets") or set(), schemas, info.get("blocked"))
         if not rej and info.get("guard") == "info_question" and \
                 any(cloud_client.CLOUD_TOOL_TARGETS.get(n, n) in STATE_TOOLS for n, _ in passed):
             rej = [f"{name} 被略過：提問句不執行會改變狀態的動作"]

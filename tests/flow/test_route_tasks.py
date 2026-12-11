@@ -147,7 +147,7 @@ def test_s19_status_asks_chat_and_never_the_agent(cloud, silent, ran, runner):
     (step,) = out["steps"]
     assert step["kind"] == "task" and step["task_control"] == "status" and out["replies"] == ["第 1 步弄完了啦，催什麼"]
     assert len(script.bodies["agent"]) == 1 and _scenes(script) == ["opening", "status"]
-    assert f"「{BRIGHT}」那件事做到第 1 步（共 2 步）" in script.bodies["chat"][1]["messages"][1]["content"]
+    assert f"「{BRIGHT}」那件事正在做第 2 步（共 2 步）" in script.bodies["chat"][1]["messages"][1]["content"]
 
 
 def test_s20_cancel_stops_the_task_and_no_terminal_narration(cloud, silent, ran, runner):

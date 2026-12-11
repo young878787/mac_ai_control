@@ -7,7 +7,7 @@ import pytest
 
 from mac_ai.router import memory
 from mac_ai.router.tasks import (BOARD_PRIORITY, MEMORY_PRIORITY, PROMISES_PRIORITY, EventBus, IllegalTransition, Promises,
-                                 TaskManager, board_hook, memory_hook)
+                                 TaskManager, board_hook, memory_hook, shown_step)
 from support.clock import Clock
 
 pytestmark = pytest.mark.unit
@@ -43,9 +43,18 @@ def test_each_transition_updates_the_board_once_then_emits_once(rig, clock):
     tm.transition(task, "running", "planned", step=(0, 3))
     tm.transition(task, "running", "step", step=(1, 3), tool="site_search", fact="打開了網頁搜尋")
     assert _kinds(seen) == ["created", "planned", "step"] and len(boards) == 3
-    assert boards[-1] == [{"task_id": 1, "intent": "幫我整理巴哈熱門", "state": "running", "step": (1, 3), "elapsed_s": 2.0}]
+    assert boards[-1] == [{"task_id": 1, "intent": "幫我整理巴哈熱門", "state": "running", "step": (2, 3), "elapsed_s": 2.0}]  # 給人看的是正在做的那一步
     assert seen[-1].fact == "打開了網頁搜尋" and seen[-1].tool == "site_search" and seen[-1].t == 102.0
     assert seen[-1].salience == 0.2
+
+
+@pytest.mark.parametrize("step,state,shown", [
+    ((0, 3), "running", (1, 3)), ((1, 3), "slow", (2, 3)), ((3, 3), "running", (3, 3)),  # 進行中：正在做下一步，不超過總數
+    ((3, 3), "succeeded", (3, 3)), ((2, 3), "failed", (2, 3)), ((1, 3), "cancelled", (1, 3)),  # 終態：最後做的那一步
+    (None, "running", None), ((0, 0), "running", (0, 0)),
+])
+def test_shown_step_is_the_step_in_progress(step, state, shown):
+    assert shown_step(step, state) == shown
 
 
 @pytest.mark.parametrize("path", [["succeeded", "running"], ["failed", "slow"], ["cancelled", "cancelled"], ["queued", "created"]])
@@ -294,7 +303,7 @@ def test_board_hook_sends_visible_tasks_and_logs_every_event_with_home_hidden(ri
     tm.attach_promise(hidden.id, frozenset({"front_action"}))
     assert [s["task_id"] for s in sent] == [task.id, task.id]  # 投機任務、unmet 不送 UI
     assert sent[-1] == {"type": "task", "task_id": task.id, "intent": "打開 ~/報告".replace("~", str(Path.home())), "state": "running",
-                        "step": [1, 2], "fact": "打開了 Safari", "elapsed_s": 1.2}
+                        "step": [2, 2], "fact": "打開了 Safari", "elapsed_s": 1.2}
     lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
     assert [x["kind"] for x in lines] == ["created", "created", "step", "empty", "unmet"]
     assert str(Path.home()) not in log.read_text(encoding="utf-8") and lines[2]["intent"] == "打開 ~/報告"

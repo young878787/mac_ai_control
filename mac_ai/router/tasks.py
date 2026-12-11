@@ -174,10 +174,10 @@ class TaskManager:
             return [t for t in self._tasks.values() if not t.done and t.visible]
 
     def board(self) -> List[dict]:
-        """即時看板快照（給 Chat 的 user 訊息與 UI）：{task_id, intent, state, step, elapsed_s}"""
+        """即時看板快照（給 Chat 的 user 訊息與 UI）：{task_id, intent, state, step（shown_step）, elapsed_s}"""
         now = self.clock()
         with self._lock:
-            return [{"task_id": t.id, "intent": t.intent, "state": t.state, "step": t.step, "elapsed_s": now - t.created_t}
+            return [{"task_id": t.id, "intent": t.intent, "state": t.state, "step": shown_step(t.step, t.state), "elapsed_s": now - t.created_t}
                     for t in self._tasks.values() if not t.done and t.visible]
 
     def forget_done(self) -> None:
@@ -188,6 +188,13 @@ class TaskManager:
     def _event(self, task: Task, kind: str, tool: Optional[str], fact: Optional[str], salience: Optional[float] = None) -> TaskEvent:
         return TaskEvent(task.id, task.intent, task.state, kind, task.step, tool, fact,
                          SALIENCE.get(kind, 1.0) if salience is None else salience, self.clock())
+
+
+def shown_step(step: Optional[Tuple[int, int]], state: str) -> Optional[Tuple[int, int]]:
+    """給人看的步數 (正在做第幾步, 共幾步)。任務內部的 step 是 (做完幾步, 共幾步)：進行中顯示下一步，終態顯示最後做的那一步"""
+    if not step or not step[1] or state in TERMINAL:
+        return step
+    return min(step[0] + 1, step[1]), step[1]
 
 
 # ---------- 不依賴編排層的 Hook ----------
@@ -207,7 +214,7 @@ def board_hook(emit: Callable[[dict], None], log_path: Optional[Path] = None) ->
                 f.write(line + "\n")
         if task.visible and event.kind != "unmet":
             emit({"type": "task", "task_id": event.task_id, "intent": event.intent, "state": event.state,
-                  "step": list(event.step) if event.step else None, "fact": event.fact,
+                  "step": list(shown_step(event.step, event.state) or []) or None, "fact": event.fact,
                   "elapsed_s": round(event.t - task.created_t, 1)})
     return hook
 

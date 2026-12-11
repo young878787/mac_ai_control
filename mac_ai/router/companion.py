@@ -129,7 +129,7 @@ def fact_lines(actions: Sequence[dict], limit: int = 2) -> List[str]:
 
 
 def board_lines(board: Sequence[dict]) -> List[str]:
-    """即時看板：每件進行中的任務 {intent, step: (i, n) 或 None, elapsed_s, state}；沒有任務就不寫"""
+    """即時看板：每件進行中的任務 {intent, step: (正在做第 i 步, 共 n 步) 或 None, elapsed_s, state}；沒有任務就不寫"""
     out = []
     for b in board:
         intent, secs = _safe(b["intent"]), int(b.get("elapsed_s") or 0)
@@ -137,7 +137,7 @@ def board_lines(board: Sequence[dict]) -> List[str]:
         if b.get("state") == "queued":
             out.append(f"現在背景裡，「{intent}」那件事還在排隊，已經過了 {secs} 秒。")
         elif step and step[1]:
-            out.append(f"現在背景裡，「{intent}」那件事做到第 {step[0]} 步（共 {step[1]} 步），已經過了 {secs} 秒。")
+            out.append(f"現在背景裡，「{intent}」那件事正在做第 {step[0]} 步（共 {step[1]} 步），已經過了 {secs} 秒。")
         else:
             out.append(f"現在背景裡，「{intent}」那件事還在想要怎麼做，已經過了 {secs} 秒。")
     return out

@@ -187,16 +187,17 @@ flowchart TD
 
 階段：入口由比對階段（純函式）或雲端規劃決定；搜尋、回答與來源追問是執行階段（`command_worker` 執行緒）。決策見 [0022](../decisions/0022-web-answer.md)、[0023](../decisions/0023-query-routing.md)。
 
-兩條入口：會變的事實與查／找＋問句由 Fast Path 直接產生 `web_answer`（不經規劃）；其他問句在本機 LLM 升級到雲端後（`needs_cloud`），由雲端模型選；同一句已經開過搜尋頁時 `web_answer` 被封鎖（網路查詢類算同一個工具）。`match()` 不看金鑰，缺金鑰怎麼退回由 `web_answer` 執行時決定（見 I）。
+兩條入口：會變的事實與查／找＋問句由 Fast Path 直接產生 `web_answer`（不經規劃）；其他問句在本機 LLM 升級到雲端後（`needs_cloud`），由 `cloud_lanes` 的 answer 線或背景 Agent 選（Agent 沒明說要開的開網頁類一律改成 `web_answer`）；同一句已經開過搜尋頁時 `web_answer` 被封鎖（網路查詢類算同一個工具）。`match()` 不看金鑰，缺金鑰怎麼退回由 `web_answer` 執行時決定（見 I）。
 
 ```mermaid
 flowchart TD
     FastHit["Fast Path：會變的事實、查／找＋問句"] --> Brave
-    Question["Fast Path 沒命中、守門沒擋的問句<br/>本機 LLM 判斷不了才升級"] --> CloudPlan[["雲端規劃（工具含 web_answer）"]]
-    CloudPlan -- "只回文字、原句是會變的事實" --> Brave
-    CloudPlan -- "模型呼叫 web_answer" --> Validate{"validate_calls：answer_mode"}
-    Validate -- "原句明說要看畫面" --> OpenPage["改成 web_search_or_open_url → 開 Google 頁（照舊）"]
-    Validate -- "原句在問事情" --> Brave[["Brave 搜尋，只送 query（原句有「最近／今天／今年…」時加 freshness；近期沒結果就不過濾再搜一次）"]]
+    Question["Fast Path 沒命中、守門沒擋的問句<br/>本機 LLM 判斷不了才升級"] --> Lanes{"cloud_lanes"}
+    Lanes -- "本機只選 chat_reply、原句是會變的事實（answer 線）" --> Brave
+    Lanes -- "其他" --> AgentPlan[["背景 Agent 規劃（工具含 web_answer）"]]
+    AgentPlan -- "web_answer 或開網頁類" --> Validate{"validate_calls：查與開（explicit_open）"}
+    Validate -- "原句明說要開" --> OpenPage["web_search_or_open_url → 開 Google 頁"]
+    Validate -- "沒明說要開" --> Brave[["Brave 搜尋，只送 query（原句有「最近／今天／今年…」時加 freshness；近期沒結果就不過濾再搜一次）"]]
     Brave -- "失敗／逾時／沒有結果" --> Fallback["⚠️ 開 Google 搜尋頁"]
     Brave -- "摘錄" --> Answer[["第二次雲端呼叫（不帶工具）：依摘錄回答 1～2 句"]]
     Answer -- "失敗／逾時／查不到／被 max_tokens 截斷" --> Fallback

@@ -199,7 +199,7 @@ def test_case_1_chat_task_fast_status_thanks_and_reference(main_env):
     out = m.say("1-4")
     assert out["replies"] == [m.turns["1-4"].chat["status"]]
     assert m.bodies("agent") == [] and m.calls() == []
-    assert "那件事做到第 1 步（共 3 步）" in m.chat_user()
+    assert "那件事正在做第 2 步（共 3 步）" in m.chat_user()  # 做完 1 步 → 正在做第 2 步
 
     m.say("1-5")
     m.runner.finish()

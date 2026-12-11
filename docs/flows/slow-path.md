@@ -51,7 +51,7 @@ flowchart TD
   - `opening`：`LLMError`、`local_miss`、沒有任何 call（含全部被拒、被 `info_question` 丟光）→ 背景任務 `origin="agent"`＋Chat 開場。
 - **`slow_path.launch_agent`**（`reply_check`、`opening`，而且 `ctx.runner` 不是 None）：先 `ctx.runner.launch`（立刻回來；帶 `local_miss`、目前視窗、這一句做過的 `ctx.calls`、`blocked＝fastpath_tools(ctx)`、對象、`web`、守門結果、啟動時的前景 App），再 `chat_lane(場景, fallback＝NO_CLOUD_REPLY, launched=True)`；回覆的承諾交給 `TaskManager.attach_promise`，採用的開場算這個任務的一則旁白（`Narrator.note_spoken`）。`step["route"]="agent"`、`step["task_id"]`。前景不執行任何雲端規劃的工具；背景怎麼規劃、執行、講旁白見 `task_runner` 與計畫 §3～§5。
   - `slow_path.fastpath_tools`：這一句 `ctx.calls` 裡 Fast Path 與本機 LLM 呼叫過的工具名稱（成功或失敗；不含雲端自己執行的與 `chat_reply`）。
-- **背景 Agent 的實作**（`task_runner` 注入 `agent.ThinAgentFSM`，`info`＝`task.extra`）：`agent_plan`（`AGENT_SYSTEM_PROMPT`＋`agent_tools(web, origin)`、`AGENT_MAX_TOKENS`、`reasoning_effort` high；user 訊息＝`build_user_message`＋最近對話 `memory.STORE.render_agent`（工具歷程＋使用者原句，連啟動這一句最多 `AGENT_CHAT_CONTEXT_TURNS` 句，不含 Chat 回覆與旁白）＋本機已用過的工具＋今天日期）、`agent_preflight`（這個任務看不到的工具（`agent.visible_tools`，`origin="chat"` 的電源工具）整份拒絕；其餘每一步各自過 `validate_calls(agent=True)`＋提問守門）、`agent_fallback`（第一份計畫是空的：要看畫面補 `read_screen`；`origin="agent"` 的 `local_miss` 記「找不到」；會變的事實補 `web_answer`）、`agent_execute`（任務自己的 `ExecContext`，執行時才把 Agent 名稱換成本機名稱）、`narration_text`（旁白的 Chat）。
+- **背景 Agent 的實作**（`task_runner` 注入 `agent.ThinAgentFSM`，`info`＝`task.extra`）：`agent_plan`（`AGENT_SYSTEM_PROMPT`＋`agent_tools(web, origin)`、`AGENT_MAX_TOKENS`、`reasoning_effort` high；user 訊息＝`build_user_message`＋最近對話 `memory.STORE.render_agent`（工具歷程＋使用者原句，連啟動這一句最多 `AGENT_CHAT_CONTEXT_TURNS` 句，不含 Chat 回覆與旁白）＋本機已用過的工具＋今天日期）、`agent_preflight`（這個任務看不到的工具（`agent.visible_tools`，`origin="chat"` 的電源工具）整份拒絕；其餘每一步各自過 `validate_calls`（傳 `agent_schemas`）＋提問守門）、`agent_fallback`（第一份計畫是空的：要看畫面補 `read_screen`；`origin="agent"` 的 `local_miss` 記「找不到」；會變的事實補 `web_answer`）、`agent_execute`（任務自己的 `ExecContext`，執行時才把 Agent 名稱換成本機名稱）、`narration_text`（旁白的 Chat）。
 - **沒有雲端或雲端沒處理**：
   - 本機 `LLMError` → 拋出，由 `pipeline` 的 `_recover_slow_segment` 補救（與以前相同）。
   - 本機執行了 `chat_reply` 以外的動作 → 只回各動作的結果。
@@ -64,21 +64,21 @@ flowchart TD
 - 採用的 `reply` 文字寫進 Chat 對話軌道（`memory.STORE.add_chat_turn`）；fallback 不寫。
 - 沒有雲端、熔斷 → 回固定句，不呼叫本機模型（本機不聊天，[0037](../decisions/0037-three-tier-routing.md)）；fallback 是 `NO_CLOUD_REPLY` 時同時寫進結果（狀態算失敗）。
 
-## K. validate_calls（本機、雲端共用，依序）
+## K. validate_calls（本機規劃與背景 Agent 共用，依序）
 
 階段：執行階段（`command_worker` 執行緒），在規劃之後、執行之前。
 
 `blocked`（只有背景 Agent 傳）：工具名稱在這一句 fastpath 用過（網路查詢類 `web_search_or_open_url`、`site_search`／`context_search`、`federated_search`、`web_answer` 算同一個）就不執行，記在 `meta["cloud_blocked"]`，不算拒絕。檢查的是模型原本的名稱，以及改寫、本機導向之後真正要執行的名稱。
 
-`agent=True`（背景 Agent 的 PREFLIGHT）：不做 `answer_mode` 的雙向改寫、不導回本機；查與開：`web_answer` 照用，開網頁類只有原句明說要開（`query_intent.explicit_open`，只認動詞）才開（網址只放行原句字面出現的與說到的詞庫網站首頁），沒明說 → 有 `web_answer` 就改成它，沒有就照下面的舊規則（搜尋意圖守門、網站首頁、轉交用原話）；回傳 Agent 的工具名稱。
+兩個呼叫端：本機規劃（`schemas` 不傳，用本機 `TOOLS_SCHEMA`）與背景 Agent 的 PREFLIGHT（傳 `agent_schemas`，有傳就是 Agent 模式）。Agent 模式不導回本機；查與開：`web_answer` 照用，開網頁類只有原句明說要開（`query_intent.explicit_open`，只認動詞）才開（網址只放行原句字面出現的與說到的詞庫網站首頁），沒明說 → 有 `web_answer` 就改成它，沒有就照下面的舊規則（搜尋意圖守門、網站首頁、轉交用原話）；回傳 Agent 的工具名稱。
 
 1. 格式／JSON
 2. `validate_tool_call(schemas)`：唯一的信任邊界（未知工具或參數、缺必填、型別錯、enum 不符一律拒絕；App 必須在詞庫或已安裝清單；專案只從白名單解析）
 3. `target_error`：句子有代名詞時，對象必須可以追溯
-4. 有 `web_answer`（雲端且有搜尋金鑰）時，依原句的 `answer_mode` 改寫：`web_answer` 但原句要看畫面 → `web_search_or_open_url`；`web_search_or_open_url`／`site_search` 但原句是在問事情 → `web_answer`（query 沿用）；之後的守門用改寫後的工具
+4. （Agent）查與開，見上；之後的守門用改寫後的工具
    `web_search_or_open_url`：`_search_intent_error`；被拒時，`site_open_home` 可以放寬成網站首頁
 5. `front_action`：句子說關閉時不得是 `minimize`
 6. `site_search`：`_search_intent_error`
 7. `local_miss` 時，query 換成原話
-8. 沒有 `local_miss` 的搜尋：`_local_reroute`（本機優先導向）
-9. `CLOUD_TOOL_TARGETS`（`site_search` → `context_search`）
+8. （本機）沒有 `local_miss` 的搜尋：`_local_reroute`（本機優先導向）
+9. 工具名稱封鎖（`CLOUD_TOOL_TARGETS` 的本機名稱也算）；回傳模型的名稱，Agent 的別名（`site_search` → `context_search`、`dark_mode` → `system_power_action`）在 `agent_execute` 才換

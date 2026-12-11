@@ -280,7 +280,8 @@ def test_agent_dark_mode_runs_the_local_power_tool_and_shares_its_block():
     from support.llm import tc
     call = [tc("dark_mode", {"action": "dark_mode_on"})]
     calls, rejected, _ = slow_path.validate_calls(call, "開深色模式", None, None, set(), cloud_client.agent_schemas(True))
-    assert calls == [("system_power_action", {"action": "dark_mode_on"})] and rejected == []
+    assert calls == [("dark_mode", {"action": "dark_mode_on"})] and rejected == []  # 驗證回 Agent 的名稱，執行時才換
+    assert cloud_client.CLOUD_TOOL_TARGETS["dark_mode"] == "system_power_action"
     meta: dict = {}
     calls, _, _ = slow_path.validate_calls(call, "開深色模式", None, meta, set(), cloud_client.agent_schemas(True), {"system_power_action"})
     assert calls == [] and meta["cloud_blocked"] == ["dark_mode"]  # 這一句 Fast Path 用過本機同名工具 → 封鎖
