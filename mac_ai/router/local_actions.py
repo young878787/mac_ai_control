@@ -5,12 +5,12 @@ from mac_ai.router.answer_tools import get_weather, open_source, remember_home, 
 from mac_ai.router.find_tools import federated_search, find_file, open_folder, pick_choice
 from mac_ai.router.front_tools import context_search, front_action
 from mac_ai.router.music_tools import music_feedback, music_replace, music_top, play_media
-from mac_ai.router.system_tools import volume_step
+from mac_ai.router.system_tools import keep_awake, volume_step
 
 LOCAL_TOOLS.update({
     "open_folder": open_folder, "find_file": find_file, "pick_choice": pick_choice,
     "context_search": context_search, "front_action": front_action, "play_media": play_media,
     "music_replace": music_replace, "music_feedback": music_feedback, "music_top": music_top, "get_weather": get_weather,
     "remember_home": remember_home, "web_answer": web_answer, "open_source": open_source, "federated_search": federated_search,
-    "volume_step": volume_step,
+    "volume_step": volume_step, "keep_awake": keep_awake,
 })

@@ -1,10 +1,12 @@
 """系統與 App 工具：開關 App、音量、亮度、深色模式／睡眠／鎖定、開專案。LLM 看得到（TOOLS_SCHEMA）；
-volume_step 例外：本機工具（local_actions 登錄），只有 Fast Path 呼叫。"""
+volume_step、keep_awake 例外：本機工具（local_actions 登錄），只有 Fast Path 呼叫。"""
 import os
 import re
+import subprocess
+from datetime import datetime, timedelta
 from typing import Optional
 
-from mac_ai.config import VOLUME_STEP
+from mac_ai.config import KEEP_AWAKE_MAX_MINUTES, VOLUME_STEP
 from mac_ai.router.exec_context import EXTERNAL_TIMEOUT_S
 from mac_ai.router.lexicon import MAC_APP_ALIASES, project_index, resolve_project
 from mac_ai.router.proc import _run
@@ -115,3 +117,50 @@ def open_project(project_name: str, editor: Optional[str] = None) -> str:
     target = editor or "Visual Studio Code"
     ok, err = _run(["open", "-a", target, path], EXTERNAL_TIMEOUT_S)
     return f"✅ 已用 {target} 開啟專案：{name}" if ok else f"❌ 開啟專案失敗：{name}（{err}）"
+
+
+# ---- 防止睡眠（計畫 docs/plans/active/2026-12-11-v1-live-fixes.md §2.5）----
+_awake: Optional[subprocess.Popen] = None  # 目前的 caffeinate；command_worker 單執行緒，不用鎖
+
+
+def _spawn_caffeinate(seconds: int) -> subprocess.Popen:
+    """背景執行 caffeinate（不卡 command_worker）：-d 螢幕、-i 系統都不睡，-t 秒數後自己結束，-w 助手結束時一起結束"""
+    return subprocess.Popen(["caffeinate", "-d", "-i", "-t", str(seconds), "-w", str(os.getpid())],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _stop_awake() -> bool:
+    """結束目前的 caffeinate；原本有在跑回 True"""
+    global _awake
+    proc, _awake = _awake, None
+    if proc is None or proc.poll() is not None:
+        return False
+    proc.terminate()
+    try:
+        proc.wait(timeout=EXTERNAL_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    return True
+
+
+def _duration_text(minutes: int) -> str:
+    h, m = divmod(minutes, 60)
+    return "".join([f"{h} 小時" if h else "", " " if h and m else "", f"{m} 分鐘" if m else ""])
+
+
+def keep_awake(minutes: int, ctx=None) -> str:
+    """讓電腦保持清醒 minutes 分鐘（0＝提前結束、恢復自動睡眠）；再說一次就先結束舊的再重新計時，上限 KEEP_AWAKE_MAX_MINUTES。
+    本機工具：不在 TOOLS_SCHEMA，LLM 叫不到；ctx 只是為了符合本機工具的呼叫方式"""
+    global _awake
+    was = _stop_awake()
+    if minutes <= 0:
+        return "✅ 電腦恢復自動睡眠" if was else "⏭️ 本來就沒有在防止睡眠"
+    capped = minutes > KEEP_AWAKE_MAX_MINUTES
+    minutes = min(minutes, KEEP_AWAKE_MAX_MINUTES)
+    try:
+        _awake = _spawn_caffeinate(minutes * 60)
+    except OSError as e:
+        return f"❌ 防止睡眠失敗（{e}）"
+    until = (datetime.now() + timedelta(minutes=minutes)).strftime("%H:%M")
+    note = f"，最長只能 {_duration_text(KEEP_AWAKE_MAX_MINUTES)}" if capped else ""
+    return f"✅ 電腦會保持清醒到 {until}（{_duration_text(minutes)}{note}）"

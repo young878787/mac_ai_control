@@ -27,6 +27,8 @@ VISION_TIMEOUT_S = 30.0
 WARMUP_TIMEOUT_S = 60.0  # 首次載入較慢
 BREAKER_COOLDOWN_S = 30.0  # LLM 連不上之後，這段時間內不再嘗試
 VOLUME_STEP = 10  # 「大聲一點／小聲一點」一次調整的系統音量（百分點，0～100）
+KEEP_AWAKE_DEFAULT_MINUTES = 60  # 「別讓電腦睡眠」沒說時長時保持清醒多久（使用者 2026-12-11 定）
+KEEP_AWAKE_MAX_MINUTES = 480  # 說的時長超過就用這個（8 小時）
 
 # --- 雲端模型（LiteLLM proxy，OpenAI 相容）。端點、模型、金鑰在 .env（AI_API_URL／AI_MODEL／AI_API_KEY），見 env_value
 ENV_PATH = ROOT / ".env"  # 不入版控；程式只讀不寫。範本是 .env.example

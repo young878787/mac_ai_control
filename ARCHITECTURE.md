@@ -42,7 +42,7 @@ main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
 | `mac_ai/router/fast_path.py` | `canonicalize_clause`、安全守門、各類 regex 規則 `_r_*`；天氣、搜尋、找的規則呼叫 `classify_query`，由 `_route_query` 換成動作；`answer_mode()`（包裝 `query_intent.answer_mode_of`）；回傳只有資料的 `Match`（要呼叫的工具與參數，帶 `query`＝分類結果），由 `pipeline` 執行 |
 | `mac_ai/router/query_intent.py` | 查詢分類的唯一一處（[0023](docs/decisions/0023-query-routing.md)）：`classify_query` → `QueryIntent`（target knowledge／local／either、mode show／answer、evidence…），會變的事實 `verify_query`、開網頁或回答 `answer_mode_of`、「我住 X」`_home_city`、冷啟動後的縣市回答 `parse_city_reply`（[0024](docs/decisions/0024-home-city-and-answer-timeout.md)）；詞表在詞庫 `query_cues`；**純函式，不碰網路、LLM、子程序、資料庫、前景** |
 | `mac_ai/router/domain.py` | 第一層：範圍判斷（App／專案／資料夾／檔案／網頁），**純函式、無副作用** |
-| `mac_ai/router/local_actions.py` | 第二層的入口：載入時把下面各功能模組的本機工具登錄進 `actions.LOCAL_TOOLS`（LLM 看不到；含 `system_tools.volume_step`）；`pipeline`、`slow_path` 在頂層 import 它 |
+| `mac_ai/router/local_actions.py` | 第二層的入口：載入時把下面各功能模組的本機工具登錄進 `actions.LOCAL_TOOLS`（LLM 看不到；含 `system_tools.volume_step`、`system_tools.keep_awake`）；`pipeline`、`slow_path` 在頂層 import 它 |
 | `mac_ai/router/find_tools.py` | 找東西：開資料夾、檔案搜尋 `find_file`（`mdfind`、範圍與危險檔規則）、選擇清單 `pick_choice`、聯合搜尋 `federated_search`（mdfind 與 Brave 並行、合併清單、讀寫常搜名詞統計）與 `record_explicit_search` |
 | `mac_ai/router/front_tools.py` | 前景視窗的工具：站內搜尋 `context_search`、常用功能 `front_action`（詞庫 `app_shortcuts`）；播放控制在前景不支援時交給 `music_tools` 控制背景音樂，成功後寫控制事件 |
 | `mac_ai/router/music_tools.py` | 音樂：點歌 `play_media`、開啟／重複使用 YouTube 合輯分頁（`open_music_video`：一支 osascript 找含 `list=RD` 的分頁並改網址，沒有才 `open -a` 開新分頁）、背景音樂控制（`_background_control`）、控制事件（`_record_control`）、`music_replace`、`music_feedback`、`music_top` |
@@ -76,7 +76,7 @@ main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
 | `mac_ai/router/tools.py` | `TOOLS_SCHEMA`（LLM 看得到的工具）與 `validate_tool_call`（唯一信任邊界） |
 | `mac_ai/router/actions.py` | 工具的分派：`AVAILABLE_FUNCTIONS`（`TOOLS_SCHEMA` 的工具）、`LOCAL_TOOLS`、`_dispatch`（記住剛開的瀏覽器／編輯器與網頁、前置失敗就略過）、`run_tool` |
 | `mac_ai/router/exec_context.py` | 執行基礎：`ExecContext`、前景的讀取（`front_context`／`front_app`／`front_site`，用到才讀、同句快取）、`mark_page`、外部指令逾時 `EXTERNAL_TIMEOUT_S`／`POLL_TIMEOUT_S`；不引用任何工具 |
-| `mac_ai/router/system_tools.py`、`browser_tools.py` | `TOOLS_SCHEMA` 的系統工具（開關 App、音量、亮度、深色模式／睡眠／鎖定、開專案；另有本機工具 `volume_step`：相對調整音量，只有 Fast Path 呼叫）與瀏覽器工具（開網址或搜尋、分頁操作、`TAB_BROWSERS`）；實際執行 `open -a`、`osascript`、`pmset` |
+| `mac_ai/router/system_tools.py`、`browser_tools.py` | `TOOLS_SCHEMA` 的系統工具（開關 App、音量、亮度、深色模式／睡眠／鎖定、開專案；另有本機工具 `volume_step`：相對調整音量，與 `keep_awake`：背景 `caffeinate` 防止睡眠（預設 60 分鐘、上限 8 小時，助手結束時一起結束），都只有 Fast Path 呼叫）與瀏覽器工具（開網址或搜尋、分頁操作、`TAB_BROWSERS`）；實際執行 `open -a`、`osascript`、`pmset`、`caffeinate` |
 | `mac_ai/router/screen_tools.py`、`chat_tools.py` | 讀畫面 `read_screen`（等網頁載入、`screencapture`、縮圖、本機 VL 或雲端）與 `chat_reply`（不呼叫模型，只標記這段需要雲端回話，[0037](docs/decisions/0037-three-tier-routing.md)） |
 | `mac_ai/router/proc.py` | 外部指令的共用呼叫 `_run`（逾時、結束碼、錯誤訊息）；只依賴標準庫 |
 | `mac_ai/router/pinyin.py` | 拼音比對（macOS ICU，ctypes）：點歌接受規則與偏好矯正共用；純文字處理 |

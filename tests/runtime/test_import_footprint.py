@@ -20,7 +20,7 @@ HEAVY = (
 LOCAL_TOOL_NAMES = {
     "open_folder", "find_file", "pick_choice", "context_search", "front_action", "play_media", "music_replace",
     "music_feedback", "music_top", "get_weather", "remember_home", "web_answer", "open_source", "federated_search",
-    "volume_step",
+    "volume_step", "keep_awake",
 }
 
 

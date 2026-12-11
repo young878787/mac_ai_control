@@ -154,6 +154,42 @@ FAKE_PID = 4242
 
 
 @pytest.fixture(autouse=True)
+def awake_spawns(request, monkeypatch):
+    """離線測試不得真的起 caffeinate：system_tools._spawn_caffeinate 換成記錄器（記秒數），回傳假的程序。
+    假程序的 poll() 回 None（還在跑）、terminate() 會記下來；真實 App 測試（-m app）不套用"""
+    from mac_ai.router import system_tools
+    monkeypatch.setattr(system_tools, "_awake", None)
+    if request.node.get_closest_marker("app") is not None:
+        yield None
+        return
+
+    class FakeProc:
+        def __init__(self, seconds):
+            self.seconds, self.terminated = seconds, False
+
+        def poll(self):
+            return 0 if self.terminated else None
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            self.terminated = True
+
+    spawns: list = []
+
+    def spawn(seconds):
+        spawns.append(FakeProc(seconds))
+        return spawns[-1]
+
+    monkeypatch.setattr(system_tools, "_spawn_caffeinate", spawn)
+    yield spawns
+
+
+@pytest.fixture(autouse=True)
 def native_calls(request, monkeypatch):
     """離線測試不得真的對 App 下指令：native 的底層操作一律攔下，記成字串（給測試檢查），預設回傳成功。
     格式：window close／menu [ command／menu 檢視/終端／button <pattern>／button_in_window <pattern>／mediakey <key>／key 121。

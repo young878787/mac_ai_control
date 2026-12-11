@@ -40,7 +40,7 @@ def test_negated_command_rules(text, action):
 
 
 @pytest.mark.parametrize("text", [
-    "不要靜音", "不要打開深色模式", "不要開深色模式", "不要鎖定螢幕", "別讓電腦睡眠", "不要調暗", "螢幕不要",
+    "不要靜音", "不要打開深色模式", "不要開深色模式", "不要鎖定螢幕", "電腦先不要睡喔", "不要調暗", "螢幕不要",
     "不要那麼亮的螢幕", "不想要深色模式的網站",
 ])
 def test_true_negations_are_not_negated_commands(text):

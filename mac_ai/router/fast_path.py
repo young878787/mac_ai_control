@@ -2,6 +2,7 @@
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from mac_ai.config import KEEP_AWAKE_DEFAULT_MINUTES
 from mac_ai.router import catalog as catalog_mod
 from mac_ai.router import context
 from mac_ai.router.action_plan import plan_actions
@@ -9,6 +10,7 @@ from mac_ai.router.domain import Intent, parse_find, resolve_intent, starts_with
 from mac_ai.router.lexicon import (
     APP_KIND, LEXICON, QUERY_CUES, _FILLERS, _LONG_VERB, _OPEN, _QUIT, _VERB, _alt, _compact, resolve_project,
 )
+from mac_ai.router.normalize import zh_to_int
 from mac_ai.router.query_intent import QueryIntent, answer_mode_of, classify_query
 
 
@@ -141,6 +143,21 @@ def _route_query(q: QueryIntent) -> Match:
 _TAB = r"(?:分頁|標籤頁|標籤|頁籤)"
 _THIS_TAB = r"(?:這個|目前的?|現在的?|當前的?)?"
 _DARK = "(?:深色|暗黑|夜間|暗色|黑暗)"
+# 防止睡眠的時長（『兩小時』『一個半小時』『半小時』『30 分鐘』『十個鐘頭』），沒說就用預設
+_AWAKE_DUR = r"(?:\s*(?:\d+|[一二兩三四五六七八九十]+)?\s*(?:個)?半?\s*(?:小時|鐘頭|分鐘))?"
+_AWAKE_DUR_RE = re.compile(r"(\d+|[一二兩三四五六七八九十]+)?\s*(?:個)?(半)?\s*(小時|鐘頭|分鐘)$")
+
+
+def _awake_minutes(s: str) -> int:
+    """句尾的時長 → 分鐘；沒說或說不出數字用 KEEP_AWAKE_DEFAULT_MINUTES（上限由 keep_awake 處理）"""
+    m = _AWAKE_DUR_RE.search(s)
+    if m is None:
+        return KEEP_AWAKE_DEFAULT_MINUTES
+    n = (int(m[1]) if m[1].isdigit() else zh_to_int(m[1])) if m[1] else 0
+    if m[3] == "分鐘":
+        return n or KEEP_AWAKE_DEFAULT_MINUTES
+    minutes = (n or 0) * 60 + (30 if m[2] else 0)
+    return minutes or KEEP_AWAKE_DEFAULT_MINUTES
 _DARK_MODE = rf"(?:{_DARK}模式|(?:暗色|黑色)主題|(?i:dark)\s*mode)"
 _LIGHT = "(?:淺色|亮色|日間)"
 _VOL_SET = r"(?:調到|調成|調整到|調整為|設為|設定為|設成|設定成|開到|降到|升到|改成|改為|到|成|為)?"
@@ -211,6 +228,13 @@ class FastPathMatcher:
     _neg_unmute_re = re.compile(r"^(?:不要|別)(?:再)?靜音了$")  # 要有『了』：『不要靜音』可能是真否定（別幫我靜音）
     _neg_bright_re = re.compile(r"^(?:把)?(?:螢幕|畫面)?(?:不要|別)(?:那麼|這麼)(?P<d>亮|暗)(?:了)?$")
     _neg_dark_re = re.compile(rf"^(?:我)?(?:不要|不想要?|別)(?:再)?(?:用)?{_DARK}模式(?:了)?$")
+    # 防止睡眠（計畫 2026-12-11-v1-live-fixes §2.5）：整句錨定的窄句型，誤觸發案例見計畫表格與 test_route_keep_awake。
+    # 「睡著／睡覺」一定要有主詞（電腦／mac／螢幕）：『不要睡覺』可能是在跟人說話；結尾有『了』的不收（可能是抱怨）。
+    # 結束要有主詞（我／電腦／mac）：canonicalize 會吃掉句首的『可以』，『可以睡了』只剩『睡了』，太模糊
+    _neg_sleep_re = re.compile(
+        rf"^(?:先)?(?:不要|別)(?:讓)?(?:\s*(?:電腦|mac|螢幕)\s*(?:先)?(?:睡著|睡眠|睡覺|休眠|進入睡眠|自動睡眠)|(?:休眠|進入睡眠|自動睡眠|睡眠)){_AWAKE_DUR}$", _I)
+    _keep_awake_re = re.compile(rf"^(?:讓)?\s*(?:電腦|mac)?\s*保持(?:清醒|不睡){_AWAKE_DUR}$|^防止\s*(?:電腦|mac)?\s*睡眠{_AWAKE_DUR}$", _I)
+    _allow_sleep_re = re.compile(r"^(?:(?:我|電腦|mac)\s*可以睡(?:了|覺了)|恢復(?:自動)?睡眠|取消防止睡眠|不用(?:再)?保持清醒了)$", _I)
 
     # 點歌回饋（整句完全相同才收）：換一首／不是這首、我喜歡這首、不要再放這首（含否定詞，在 _r_negated_command 比對）、我最常聽什麼
     _music_replace_re = re.compile(r"^(?:換一首|不是這首)歌?$")
@@ -279,6 +303,10 @@ class FastPathMatcher:
             return Match([("system_power_action", {"action": "dark_mode_off"})])
         if self._neg_music_dislike_re.match(s):
             return Match([("music_feedback", {"kind": "dislike"})])
+        if self._neg_sleep_re.match(s) or self._keep_awake_re.match(s):
+            return Match([("keep_awake", {"minutes": _awake_minutes(s)})])
+        if self._allow_sleep_re.match(s):
+            return Match([("keep_awake", {"minutes": 0})])
         return None
 
     @staticmethod
