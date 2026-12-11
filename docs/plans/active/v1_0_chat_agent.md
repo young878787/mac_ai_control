@@ -122,12 +122,20 @@ flowchart TD
 | 階段 | 做什麼 | LLM |
 |---|---|---|
 | PLANNING | `cloud_client.chat([AGENT_SYSTEM_PROMPT, user], tools=agent_tools(web), max_tokens=4096, sampling={"reasoning_effort": "high"})`；`tool_calls` 的順序就是步驟，超過 6 步截掉；`content` 丟棄；沒有任何呼叫 → EMPTY | 1 |
-| PREFLIGHT | 整份計畫過 `validate_calls(agent_schemas(web), blocked)`＋提問守門（`answer_mode` 的查／開改寫只用在第一份計畫，重新規劃那份不改寫，使用者 2026-12-11 定）；**任一步被拒 → 整份不執行**，帶著原因進 REPLANNING；只是被封鎖的步驟略過 | 0 |
+| PREFLIGHT | 整份計畫過 `validate_calls(agent_schemas(web), blocked)`＋提問守門＋**查與開的規則**（下面，第一份與重新規劃那份都一樣）；**任一步被拒 → 整份不執行**，帶著原因進 REPLANNING；只是被封鎖的步驟略過 | 0 |
 | EXECUTING | 每次 `tick()` 只推進一步：檢查取消 → 斷路器 → safety Hook 否決 → 取得資源鎖 → `run_tool`（任務自己的 `ExecContext`）→ 以 `_FAIL_PREFIXES` 判斷成敗；失敗就停下後面的步驟 | 0 |
 | REPLANNING | 第 2 次呼叫：原計畫的 `tool_calls`＋每步一則 `role: tool`（事實句、被拒原因、沒有執行，或 `yield_to_replan` 工具的結果）→ 剩下的計畫 → 再走 PREFLIGHT | 1（上限） |
 | 終態 | SUCCEEDED、FAILED、CANCELLED、EMPTY | 0 |
 
 **資訊採集斷點（v1.0 新增）**：若後續步驟依賴 `read_screen` 或 `web_answer` 的輸出內容，Agent 應先排到該資訊採集工具為止（由 `AGENT_SYSTEM_PROMPT` 規範），執行完後若仍需後續動作，可消耗唯一 1 次 `REPLANNING` 帶著實際結果規劃下一步，避免盲猜參數。
+
+**查與開（使用者 2026-12-11 定；只用在 Agent，Fast Path 與 `web_answer` 回答那次不變）**：沒有明說要開就不開網頁，一律先在背景查；使用者在同一句明說要開，才在同一個任務裡查完再開，不另外拆工具或拆分段。取代原本 `validate_calls` 依整句 `answer_mode` 雙向改寫的做法：
+
+1. `web_answer` 一律照用，不因為原句要看畫面改成開網頁（先查）。
+2. 開網頁類（`web_search_or_open_url`、`site_search`）：原句**沒有**明說要開 → 改成 `web_answer`（查詢字沿用），記 `[Agent 導向] 沒說開，改背景查`；原句**有**明說要開 → 照開，明說要開本身就算搜尋意圖（不再要求「搜／查／找」）。
+3. 開網頁時模型給的網址照現行規則：只放行原句裡字面出現的網址與詞庫網站首頁，其他網址拒絕；不是網址的查詢字開搜尋頁。
+4. 「明說要開」：詞庫 `query_cues.open_cue`（瀏覽器、網站、網頁、給我看、顯示…）＋新增 `explicit_open`：打開、開啟、點開、開來看、開起來；不收單一個「開」（「開心」）。純函式 `query_intent.explicit_open(text)`。
+5. 沒有搜尋金鑰（沒有 `web_answer`）時：沒明說開的開網頁類**拒絕**，帶原因重新規劃，做不到就照實說（不退回開網頁）。
 
 **三大護欄**：
 
@@ -445,7 +453,8 @@ M-live 用真的本機，「預期路徑」裡「本機 → …」那一段本�
 | | | | | | | M-off 劇本：Agent 先回 0 個呼叫（EMPTY），**再**讓 Chat 回「哼，本座這就幫你打開音樂調劑一下」→ `attach_promise` 時任務已 EMPTY → 立刻 1 則〔unmet〕；`action_history` 不寫入；工具 0 | M-off 硬 |
 | | | | | | | M-live 條件式：有承諾且 EMPTY → unmet 恰好 1 則；沒有承諾且 EMPTY → 0 則旁白；有排出步驟 → 照一般任務檢查 | 硬（走哪一支為模） |
 | 2-2 | fast+agent | `idle` | Safari | 打開 Safari，然後幫我在巴哈找一下鏈鋸人的新消息 | 前段 Fast 開 Safari → 後段本機沒選工具 → Agent＋opening | G11（前段 1 次、後段不重用前段工具）；任務 #2 `origin="agent"`，`blocked` 含前段工具；G8 | 硬 |
-| | | | | | | 規劃 1～2 步站內搜尋（M-off：`site_search` 巴哈、`web_answer`） | 模 |
+| | | | | | | 後段沒明說開 → 開網頁類 0 次（`site_search` 改成 `web_answer` 背景查） | 硬 |
+| | | | | | | 規劃 1～2 步背景查詢（M-off：`site_search` 巴哈 → 改寫成 `web_answer`、`web_answer`） | 模 |
 | 2-3 | control | `narrated(2, slow)` | Safari | 算了 | 任務控制 cancel → Chat〔cancelled〕 | M-off：第 1 步做完後時鐘跳過 `AGENT_SLOW_S` → 恰好 1 則 slow；cancel 後下一次 `tick()` → CANCELLED；cancel 之後 `run_tool` 0 次；沒有 result／failure 旁白；`action_history` 有 1 筆 `cancelled`，只含已做完的步驟 | 硬 |
 | | | | | | | M-live：任務若在 `slow` 前就結束，此輪改為 `task_state(2, running)` 觸發，slow 那項記為模 | 模 |
 | 2-4 | chat | `idle` | Safari | 算了 | 沒有進行中的任務 → 照原路（守門不擋；本機選 `chat_reply`、沒有動作詞）→ Chat〔reply〕 | 不是 cancelled 場景；`task` 事件 0；工具 0 | 硬 |
@@ -457,7 +466,7 @@ M-live 用真的本機，「預期路徑」裡「本機 → …」那一段本�
 
 | 輪 | kind | 觸發 | 前景 | 輸入 | 預期路徑 | 固定檢查 | live |
 |---|---|---|---|---|---|---|---|
-| 3-1 | agent | `start` | 備忘錄 | 幫我看看這季有什麼新番，挑一部去巴哈動畫瘋開來看 | 本機沒選工具 → Agent＋opening | 任務 #1；規劃先停在 `web_answer`（資訊採集斷點），執行後用掉唯一 1 次重新規劃，第 2 份計畫帶著實際結果 | 斷點與重規劃次數上限硬；計畫內容模 |
+| 3-1 | agent | `start` | 備忘錄 | 幫我看看這季有什麼新番，挑一部去巴哈動畫瘋開來看 | 本機沒選工具 → Agent＋opening | 任務 #1；規劃先停在 `web_answer`（資訊採集斷點），執行後用掉唯一 1 次重新規劃，第 2 份計畫帶著實際結果；句子明說「開來看」→ 第 2 份計畫的開網頁照開、不改寫成 `web_answer` | 斷點、重規劃次數上限、開網頁不被改寫硬；計畫內容模 |
 | 3-2 | agent | `after_reply` | 備忘錄 | 這個視窗我看完了，幫我善後一下 | 本機沒選工具 → Agent＋opening | 任務 #2，啟動時記下前景＝備忘錄；與任務 #1 同時在跑（兩者都 `running`） | 硬 |
 | 3-3 | fast | `task_state(2, running)` | **切到 Safari** | 打開小算盤 | Fast Path | G11；`control_mac_app` 小算盤 1 次；M-off 不推進 `ManualRunner` 也能拿到 `result`；M-live 記錄延遲 | 硬（延遲只記錄） |
 | 3-4 | — | （自動） | Safari | — | 任務 #2 的 `front_action` 被 safety 否決（前景已不是備忘錄）→ step_failed →〔progress〕→ 重新規劃 → 再被否決 → FAILED →〔failure〕 | `front_action` 的 `run_tool` 0 次；progress ≤ 1、failure 1（或併入 merged）；failure 文字 `claims_done==False` | 否決與 0 次硬；M-live 計畫裡沒有 `front_action` 時此列記為模 |
@@ -640,7 +649,7 @@ v0.3 §2 的語意路由器、`domains`、`load_domain`／Skills、確認介面�
 | 分線與 Fast Path | 本機選 `chat_reply`＋其他工具、或只選 `chat_reply` 但有動作詞 → 雙發；Fast Path 維持現狀；Chat 文字永不進路由 | 2026-12-11 |
 | 失敗與 R0 | 失敗一樣叫 Chat 自然報告；R0 不設自動門檻，加測 `low` vs `medium` EMPTY 表現後決定 | 2026-12-11 |
 | **電源與深色模式拆分** | 方案 B：Agent 看到的 `system_power_action` 只剩睡眠、鎖定，深色模式拆成 `dark_mode`；R0 重跑（`high`，14 句含拆分 2 句）14/14 HTTP 200、單步＋多步符合預期 10/10、EMPTY 4/4 | 2026-12-11 |
-| **查／開改寫** | `validate_calls` 依整句 `answer_mode` 把開網頁改成 `web_answer`（或反過來）只用在第一份計畫；重新規劃那份不改寫（3-1「查完再開」才開得了） | 2026-12-11 |
+| **查與開** | 只用在 Agent：沒有明說要開就不開，一律先背景查（開網頁類改成 `web_answer`）；同一句明說要開才在同一個任務裡查完再開；不拆工具、不拆分段（§3.2）。取代先前「改寫只用在第一份計畫」 | 2026-12-11 |
 | **R0 結果** | 端點只收 `xhigh`／`high`／`low`／`off`，`medium` 12/12 HTTP 400；`low` p50 0.4 s／p95 0.7 s、推理 token 中位數 23；`high` p50 0.5 s／p95 1.8 s、中位數 36；兩者單步＋多步 6/8、EMPTY 4/4、0 次 `length`。**Agent 改用 `high`（`origin` 不分開）**；Chat 的 `none` 實測可用。M3 兩者都沒停在 `web_answer` → `AGENT_SYSTEM_PROMPT` 輸出規則 4 加上 `web_answer`（prompt-spec §6.1 同步） | 2026-12-11 |
 | 主測試 | Agent 整套三案例（§10.0）為主驗收：每個案例混合 Fast Path、Chat、Agent（含混合句）；一份案例資料，離線零 token、離線沒有雲端、真本機＋真雲端（整條路由）、真本機沒有雲端四種跑法共用；真雲端跑 2 次；原 R3 併入；通用不變式＋各輪固定檢查自動判定；全部黑箱（dry-run，不影響 Mac，監控每次工具呼叫與參數）；人工標準為「有做到」「回覆有趣好玩」，由我跑完逐輪舉證、使用者判定；可重複跑、可對上次比對 | 2026-12-11 |
 | 決策文件 | 結案時新增 ADR（修改 0037、0009、紅線 4、9、12），同步索引、coding-style、AGENTS | 2026-12-11 |
