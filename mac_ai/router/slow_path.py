@@ -247,7 +247,7 @@ def validate_calls(tool_calls: list, utterance: str, local_miss: Optional[dict],
     """模型回傳的 tool_calls（本機、雲端共用）→ (通過驗證的 [(工具, 參數)], 被拒絕的原因, 導向本機的紀錄)。
     依序：格式 → validate_tool_call → 對象守門 → 搜尋意圖守門 → 轉交時用原話 → 本機優先導向 → 工具名稱封鎖。
     blocked：這一句 fastpath 用過的工具（雲端才傳，見 fastpath_tools）；同類（_SAME_KIND）也算。被封鎖的不執行、不算拒絕，記在 meta["cloud_blocked"]。
-    schemas：雲端傳 CLOUD_SCHEMAS（多了 front_action、site_search；有搜尋金鑰時再多 web_answer）；site_search 通過後換成本機的 context_search 執行。
+    schemas：雲端工具的 schema（背景 Agent 傳 agent_schemas：多了 front_action、site_search、dark_mode；有搜尋金鑰時再多 web_answer）；site_search 通過後換成本機的 context_search 執行。
     開網頁或回答由原句決定、不由模型決定（answer_mode，計畫 §4.1）：模型呼叫 web_answer 但原句明說要看畫面 → 改成開網頁；
     模型要開網頁搜尋（web_search_or_open_url、site_search）但原句是在問事情，而且這次有 web_answer → 改成 web_answer。query 沿用模型給的。
     agent（背景 Agent，計畫 §3.2「查與開」）：不做上面的雙向改寫，改成——web_answer 照用；開網頁類只有原句明說要開（explicit_open）才開，

@@ -77,25 +77,10 @@ CLOUD_ONLY_TOOLS = [
 CLOUD_TOOL_TARGETS = {"site_search": "context_search", "dark_mode": "system_power_action"}
 
 
-def _cloud_tools() -> list:
-    """雲端用的工具清單：本機 TOOLS_SCHEMA（只有 chat_reply 多一個 text 參數）＋只給雲端的 CLOUD_ONLY_TOOLS。
-    實測（2026-11-16，19 句動作＋聊天的混合句）：只要有 tool_calls，這個模型就不寫文字回覆（三種提示詞都 0/19）；
-    改成 chat_reply(text) 後 19/19，其他類別不變。本機的 TOOLS_SCHEMA（prefix cache）不動"""
-    tools = copy.deepcopy(TOOLS_SCHEMA)
-    for t in tools:
-        fn = t["function"]
-        if fn["name"] == "chat_reply":
-            fn["description"] = "同一句同時有操作與聊天時，與操作的工具一併呼叫：text 放要對使用者說的話。純聊天或提問時不呼叫，直接用文字回答。"
-            fn["parameters"] = {"type": "object", "properties": {"text": {"type": "string", "description": "回答聊天部分的話（繁體中文，簡短）"}},
-                                "required": ["text"]}
-    return tools + copy.deepcopy(CLOUD_ONLY_TOOLS)
+CLOUD_TOOLS = copy.deepcopy(TOOLS_SCHEMA) + copy.deepcopy(CLOUD_ONLY_TOOLS)  # 雲端工具清單：本機 TOOLS_SCHEMA（不動）＋只給雲端的工具；agent_tools 由它衍生
 
 
-CLOUD_TOOLS = _cloud_tools()
-CLOUD_SCHEMAS = {t["function"]["name"]: t["function"]["parameters"] for t in CLOUD_TOOLS}  # validate_tool_call 用
-
-
-# 長尾回答（計畫 docs/plans/completed/2026-11-21-web-answer.md §4.3）：只有在 BRAVE_API_KEY 有填時才多給雲端這個工具（slow_path.plan_cloud），
+# 長尾回答（計畫 docs/plans/completed/2026-11-21-web-answer.md §4.3）：只有在 BRAVE_API_KEY 有填時才多給雲端這個工具（agent_tools），
 # 沒填時工具清單與以前逐字相同。模型只決定要不要查與 query；搜尋、摘錄、回答都由程式做（local_actions.web_answer），產出只是文字
 WEB_ANSWER_TOOL = {"type": "function", "function": {
     "name": "web_answer",
@@ -109,10 +94,6 @@ NO_ANSWER = "查不到"  # 摘錄裡沒有答案時，模型只回這三個字�
 def cloud_tools(web: bool) -> list:
     """web＝本次有搜尋金鑰：工具清單加上 web_answer（放最後，沒有時與 CLOUD_TOOLS 逐字相同）"""
     return CLOUD_TOOLS + [WEB_ANSWER_TOOL] if web else CLOUD_TOOLS
-
-
-def cloud_schemas(web: bool) -> dict:
-    return {**CLOUD_SCHEMAS, "web_answer": WEB_ANSWER_TOOL["function"]["parameters"]} if web else CLOUD_SCHEMAS
 
 
 # 背景 Agent（計畫 docs/plans/active/v1_0_chat_agent.md §3）：制式 Markdown、逐字取自 docs/guides/prompt-spec.md §6.1（測試鎖住兩邊一致）

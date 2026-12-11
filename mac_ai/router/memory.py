@@ -116,19 +116,5 @@ class MemoryStore:
             parts.append(f"<this_sentence_done>{escape('；'.join(call_text(*c) for c in current))}</this_sentence_done>")
         return "\n".join(parts) or None
 
-    def render(self, current: Optional[List[Call]] = None) -> Optional[str]:
-        """XML 片段（雲端 user 訊息用）；current＝這一句前面幾步已經執行的工具。沒有內容回傳 None"""
-        now = self.clock()
-        turns = []
-        for item in self.recent():
-            calls = "；".join(call_text(*c) for c in item["calls"])
-            turns.append(f'<turn seconds_ago="{int(now - item["t"])}"><user>{escape(item["user"])}</user>'
-                         + (f"<actions>{escape(calls)}</actions>" if calls else "")
-                         + (f"<reply>{escape(item['reply'])}</reply>" if item["reply"] else "") + "</turn>")
-        parts = ["<recent_turns>\n" + "\n".join(turns) + "\n</recent_turns>"] if turns else []
-        if current:
-            parts.append(f"<this_sentence_done>{escape('；'.join(call_text(*c) for c in current))}</this_sentence_done>")
-        return "\n".join(parts) or None
-
 
 STORE = MemoryStore()

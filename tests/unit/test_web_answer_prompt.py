@@ -9,7 +9,7 @@ from mac_ai.router.tools import TOOLS_SCHEMA
 
 
 def test_without_search_key_the_tool_list_is_the_same_object_and_has_no_web_answer():
-    assert cc.cloud_tools(False) is cc.CLOUD_TOOLS and cc.cloud_schemas(False) is cc.CLOUD_SCHEMAS
+    assert cc.cloud_tools(False) is cc.CLOUD_TOOLS
     assert "web_answer" not in {t["function"]["name"] for t in cc.CLOUD_TOOLS}
     assert [t["function"]["name"] for t in cc.CLOUD_TOOLS] == [
         "control_mac_app", "set_system_volume", "adjust_screen_brightness", "web_search_or_open_url", "system_power_action",
@@ -19,9 +19,8 @@ def test_without_search_key_the_tool_list_is_the_same_object_and_has_no_web_answ
 def test_with_search_key_web_answer_is_appended_last_and_the_rest_is_untouched():
     tools = cc.cloud_tools(True)
     assert tools[:-1] == cc.CLOUD_TOOLS and tools[-1] is cc.WEB_ANSWER_TOOL and tools[-1]["function"]["name"] == "web_answer"
-    assert cc.cloud_schemas(True)["web_answer"] == {"type": "object", "required": ["query"], "properties": {
+    assert cc.agent_schemas(True)["web_answer"] == {"type": "object", "required": ["query"], "properties": {
         "query": {"type": "string", "description": "搜尋關鍵字（簡短，去掉語氣詞）"}}}
-    assert {k: v for k, v in cc.cloud_schemas(True).items() if k != "web_answer"} == cc.CLOUD_SCHEMAS
 
 
 def test_local_llm_never_sees_web_answer():

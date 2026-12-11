@@ -495,7 +495,7 @@ def test_a_new_answer_replaces_the_pending_source(web, brave, sh, clock, monkeyp
 
 def test_follow_up_is_not_remembered_with_the_url(answered, web, brave):
     say("好")
-    assert FIRST_URL not in json.dumps(memory.STORE.recent(), ensure_ascii=False) and "wikipedia" not in memory.STORE.render()
+    assert FIRST_URL not in json.dumps(memory.STORE.recent(), ensure_ascii=False) and "wikipedia" not in (memory.STORE.render_agent() or "")
 
 
 def test_open_source_tool_refuses_non_http_urls(sh):
@@ -535,9 +535,12 @@ def test_key_read_from_dotenv_is_never_written_back_to_the_environment(cloud, lo
 
 
 # ---------- 模型選錯對象：改回路由表的工具（查詢路由計畫 §4.5，§7.1 A12）----------
+SCHEMAS = {t["function"]["name"]: t["function"]["parameters"] for t in cloud_client.cloud_tools(True)}
+
+
 def _validated(name, query, utterance):
     calls, rejected, reroutes = slow_path.validate_calls([tc(name, {"query": query})], utterance, None, {}, set(),
-                                                         cloud_client.cloud_schemas(True))
+                                                         SCHEMAS)
     return calls, rejected, reroutes
 
 

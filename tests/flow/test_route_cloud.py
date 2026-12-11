@@ -151,14 +151,12 @@ def test_cloud_request_shape(cloud, runner):
     assert plan["messages"][1]["content"].startswith(slow_path.build_user_message("今天心情不錯"))  # 背景規劃：原句在最前面、不改字
 
 
-def test_cloud_tools_differ_from_local_schema_only_in_chat_reply_text_and_cloud_only_tools():
+def test_cloud_tools_are_the_local_schema_plus_cloud_only_tools():
     n = len(r.TOOLS_SCHEMA)
-    pairs = [(c, t) for c, t in zip(cloud_client.CLOUD_TOOLS[:n], r.TOOLS_SCHEMA) if c != t]
-    assert [t["function"]["name"] for _, t in pairs] == ["chat_reply"]
+    assert cloud_client.CLOUD_TOOLS[:n] == r.TOOLS_SCHEMA and cloud_client.CLOUD_TOOLS[0] is not r.TOOLS_SCHEMA[0]  # 複本，改不到本機的
     assert [t["function"]["name"] for t in cloud_client.CLOUD_TOOLS[n:]] == ["front_action", "site_search"]
     assert "front_action" not in {t["function"]["name"] for t in r.TOOLS_SCHEMA}  # 本機模型看不到
     assert r.TOOLS_SCHEMA[-1]["function"]["parameters"]["properties"] == {}  # 本機（prefix cache）的 schema 不動
-    assert cloud_client.CLOUD_TOOLS[n - 1]["function"]["parameters"]["required"] == ["text"]
 
 
 def test_cloud_system_prompt_is_xml_third_person_and_stable():
@@ -318,9 +316,9 @@ def test_command_log_records_route_and_cloud_meta_without_images(cloud, runner, 
 # ---------- 記憶 ----------
 def test_memory_render_is_xml_escaped_and_hides_paths_of_local_tools():
     m = memory.MemoryStore(clock=lambda: 10.0)
-    m.add("找 <報告>", [("find_file", {"query": "報告", "path": "/Users/x/secret"}, True),
-                       ("control_mac_app", {"app_name": "Safari", "action": "open"}, False)], ["找到了 & 顯示"])
-    text = m.render([("set_system_volume", {"level": 30}, True)])
+    m.add_action("找 <報告> & 簡報", [("find_file", {"query": "報告", "path": "/Users/x/secret"}, True),
+                                    ("control_mac_app", {"app_name": "Safari", "action": "open"}, False)])
+    text = m.render_agent([("set_system_volume", {"level": 30}, True)])
     assert "&lt;報告&gt;" in text and "secret" not in text and "find_file() ✅" in text
     assert "control_mac_app(app_name=Safari, action=open) ❌" in text and "&amp;" in text
     assert "<this_sentence_done>set_system_volume(level=30) ✅</this_sentence_done>" in text
@@ -783,5 +781,5 @@ def test_validate_calls_blocks_by_kind_and_records_it():
     meta: dict = {}
     calls, rejected, _ = slow_path.validate_calls(
         [tc("site_search", {"query": "貓"}), tc("set_system_volume", {"level": 30}), tc("control_mac_app", {"app_name": "Safari", "action": "open"})],
-        "搜尋貓", None, meta, set(), cloud_client.cloud_schemas(False), blocked={"web_search_or_open_url", "control_mac_app"})
+        "搜尋貓", None, meta, set(), {t["function"]["name"]: t["function"]["parameters"] for t in cloud_client.CLOUD_TOOLS}, blocked={"web_search_or_open_url", "control_mac_app"})
     assert calls == [("set_system_volume", {"level": 30})] and rejected == [] and meta["cloud_blocked"] == ["site_search", "control_mac_app"]

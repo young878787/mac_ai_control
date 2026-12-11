@@ -22,7 +22,7 @@ def test_memory_never_expires_while_running():
     m = memory.MemoryStore(clock=now)
     m.add("打開 Safari", SAFARI, [])
     now.now += 3600
-    assert [t["user"] for t in m.recent()] == ["打開 Safari"] and 'seconds_ago="3600"' in m.render()
+    assert [t["user"] for t in m.recent()] == ["打開 Safari"]
 
 
 def test_targets_only_look_at_the_last_60_seconds():
@@ -41,7 +41,7 @@ def test_clear_empties_everything():
     m = memory.MemoryStore(clock=Clock(0.0))
     m.add("打開 Safari", SAFARI, [])
     m.clear()
-    assert m.recent() == [] and m.targets() == set() and m.render() is None
+    assert m.recent() == [] and m.targets() == set()
 
 
 # ---------- 雙軌隔離（計畫 v1_0_chat_agent §4.1、T5）----------
