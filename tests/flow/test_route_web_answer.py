@@ -17,7 +17,7 @@ from support.llm import FakeLLM, tc
 from support.web import KEY as BRAVE_KEY
 from support.web import FakeBrave, brave, load  # noqa: F401
 
-ASK = "誰發明了電話"  # 交給雲端規劃的問句：Fast Path 未命中、守門不擋、不是會變的事實（「周杰倫是誰」這類由 Fast Path 直接查證，見 test_route_verify.py）
+ASK = "誰發明了電話"  # 交給雲端規劃的問句（chat_agent 線，origin=chat）：Fast Path 未命中、守門不擋、不是會變的事實（「周杰倫是誰」這類由 Fast Path 直接查證，見 test_route_verify.py）
 ANSWER = "周杰倫是臺灣華語流行音樂創作歌手。"
 FIRST_URL = "https://zh.wikipedia.org/wiki/%E5%91%A8%E6%9D%B0%E5%80%AB"
 SEARCH_PAGE = "https://www.google.com/search?q="
@@ -75,7 +75,7 @@ def test_without_search_key_tools_are_exactly_as_before_and_search_is_never_call
     say(ASK)
     runner.finish()
     (plan,) = planning(cloud)
-    assert plan["tools"] == cloud_client.agent_tools(False, "agent") and "web_answer" not in json.dumps(plan["tools"]) and fake.calls == []
+    assert plan["tools"] == cloud_client.agent_tools(False, "chat") and "web_answer" not in json.dumps(plan["tools"]) and fake.calls == []
 
 
 def test_a_misbehaving_cloud_cannot_call_web_answer_without_the_search_key(cloud, local, sh, runner):
@@ -109,7 +109,7 @@ def test_search_key_adds_web_answer_as_the_last_tool(web, brave, sh, runner):
     say(ASK)
     runner.finish()
     plan = planning(web)[0]  # web_answer 成功後還會重新規劃一次，看第一份
-    assert plan["tools"][:-1] == cloud_client.agent_tools(False, "agent") and plan["tools"][-1]["function"]["name"] == "web_answer"
+    assert plan["tools"][:-1] == cloud_client.agent_tools(False, "chat") and plan["tools"][-1]["function"]["name"] == "web_answer"
 
 
 def test_planning_message_ends_with_taipei_date_only_when_web_answer_is_offered(web, brave, sh, monkeypatch, runner):

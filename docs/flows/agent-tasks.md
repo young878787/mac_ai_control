@@ -55,7 +55,7 @@ flowchart TD
 ```
 
 1. `slow_path.launch_agent` 呼叫 `task_runner.TaskRunner.launch`：`tasks.TaskManager.create`（`origin`、啟動時的前景 App、`local_miss`、`blocked`＝這一句 fastpath 用過的工具），建立 `agent.ThinAgentFSM`；進行中的任務少於 `AGENT_MAX_CONCURRENT`（2）就起一條執行緒，否則排隊（`queued`），前面的任務結束時依序開始。
-2. PLANNING：`slow_path.agent_plan` 呼叫雲端 Agent（`AGENT_MAX_TOKENS`、`reasoning_effort` high）。user 訊息是 `slow_path.agent_user_message`：原句、名稱對照、目前視窗、`memory.STORE.render_agent`（工具歷程＋使用者原句，連啟動這一句最多 `AGENT_CHAT_CONTEXT_TURNS`（2）句；不含 Chat 的回覆與旁白）、本機已用過的工具、今天日期。工具是 `cloud_client.agent_tools(web, origin)`（`agent.visible_tools`：`origin="chat"` 看不到電源工具）。
+2. PLANNING：`slow_path.agent_plan` 呼叫雲端 Agent（`AGENT_MAX_TOKENS`、`reasoning_effort` high）。user 訊息是 `slow_path.agent_user_message`：原句、名稱對照、目前視窗、`memory.STORE.render_agent`（工具歷程＋使用者原句，連啟動這一句最多 `AGENT_CHAT_CONTEXT_TURNS`（2）句，對話軌道裡跟啟動這一句相同的不重複算；不含 Chat 的回覆與旁白）、本機已用過的工具、今天日期。工具是 `cloud_client.agent_tools(web, origin)`（`agent.visible_tools`：`origin="chat"` 看不到電源工具）。
 3. PREFLIGHT：`slow_path.agent_preflight` 每一步各自過：這個任務看不到的工具 → 被拒；`slow_path.validate_calls`（傳 `agent_schemas`；查與開：沒明說要開的開網頁改成 `web_answer`）；提問句不執行會改變狀態的動作。任一步被拒 → 整份不執行，帶著原因重新規劃；只是被封鎖（這一句 fastpath 用過）的步驟略過。
 4. 第一份計畫是空的：`slow_path.agent_fallback` 補一步（要看畫面 → `read_screen`；`origin="agent"` 的 `local_miss` → 記下「找不到」；會變的事實 → `web_answer`），補不出來就結束成 EMPTY（`origin="chat"` 而且回話有承諾 → unmet）。
 5. EXECUTING：每一步執行前先讓前景（`TaskRunner.foreground_busy`，前景這句做完才繼續），再過 safety Hook：`agent.safety_veto`（必須是目前這一步、這個階段看得到、不在 `blocked`）與 `task_runner.front_veto`（`front_action` 執行前前景 App 必須和啟動時一樣，換了就否決，不對換過的視窗動手）。通過才 `slow_path.agent_execute`（拿該工具的資源鎖，只在任務之間互斥），每一步重設任務自己的 `ExecContext`。

@@ -362,7 +362,7 @@ def _lane(out: dict) -> str:
     s = slow[-1]
     if s.get("task_control"):
         return f"control:{s['task_control']}"
-    lane = {"opening": "agent", "reply_check": "chat+agent", "chat": "chat", "answer": "chat"}.get(s.get("lane"), s.get("lane") or "local")
+    lane = {"opening": "agent", "reply_check": "chat+agent", "chat_agent": "chat+agent", "chat": "chat", "answer": "chat"}.get(s.get("lane"), s.get("lane") or "local")
     return ("fast+" if any(x["kind"] == "fast" for x in steps) else "") + lane
 
 

@@ -185,9 +185,9 @@ def test_case_1_chat_task_fast_status_thanks_and_reference(main_env):
     assert len(m.bodies("chat")) == 1 and m.bodies("agent") == [] and len(memory.STORE.chat_turns()) == 1
 
     out = m.say("1-2")
-    assert out["replies"] == [m.turns["1-2"].chat["opening"]] and out["steps"][0]["lane"] == "opening"
+    assert out["replies"] == [m.turns["1-2"].chat["reply"]] and out["steps"][0]["lane"] == "chat_agent"
     task1 = m.task(1)
-    assert task1.origin == "agent" and not task1.done and m.calls() == []  # G8：前景回來時任務還沒任何終態、什麼都沒做
+    assert task1.origin == "chat" and not task1.done and m.calls() == []  # G8：前景回來時任務還沒任何終態、什麼都沒做
 
     m.runner.step()  # task_step(1, 1)：規劃好 → 做完第 1 步
     m.runner.step()
@@ -211,10 +211,10 @@ def test_case_1_chat_task_fast_status_thanks_and_reference(main_env):
     out = m.say("1-6")
     assert out["replies"] == [m.turns["1-6"].chat["reply"]]
     assert m.chat_user().count("剛剛背景裡「那幫我弄一個適合讀書的環境」那件事收工了") == 1
-    assert [x["user_text"] for x in memory.STORE.chat_turns()] == [norm(m.turns["1-1"].text), norm(m.turns["1-6"].text)]
+    assert [x["user_text"] for x in memory.STORE.chat_turns()] == [norm(m.turns[t].text) for t in ("1-1", "1-2", "1-6")]
 
     out = m.say("1-7")
-    assert out["replies"] == [m.turns["1-7"].chat["opening"]]
+    assert out["replies"] == [m.turns["1-7"].chat["reply"]]
     m.runner.finish()
     assert m.narrations() == [("result", (2,))] and m.task(2).kind == "succeeded"
     assert m.calls() == [("control_mac_app", {"app_name": "Music", "action": "quit"})]
@@ -279,9 +279,9 @@ def test_case_2_promise_mixed_slow_cancel_fast_and_safety(main_env):
 def test_case_3_two_tasks_front_drift_merged_and_retry(main_env):
     m = main_env(3)
     out = m.say("3-1")
-    assert out["replies"] == [m.turns["3-1"].chat["opening"]]
+    assert out["replies"] == [m.turns["3-1"].chat["reply"]]
     out = m.say("3-2")
-    assert out["replies"] == [m.turns["3-2"].chat["opening"]]
+    assert out["replies"] == [m.turns["3-2"].chat["reply"]]
     task1, task2 = m.task(1), m.task(2)
     assert task2.extra["front_app"] == "Notes"
 
@@ -309,7 +309,7 @@ def test_case_3_two_tasks_front_drift_merged_and_retry(main_env):
     assert f"「{m.turns['3-2'].pre.slow}」那件事沒成" in m.chat_user()  # 看得到任務 #2 的失敗事實
 
     out = m.say("3-7")
-    assert out["replies"] == [m.turns["3-7"].chat["opening"]]
+    assert out["replies"] == [m.turns["3-7"].chat["reply"]]
     m.runner.finish()
     assert m.task(3).kind == "succeeded" and m.narrations() == [("result", (3,))]
     user = m.bodies("agent")[0]["messages"][1]["content"]

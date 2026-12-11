@@ -101,13 +101,16 @@ class MemoryStore:
         with self._lock:
             return [dict(x) for x in self._actions if now - x["t"] <= self.action_ttl_s]
 
-    def render_agent(self, current: Optional[List[Call]] = None, user_turns: int = AGENT_CHAT_CONTEXT_TURNS) -> Optional[str]:
+    def render_agent(self, current: Optional[List[Call]] = None, user_turns: int = AGENT_CHAT_CONTEXT_TURNS,
+                     skip: str = "") -> Optional[str]:
         """背景 Agent 的「最近對話」（計畫 §4.1）：工具歷程軌道（原句＋操作）＋最近 user_turns 句使用者原句，依時間排；
-        不帶 Chat 的回覆、旁白與事實句（嘴炮不進規劃）。current＝啟動那一句已經執行的工具。沒有內容回傳 None"""
+        不帶 Chat 的回覆、旁白與事實句（嘴炮不進規劃）。current＝啟動那一句已經執行的工具。
+        skip＝啟動那一句（前景 Chat 可能比 Agent 規劃先把它寫進對話軌道，不重複算）。沒有內容回傳 None"""
         now = self.clock()
         with self._lock:
             entries = [(a["t"], a["intent"], a["calls"]) for a in self._actions if now - a["t"] <= self.action_ttl_s]
-            entries += [(c["t"], c["user_text"], []) for c in (list(self._chat)[-user_turns:] if user_turns > 0 else [])]
+            chat = [c for c in self._chat if not skip or c["user_text"] != skip]
+            entries += [(c["t"], c["user_text"], []) for c in (chat[-user_turns:] if user_turns > 0 else [])]
         turns = [f'<turn seconds_ago="{int(now - t)}"><user>{escape(user)}</user>'
                  + (f"<actions>{escape('；'.join(call_text(*c) for c in calls))}</actions>" if calls else "") + "</turn>"
                  for t, user, calls in sorted(entries, key=lambda e: e[0])]

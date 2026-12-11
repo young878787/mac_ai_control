@@ -349,19 +349,22 @@ def plan_slow_path(utterance: str, meta: Optional[dict] = None, local_miss: Opti
 
 
 def cloud_lanes(utterance: str, calls: List[Tuple[str, dict]], error: bool, rejected: Sequence[str], local_miss: Optional[dict],
-                blocked: Set[str]) -> str:
+                blocked: Set[str], dropped: bool = False) -> str:
     """升級到雲端之後走哪一線（純函式，計畫 §2.1；G1、我住 X 在這之前就交給 Chat）：
     answer＝本機只選 chat_reply、問的是會變的事實（U12，直接 web_answer）；chat＝只選 chat_reply、沒有動作詞（Chat 回話）；
     reply_check＝chat_reply＋其他工具或被拒的呼叫、或只選 chat_reply 但有動作詞／要看畫面（Agent origin=chat＋Chat 回話兼開場）；
-    opening＝本機沒選、全部被拒、被提問守門丟光、LLMError、local_miss（Agent origin=agent＋Chat 開場）"""
+    chat_agent＝本機什麼都沒選、沒有動作詞、不是要看畫面、不是會變的事實（Chat 一般回話＋Agent origin=chat 靜默判斷）；
+    opening＝其他沒選到工具的：全部被拒、被提問守門丟光（dropped）、LLMError、local_miss、有動作詞（Agent origin=agent＋Chat 開場）"""
+    text = utterance.strip()
+    quiet = not has_action_cue(text) and not _is_look_at_screen(text)
+    fact_query = bool(verify_query(text, canonicalize_clause(text)))
     if error or local_miss is not None or not calls:
-        return "opening"
+        return "chat_agent" if not (error or local_miss is not None or rejected or dropped or fact_query) and quiet else "opening"
     if any(n != "chat_reply" for n, _ in calls) or rejected:
         return "reply_check"
-    text = utterance.strip()
-    if verify_query(text, canonicalize_clause(text)) and "web" not in _kinds(blocked):
+    if fact_query and "web" not in _kinds(blocked):
         return "answer"
-    return "reply_check" if has_action_cue(text) or _is_look_at_screen(text) else "chat"
+    return "chat" if quiet else "reply_check"
 
 
 TASK_STATUS_REPLY = "背景還在做：{}"  # 任務控制的 Chat 失敗時（照看板實際狀態）
@@ -370,23 +373,25 @@ TASK_CANCEL_REPLY = "好，「{}」停下來了。"
 
 def launch_agent(lane: str, utterance: str, ctx: ExecContext, step: dict, guard: Optional[str], targets: Set[str],
                  local_miss: Optional[dict]) -> List[str]:
-    """先啟動背景 Agent（ctx.runner.launch，立刻回來），再呼叫一次前景 Chat：opening（origin=agent）或 reply_check（origin=chat，
-    附本機這一句做好的事實）。Chat 的承諾交給 attach_promise；採用的開場算這個任務的一則旁白（節流）。
-    Agent 不能再用這一句 fastpath 用過的工具（blocked）"""
+    """先啟動背景 Agent（ctx.runner.launch，立刻回來），再呼叫一次前景 Chat：opening（origin=agent）、reply_check（origin=chat，
+    附本機這一句做好的事實）或 chat_agent（origin=chat，一般聊天的 reply 場景，不提小幫手）。Chat 的承諾交給 attach_promise；
+    採用的開場算這個任務的一則旁白（節流，也記成任務的 last_narration）。Agent 不能再用這一句 fastpath 用過的工具（blocked）"""
     runner = ctx.runner
     front = front_context(ctx, used=False)
-    origin = "chat" if lane == "reply_check" else "agent"
+    origin = "agent" if lane == "opening" else "chat"
     task = runner.launch(utterance, origin, front_app=front.app if front else None, local_miss=local_miss, front=front_hint(ctx),
                          done=list(ctx.calls), blocked=frozenset(fastpath_tools(ctx)), targets=set(targets),
-                         web=search_client.available(), guard=guard)
+                         web=search_client.available(), guard=guard, said=ctx.normalized or utterance)
     step["task_id"], step["route"] = task.id, "agent"
-    fact = "；".join(agent.describe(n, a, ok) for n, a, ok in ctx.calls if n != "chat_reply") if origin == "chat" else ""
+    fact = "；".join(agent.describe(n, a, ok) for n, a, ok in ctx.calls if n != "chat_reply") if lane == "reply_check" else ""
     board = [b for b in runner.tm.board() if b["task_id"] != task.id]
     logs = [f"🧵 背景任務 #{task.id}（{origin}）"]
-    logs += chat_lane(lane, utterance, ctx, step, NO_CLOUD_REPLY.format(utterance), fact=fact, board=board, launched=True)
+    scene = "reply" if lane == "chat_agent" else lane
+    logs += chat_lane(scene, utterance, ctx, step, NO_CLOUD_REPLY.format(utterance), fact=fact, board=board, launched=True)
     if step.get("promised"):
         runner.tm.attach_promise(task.id, frozenset(step["promised"]))
     if ctx.ai_reply:
+        task.last_narration = ctx.replies[-1]  # 之後同一個任務的旁白（含 empty）記得前景說過什麼
         runner.narrator.note_spoken(task.id)
     return logs
 
@@ -496,7 +501,8 @@ def agent_user_message(info: dict) -> str:
     """Agent 的 user 訊息（§4.1 上下文隔離）：build_user_message（原句、名稱對照、本機搜尋結果、目前視窗）＋最近對話（工具歷程＋極少量使用者原句，
     不含 Chat 回覆與旁白）＋本機已用過的工具＋今天日期（有 web_answer 時）"""
     user = build_user_message(info["utterance"], info.get("local_miss"), info.get("front"))
-    recent = memory.STORE.render_agent(info.get("done"), user_turns=AGENT_CHAT_CONTEXT_TURNS - 1)  # 啟動這一句本身算一句
+    recent = memory.STORE.render_agent(info.get("done"), user_turns=AGENT_CHAT_CONTEXT_TURNS - 1,  # 啟動這一句本身算一句
+                                       skip=info.get("said", ""))
     if recent:
         user += "\n\n## 最近對話\n" + recent
     if info.get("blocked"):
@@ -632,7 +638,8 @@ def execute_slow_path_llm(utterance: str, timing: Optional[dict] = None, ctx: Op
         return logs
     step["needs_cloud"] = True
     if cloud_client.available():
-        lane = step["lane"] = cloud_lanes(utterance, calls, error is not None, rejected, local_miss, fastpath_tools(ctx))
+        lane = step["lane"] = cloud_lanes(utterance, calls, error is not None, rejected, local_miss, fastpath_tools(ctx),
+                                          dropped=bool(step.get("guard_dropped")))
         if lane == "answer":  # U12：會變的事實不憑記憶回答
             query = verify_query(utterance.strip(), canonicalize_clause(utterance.strip()))
             note, args = f"[Route 導向] 不憑記憶回答：「{query}」→ web_answer", {"query": query}

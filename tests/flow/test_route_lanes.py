@@ -6,6 +6,7 @@ import mac_ai.router as r
 from mac_ai import config
 from mac_ai.router import answer_tools, cloud_client, companion, emotion_va, memory, pipeline, slow_path
 from mac_ai.router.cloud_client import CloudError
+from support.cloud_script import Script
 from support.llm import FakeLLM, tc
 
 pytestmark = pytest.mark.flow
@@ -169,3 +170,53 @@ def test_action_words_and_look_at_screen_do_not_take_the_chat_lane(cloud, chatty
 def test_without_cloud_nothing_changes(chatty, ran, sh):
     out = r.process_voice_command("好無聊喔")
     assert out["replies"] == [slow_path.NO_CLOUD_REPLY.format("好無聊喔")] and "chat_scene" not in out["steps"][0]
+
+
+# ---------- 本機什麼都沒選：chat_agent（只聊天＋Agent 靜默判斷）或照舊 opening ----------
+THANKS = "謝謝你喔，你好棒"
+
+
+@pytest.mark.parametrize("text, kw, lane", [
+    (THANKS, {}, "chat_agent"),
+    ("誰發明了電話", {}, "chat_agent"),
+    (THANKS, {"error": True}, "opening"),
+    (THANKS, {"local_miss": {"query": "x"}}, "opening"),
+    (THANKS, {"rejected": ["control_mac_app"]}, "opening"),
+    (THANKS, {"dropped": True}, "opening"),
+    ("幫我打開那個", {}, "opening"),
+    ("看一下畫面上寫什麼", {}, "opening"),
+    ("台積電今天股價多少", {}, "opening"),
+    ("台積電今天股價多少", {"blocked": {"web_answer"}}, "opening"),
+])
+def test_lanes_when_the_local_model_picked_nothing(text, kw, lane):
+    args = {"error": False, "rejected": [], "local_miss": None, "blocked": set(), **kw}
+    dropped = args.pop("dropped", False)
+    assert slow_path.cloud_lanes(text, [], args["error"], args["rejected"], args["local_miss"], args["blocked"], dropped=dropped) == lane
+
+
+@pytest.fixture
+def blank(monkeypatch):
+    """本機什麼都沒選"""
+    return FakeLLM(plan={"content": "嗯"}, chat="不該出現").install(monkeypatch)
+
+
+def test_chat_agent_replies_once_and_an_empty_agent_stays_quiet(cloud, blank, sh, runner):
+    cloud.reply = script = Script(agent=[[]], chat=["哼，知道就好"])
+    out = r.process_voice_command(THANKS)
+    (step,) = out["steps"]
+    assert step["lane"] == "chat_agent" and step["chat_scene"] == "reply" and out["replies"] == ["哼，知道就好"]
+    (body,) = script.bodies["chat"]
+    user = body["messages"][1]["content"]
+    assert companion.SCENES["reply"] in user and "小幫手" not in user
+    (task,) = runner.tasks
+    assert task.origin == "chat" and task.last_narration == "哼，知道就好"
+    assert runner.finish() == [] and task.kind == "empty" and len(script.bodies["chat"]) == 1  # 0 則旁白
+    assert [a for a in memory.STORE.action_history() if a["origin"] == "task"] == []  # EMPTY 不寫記憶
+    assert [t["chat_reply"] for t in memory.STORE.chat_turns()] == ["哼，知道就好"]  # reply 場景照舊寫進對話軌
+
+
+def test_chat_agent_runs_the_plan_and_narrates_when_the_agent_finds_steps(cloud, blank, sh, runner):
+    cloud.reply = script = Script(agent=[[tc("adjust_screen_brightness", {"direction": "down", "steps": 2})]], chat=["哼", "螢幕暗下來了"])
+    r.process_voice_command("想弄一個適合讀書的環境")
+    assert runner.finish() == ["螢幕暗下來了"] and runner.tasks[0].kind == "succeeded"
+    assert sh and len(script.bodies["chat"]) == 2

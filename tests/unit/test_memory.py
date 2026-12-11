@@ -97,3 +97,11 @@ def test_concurrent_writes_lose_nothing():
         t.join()
     assert len(m.chat_turns()) == 1000 and len(m.action_history()) == 1000
     assert len({t["user_text"] for t in m.chat_turns()}) == 1000
+
+
+def test_render_agent_skips_the_launching_sentence_already_in_the_chat_track():
+    m = memory.MemoryStore(clock=lambda: 10.0)
+    m.add_chat_turn("今天好累", "哼")
+    m.add_chat_turn("幫我弄個讀書環境", "好啦")  # 前景 Chat 比 Agent 規劃先寫進對話軌
+    text = m.render_agent(user_turns=1, skip="幫我弄個讀書環境")
+    assert "今天好累" in text and "讀書環境" not in text

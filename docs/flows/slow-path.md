@@ -21,9 +21,9 @@ flowchart TD
     Lanes -- "chat：只選 chat_reply、沒有動作詞" --> ChatOnly2[["chat_lane（reply）"]]
     ChatOnly2 -- "文字回覆" --> Reply
     ChatOnly2 -- "失敗" --> NoCloud
-    Lanes -- "reply_check／opening<br/>且有 ctx.runner" --> Launch[["launch_agent<br/>runner.launch → chat_lane（開場）→ attach_promise"]]
+    Lanes -- "reply_check／chat_agent／opening<br/>且有 ctx.runner" --> Launch[["launch_agent<br/>runner.launch → chat_lane（回話或開場）→ attach_promise"]]
     Launch --> Reply
-    Lanes -- "reply_check／opening<br/>沒有 ctx.runner" --> AnyAction
+    Lanes -- "reply_check／chat_agent／opening<br/>沒有 ctx.runner" --> AnyAction
     Need -- "是且沒有雲端" --> AnyAction{"本機有執行<br/>chat_reply 以外的動作？"}
     AnyAction -- "是" --> Done
     AnyAction -- "否" --> NoCloud["⚠️ NO_CLOUD_REPLY<br/>local_miss 時回「找不到」"]
@@ -48,8 +48,9 @@ flowchart TD
   - `answer`：本機只選 `chat_reply`、`verify_query(原句)` 成立、網路查詢類沒被這一句用過 → 直接 `web_answer`（U12，查詢字用原話，記 `[Route 導向] 不憑記憶回答`），不呼叫 Chat。
   - `chat`：本機只選 `chat_reply`、沒有動作詞（`query_intent.has_action_cue`）、也不是要看畫面 → `chat_lane("reply", fallback＝NO_CLOUD_REPLY)`。
   - `reply_check`：`chat_reply`＋其他工具或被拒的呼叫，或只選 `chat_reply` 但有動作詞／要看畫面 → 背景任務 `origin="chat"`＋Chat 回話兼開場（附本機這一句做好的事實）。
-  - `opening`：`LLMError`、`local_miss`、沒有任何 call（含全部被拒、被 `info_question` 丟光）→ 背景任務 `origin="agent"`＋Chat 開場。
-- **`slow_path.launch_agent`**（`reply_check`、`opening`，而且 `ctx.runner` 不是 None）：先 `ctx.runner.launch`（立刻回來；帶 `local_miss`、目前視窗、這一句做過的 `ctx.calls`、`blocked＝fastpath_tools(ctx)`、對象、`web`、守門結果、啟動時的前景 App），再 `chat_lane(場景, fallback＝NO_CLOUD_REPLY, launched=True)`；回覆的承諾交給 `TaskManager.attach_promise`，採用的開場算這個任務的一則旁白（`Narrator.note_spoken`）。`step["route"]="agent"`、`step["task_id"]`。前景不執行任何雲端規劃的工具；背景怎麼規劃、執行、講旁白見 `task_runner` 與計畫 §3～§5。
+  - `chat_agent`：本機什麼都沒選（不是 `LLMError`、不是 `local_miss`、沒有被拒的呼叫、沒被 `info_question` 丟光），而且沒有動作詞、不是要看畫面、`verify_query(原句)` 不成立 → 背景任務 `origin="chat"`＋Chat 一般回話（`reply` 場景，不提小幫手；採用的回話照舊寫進 Chat 對話軌道）。Agent 排出步驟才開始做、才有旁白；EMPTY 安靜結束、不寫記憶。
+  - `opening`：其他沒有任何 call 的（`LLMError`、`local_miss`、全部被拒、被 `info_question` 丟光、有動作詞、要看畫面、會變的事實）→ 背景任務 `origin="agent"`＋Chat 開場。
+- **`slow_path.launch_agent`**（`reply_check`、`chat_agent`、`opening`，而且 `ctx.runner` 不是 None）：先 `ctx.runner.launch`（立刻回來；帶 `local_miss`、目前視窗、這一句做過的 `ctx.calls`、`blocked＝fastpath_tools(ctx)`、對象、`web`、守門結果、啟動時的前景 App、這一句的原話 `said`），再 `chat_lane(場景, fallback＝NO_CLOUD_REPLY, launched=True)`（`chat_agent` 用 `reply` 場景）；回覆的承諾交給 `TaskManager.attach_promise`，採用的開場算這個任務的一則旁白（`Narrator.note_spoken`），文字記成任務的 `last_narration`（之後的旁白記得說過什麼）。`step["route"]="agent"`、`step["task_id"]`。前景不執行任何雲端規劃的工具；背景怎麼規劃、執行、講旁白見 `task_runner` 與計畫 §3～§5。
   - `slow_path.fastpath_tools`：這一句 `ctx.calls` 裡 Fast Path 與本機 LLM 呼叫過的工具名稱（成功或失敗；不含雲端自己執行的與 `chat_reply`）。
 - **背景 Agent 的實作**（`task_runner` 注入 `agent.ThinAgentFSM`，`info`＝`task.extra`）：`agent_plan`（`AGENT_SYSTEM_PROMPT`＋`agent_tools(web, origin)`、`AGENT_MAX_TOKENS`、`reasoning_effort` high；user 訊息＝`build_user_message`＋最近對話 `memory.STORE.render_agent`（工具歷程＋使用者原句，連啟動這一句最多 `AGENT_CHAT_CONTEXT_TURNS` 句，不含 Chat 回覆與旁白）＋本機已用過的工具＋今天日期）、`agent_preflight`（這個任務看不到的工具（`agent.visible_tools`，`origin="chat"` 的電源工具）整份拒絕；其餘每一步各自過 `validate_calls`（傳 `agent_schemas`）＋提問守門）、`agent_fallback`（第一份計畫是空的：要看畫面補 `read_screen`；`origin="agent"` 的 `local_miss` 記「找不到」；會變的事實補 `web_answer`）、`agent_execute`（任務自己的 `ExecContext`，執行時才把 Agent 名稱換成本機名稱）、`narration_text`（旁白的 Chat）。
 - **沒有雲端或雲端沒處理**：

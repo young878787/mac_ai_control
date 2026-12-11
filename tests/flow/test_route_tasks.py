@@ -10,7 +10,7 @@ from support.llm import FakeLLM, tc
 
 pytestmark = pytest.mark.flow
 
-BRIGHT = "螢幕太亮了眼睛好痛"  # Fast Path 未命中；本機沒選工具 → opening
+BRIGHT = "螢幕太亮了眼睛好痛幫我調低"  # Fast Path 未命中、有動作詞；本機沒選工具 → opening
 DIM = tc("adjust_screen_brightness", {"direction": "down", "steps": 3})
 VOL = tc("set_system_volume", {"level": 30})
 

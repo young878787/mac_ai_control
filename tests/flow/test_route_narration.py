@@ -10,7 +10,7 @@ from support.llm import FakeLLM, tc
 
 pytestmark = pytest.mark.flow
 
-BRIGHT = "螢幕太亮了眼睛好痛"
+BRIGHT = "螢幕太亮了眼睛好痛幫我調低"  # Fast Path 未命中、有動作詞；本機沒選工具 → opening
 DIM = tc("adjust_screen_brightness", {"direction": "down", "steps": 3})
 VOL = tc("set_system_volume", {"level": 30})
 
@@ -112,3 +112,12 @@ def test_s23_slow_waits_for_the_gap_then_result(cloud, ran, runner):
     assert runner.narrate(now=t0 + narrator.config.AGENT_SLOW_S) == 0  # slow 發了，但離開場不到 8 秒
     assert runner.narrate(now=t0 + narrator.config.NARRATE_TASK_GAP_S) == 1
     assert runner.finish() == ["還在弄啦，這電腦真慢", "好了"] and _scenes(script) == ["opening", "slow", "result"]
+
+
+def test_opening_is_remembered_as_the_tasks_last_narration(cloud, ran, runner):
+    cloud.reply = script = Script(agent=[[]], chat=["本座看看", "這種事用不著動電腦啦"])
+    r.process_voice_command(BRIGHT)
+    assert runner.tasks[0].last_narration == "本座看看"
+    runner.finish()
+    empty = script.bodies["chat"][1]["messages"][1]["content"]
+    assert "它記得上一次是這樣說的：「本座看看」" in empty

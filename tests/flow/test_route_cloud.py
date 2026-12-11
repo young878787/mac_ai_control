@@ -774,7 +774,7 @@ def test_cloud_tool_list_stays_fixed_when_tools_are_blocked(cloud, local, sh, ru
     script = cloud.reply = Script(chat=["好～"])
     r.process_voice_command("開 Chrome，今天心情不錯")
     runner.finish()
-    assert script.bodies["agent"][-1]["tools"] == cloud_client.agent_tools(False)  # 前綴快取：工具清單不每句縮減
+    assert script.bodies["agent"][-1]["tools"] == cloud_client.agent_tools(False, "chat")  # 前綴快取：工具清單不每句縮減（只看 origin）
 
 
 def test_validate_calls_blocks_by_kind_and_records_it():
