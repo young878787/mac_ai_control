@@ -23,7 +23,9 @@ SCENES: Dict[str, str] = {
 FOREGROUND = frozenset({"reply", "reply_check", "opening", "status", "cancelled"})  # 有「使用者剛剛說」的場景
 CHAT_TRACK_SCENES = frozenset({"reply", "reply_check"})  # 只有這兩種寫進 Chat 對話軌道（旁白、開場、進度都不寫）
 CLOSING = "開口前它心裡清楚：沒看到的結果不能吹，而且只有一行、70 字以內的空間。"
-G1_NOTE = "這句話裡沒有要它動手的事，它也什麼都沒動。"  # 否定、敘述句（G1）：沒有執行任何操作
+# 否定、敘述句（G1）：沒有執行任何操作。只陳述實際發生的事：「別讓電腦睡眠」這類其實在要求做事的句子，
+# 舊的「這句話裡沒有要它動手的事」是錯的事實，實測模型會順著答應（「好，我設定了」，計畫 2026-12-11-v1-live-fixes §2.2）
+G1_NOTE = "這句話它一個動作都沒做；就算聽起來像是要它動手，它這次也沒動，不能說成已經辦好或正在辦。"
 
 
 def scene_sentence(scene: str, fact: str = "", n: int = 0, utterance: str = "", items: str = "") -> str:
