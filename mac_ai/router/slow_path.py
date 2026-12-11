@@ -251,7 +251,7 @@ def validate_calls(tool_calls: list, utterance: str, local_miss: Optional[dict],
     開網頁或回答由原句決定、不由模型決定（answer_mode，計畫 §4.1）：模型呼叫 web_answer 但原句明說要看畫面 → 改成開網頁；
     模型要開網頁搜尋（web_search_or_open_url、site_search）但原句是在問事情，而且這次有 web_answer → 改成 web_answer。query 沿用模型給的。
     agent（背景 Agent，計畫 §3.2「查與開」）：不做上面的雙向改寫，改成——web_answer 照用；開網頁類只有原句明說要開（explicit_open）才開，
-    明說要開本身就算搜尋意圖，網址只放行原句字面出現的與原句說的詞庫網站首頁；沒明說開 → 改成 web_answer（沒有搜尋金鑰則拒絕）；
+    明說要開本身就算搜尋意圖，網址只放行原句字面出現的與原句說的詞庫網站首頁；沒明說開 → 改成 web_answer（沒有搜尋金鑰則照舊規則：搜尋意圖守門、網站首頁）；
     不導回本機；回傳 Agent 的工具名稱（dark_mode、site_search 不換成本機名稱，執行時才換）"""
     calls: List[Tuple[str, dict]] = []
     rejected: List[str] = []
@@ -294,8 +294,7 @@ def validate_calls(tool_calls: list, utterance: str, local_miss: Optional[dict],
             elif schemas and "web_answer" in schemas:
                 reroutes.append(f"[Agent 導向] 沒說開，改背景查：{name}「{clean['query']}」→ web_answer")
                 name = "web_answer"
-            else:
-                err = f"{name} 被略過：這句話沒有明說要打開網頁"
+            # 沒有搜尋金鑰（不能背景查）：照下面的舊規則（搜尋意圖守門、說到的網站首頁、轉交用原話；使用者 2026-12-11 定）
         elif not err and name in _WEB_TOOLS and schemas and "web_answer" in schemas and not agent:
             mode = answer_mode(utterance)
             if name == "web_answer" and mode == "open":

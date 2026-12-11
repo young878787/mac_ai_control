@@ -23,12 +23,12 @@ def preflight(utterance, *calls, **kw):
 
 
 # ---------- 明說要開 ----------
-@pytest.mark.parametrize("text", ["打開 YouTube 搜貓咪", "幫我開啟網頁查一下", "點開那個連結", "搜尋結果開來看", "把它開起來", "用瀏覽器查天氣"])
+@pytest.mark.parametrize("text", ["打開 YouTube 搜貓咪", "幫我開啟網頁查一下", "點開那個連結", "搜尋結果開來看", "把它開起來", "結果給我看", "顯示在螢幕上"])
 def test_explicit_open_words(text):
     assert explicit_open(text)
 
 
-@pytest.mark.parametrize("text", ["我今天好開心", "你開玩笑吧", "查一下台積電股價", "開始吧"])
+@pytest.mark.parametrize("text", ["我今天好開心", "你開玩笑吧", "查一下台積電股價", "開始吧", "沒有我說的是這網頁", "用瀏覽器查天氣"])
 def test_not_explicit_open(text):
     assert not explicit_open(text)
 
@@ -41,9 +41,13 @@ def test_open_web_without_explicit_open_becomes_background_query():
     assert any(r.startswith("[Agent 導向] 沒說開，改背景查") for r in info_["reroutes"])
 
 
-def test_open_web_without_explicit_open_and_no_search_key_is_rejected():
-    check = preflight("台積電現在股價多少", ("site_search", {"query": "台積電"}), web=False)
-    assert check.calls == [] and "沒有明說要打開網頁" in check.rejected[0]
+def test_without_search_key_open_web_falls_back_to_the_old_guard():
+    rejected = preflight("螢幕太亮了眼睛好痛", ("site_search", {"query": "台積電"}), web=False)
+    assert rejected.calls == [] and "沒有搜尋的意思" in rejected.rejected[0]
+    searched = preflight("幫我找貓咪影片", ("web_search_or_open_url", {"query": "貓咪影片"}), web=False)
+    assert searched.calls == [("web_search_or_open_url", {"query": "貓咪影片"})]
+    site = preflight("去 YouTube 看影片", ("web_search_or_open_url", {"query": "https://www.youtube.com/watch?v=x"}), web=False)
+    assert site.calls == [("web_search_or_open_url", {"query": "https://www.youtube.com"})]
 
 
 def test_explicit_open_opens_search_page_without_search_word():

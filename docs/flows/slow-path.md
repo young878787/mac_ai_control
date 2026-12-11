@@ -70,7 +70,7 @@ flowchart TD
 
 `blocked`（只有背景 Agent 傳）：工具名稱在這一句 fastpath 用過（網路查詢類 `web_search_or_open_url`、`site_search`／`context_search`、`federated_search`、`web_answer` 算同一個）就不執行，記在 `meta["cloud_blocked"]`，不算拒絕。檢查的是模型原本的名稱，以及改寫、本機導向之後真正要執行的名稱。
 
-`agent=True`（背景 Agent 的 PREFLIGHT）：不做 `answer_mode` 的雙向改寫、不導回本機；查與開：`web_answer` 照用，開網頁類只有原句明說要開（`query_intent.explicit_open`）才開（網址只放行原句字面出現的與說到的詞庫網站首頁），沒明說 → 有 `web_answer` 就改成它、沒有就拒絕；回傳 Agent 的工具名稱。
+`agent=True`（背景 Agent 的 PREFLIGHT）：不做 `answer_mode` 的雙向改寫、不導回本機；查與開：`web_answer` 照用，開網頁類只有原句明說要開（`query_intent.explicit_open`，只認動詞）才開（網址只放行原句字面出現的與說到的詞庫網站首頁），沒明說 → 有 `web_answer` 就改成它，沒有就照下面的舊規則（搜尋意圖守門、網站首頁、轉交用原話）；回傳 Agent 的工具名稱。
 
 1. 格式／JSON
 2. `validate_tool_call(schemas)`：唯一的信任邊界（未知工具或參數、缺必填、型別錯、enum 不符一律拒絕；App 必須在詞庫或已安裝清單；專案只從白名單解析）

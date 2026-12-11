@@ -355,11 +355,12 @@ def has_action_cue(text: str) -> bool:
 
 
 # 查與開（計畫 §3.2，使用者 2026-12-11 定，只用在 Agent）：句子明說要開（瀏覽器、網頁、給我看…，或打開、點開、開來看…）才開網頁，否則背景查
-_EXPLICIT_OPEN_RE = re.compile(_alt(QUERY_CUES["open_cue"] + QUERY_CUES["explicit_open"]), re.IGNORECASE)
+_EXPLICIT_OPEN_RE = re.compile(_alt(QUERY_CUES["explicit_open"]), re.IGNORECASE)
 
 
 def explicit_open(text: str) -> bool:
-    """不收單一個「開」（「開心」）"""
+    """明說要開（背景 Agent 的查與開）：只認動詞（打開、開啟、點開、開來看、給我看、顯示…；使用者 2026-12-11 定）。
+    網頁、網站、瀏覽器這類名詞單獨出現不算（糾正句「沒有我說的是這網頁」不是要開）；不收單一個「開」（「開心」）"""
     return bool(_EXPLICIT_OPEN_RE.search(text))
 
 

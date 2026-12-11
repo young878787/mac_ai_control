@@ -21,8 +21,6 @@ from support.screen import Screen
 BRIGHT = "螢幕太亮了眼睛好痛"  # Fast Path 未命中（route_corpus 驗證過），會交給 Slow Path
 # 疑似產品 bug（2026-12-11，見回報）：Agent 的查與開只認原句明說要開（打開、開啟、點開、開來看、開起來）；「找／去／在這裡找」的搜尋沒有搜尋金鑰時被拒。
 # 產品行為由使用者決定，這裡不改斷言，先標 xfail(strict=True)，修好後會 XPASS 提醒拿掉標記
-AGENT_OPEN_GAP = pytest.mark.xfail(strict=True, reason="2026-12-11 疑似產品 bug：Agent 查與開只認明說要開的句子，「找／去／在這裡找」的搜尋被拒")
-EXPLICIT_OPEN_GAP = pytest.mark.xfail(strict=True, reason="2026-12-11 疑似產品 bug：explicit_open 把 open_cue 單字（網頁、網站、顯示…）也算明說要開，糾正句會繞過搜尋意圖守門")
 CLAIM = __import__("re").compile(r"已(?:經)?(?:為你|幫你)?(?:鎖定|睡眠|關閉|關掉|開啟|打開|調整|調到)")  # 完成宣稱（同 slow_path 的 claims_done 精神）
 
 
@@ -104,7 +102,6 @@ def test_cloud_tool_calls_pass_the_same_trust_boundary(cloud, sh, runner, calls)
     assert task.state == "failed" and task.extra["fail_reason"] == "rejected"
 
 
-@EXPLICIT_OPEN_GAP
 def test_cloud_search_page_on_correction_sentence_is_refused(cloud, sh, runner):
     call = [tc("web_search_or_open_url", {"query": "台北天氣"})]
     cloud.reply = Script(agent=[call, call])
@@ -240,7 +237,6 @@ def test_local_miss_escalation_goes_to_the_cloud_with_the_local_result(cloud, lo
     assert sh == []
 
 
-@AGENT_OPEN_GAP
 def test_local_miss_cloud_web_search_uses_the_original_words(cloud, local, sh, runner):
     call = [tc("web_search_or_open_url", '{"query":"Python tutorial 2025"}')]
     cloud.reply = Script(agent=[call, call])
@@ -541,7 +537,6 @@ def test_site_open_never_changes_what_was_already_allowed():
     assert _validate("幫我找一下台北天氣", "台北天氣")[0] == [("web_search_or_open_url", {"query": "台北天氣"})]
 
 
-@AGENT_OPEN_GAP
 def test_site_open_end_to_end_cloud_and_local_run_the_same_command(cloud, local, sh, runner):
     call = tc("web_search_or_open_url", {"query": YT_DEEP})
     cloud.reply = Script(agent=[[call]])
@@ -550,9 +545,10 @@ def test_site_open_end_to_end_cloud_and_local_run_the_same_command(cloud, local,
     cloud_cmds = [c for c in sh if c[0] == "open"]
     assert cloud_cmds == [["open", "https://www.youtube.com"]]
     sh.clear()
+    sent = len(cloud.requests)  # 開場、規劃、結果旁白
     local.plan = {"tool_calls": [call]}  # 本機選了同一個呼叫：同一套驗證，開同一個首頁
     r.process_voice_command("去 YouTube 看影片")
-    assert [c for c in sh if c[0] == "open"] == cloud_cmds and len(cloud.requests) == 2  # 本機完成，沒有再上雲端
+    assert [c for c in sh if c[0] == "open"] == cloud_cmds and len(cloud.requests) == sent  # 本機完成，沒有再上雲端
 
 
 def test_negated_site_sentence_never_opens_anything(cloud, local, sh):
@@ -609,7 +605,6 @@ def test_local_model_cannot_call_cloud_only_tools(local, sh, native_calls, front
     assert native_calls == [] and sh == [] and out["steps"][0]["status"] == "rejected"
 
 
-@AGENT_OPEN_GAP
 def test_cloud_site_search_uses_the_site_in_front(cloud, sh, front, runner):
     front("Safari", host="www.youtube.com")
     cloud.reply = Script(agent=[[tc("site_search", {"query": "貓咪影片"})]])
@@ -618,7 +613,6 @@ def test_cloud_site_search_uses_the_site_in_front(cloud, sh, front, runner):
     assert sh[-1] == ["open", "-a", "Safari", "https://www.youtube.com/results?search_query=%E8%B2%93%E5%92%AA%E5%BD%B1%E7%89%87"]
 
 
-@AGENT_OPEN_GAP
 def test_cloud_site_search_without_site_falls_back_to_web_search(cloud, sh, front, runner):
     front("Finder")
     cloud.reply = Script(agent=[[tc("site_search", {"query": "貓咪影片"})]])
@@ -627,7 +621,6 @@ def test_cloud_site_search_without_site_falls_back_to_web_search(cloud, sh, fron
     assert sh[-1][0] == "open" and "google.com/search" in sh[-1][-1]
 
 
-@EXPLICIT_OPEN_GAP
 def test_cloud_site_search_needs_search_intent(cloud, sh, front, runner):
     front("Safari", host="www.youtube.com")
     call = [tc("site_search", {"query": "貓咪"})]
