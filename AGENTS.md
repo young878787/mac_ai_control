@@ -16,6 +16,7 @@ Apple Silicon Mac 上的語音助手：麥克風 → macos-stt（Windows 改用�
 | 為什麼這樣做（實測依據、使用者決定）；ADR 只記理由 | 先看索引 `docs/decisions/README.md`（狀態、被誰修改、強制方式），再開 `docs/decisions/NNNN-*.md`（0031） |
 | 「快」「準」守則全文（**現行規則以此為準**）、常見修改怎麼做、不要碰的東西 | `docs/guides/coding-style.md` |
 | 測試指令、基線、分層與 fixture、L3 實測程序 | `docs/guides/testing.md` |
+| 寫提示詞：人性化（Chat 角色、旁白）；非人性化（工具調用、指令語法） | `docs/guides/chat-prompt.md`、`docs/guides/prompt-spec.md` |
 | Lint 設定與 ESLint 自訂規則、CI | `ruff.toml`、`desktop/eslint.config.js`、`desktop/eslint-rules/`（測試 `desktop/test/eslint-rules.test.js`）、`.github/workflows/lint.yml`；分工見 ADR 0025 |
 | Python 專案規則（紅線的語法檢查） | `sgconfig.yml`、`rules/`（測試 `rule-tests/`） |
 | Python 模組依賴（分層、例外、結構債） | `.importlinter`、`docs/flows/module-deps.md`（0026） |
