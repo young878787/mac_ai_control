@@ -72,7 +72,7 @@ SCOPE = {
     "不要把 Safari 關掉": [G1],            # 沒有『了』：否定管到請求
     "不要幫我關掉 Safari": [G1],
     "我不想要你把 Safari 關掉": [G1],
-    "把剛剛關掉的 Safari 打開": [G1],      # 沒有『了』
+    "把剛剛關掉的 Safari 打開": [("slow", "reference")],  # 沒有『了』不切；用時間詞指稱對象（改動 5）
     "我好累了把 Safari 關掉": [("slow", None)],  # 前半句沒被擋：不切，整句照一般流程
 }
 # 『不』沒有接動作動詞：不算否定
@@ -126,3 +126,36 @@ def test_scope_split_runs_the_request_and_keeps_the_negated_part_silent(monkeypa
     out = r.process_voice_command("我不想再看了把 Safari 關掉")
     assert [(s["kind"], s.get("guard")) for s in out["steps"]] == [("slow", "no_action"), ("fast", None)]
     assert llm.plans == [] and out["steps"][1]["status"] == "ok"
+
+
+# ---------- 用時間詞指稱對象（改動 5、Q4）：有雲端＋runner 交給背景 Agent，本機模型 0 次；否則與 G1 相同 ----------
+@pytest.mark.parametrize("text, guard", [
+    ("把剛剛關掉的 Safari 打開", "reference"), ("幫我把剛剛關掉的 Safari 打開", "reference"), ("打開剛剛關掉的那個", "reference"),
+    ("關掉昨天開的小算盤", "reference"),
+    ("不要把剛剛關掉的 Safari 打開", "no_action"),     # 有否定詞
+    ("把剛剛關掉的 Safari 打開了", "no_action"),        # 句尾『了』：可能是敘述
+    ("剛剛把 Safari 打開", "no_action"),                # 時間詞不在『…的』對象裡
+    ("我剛剛關掉的 Safari", "no_action"),               # 不是請求
+    ("把剛剛關掉的 Safari 打開，我剛剛好累", "no_action"),  # 同一段還有別的敘述
+])
+def test_reference_guard(text, guard):
+    assert slow_path.intent_guard(r.normalize_utterance(text)) == guard
+
+
+def test_reference_goes_to_the_agent_without_the_local_model(cloud, sh, runner, monkeypatch):
+    from support.cloud_script import Script
+    llm = FakeLLM(plan=[tc("control_mac_app", {"app_name": "Safari", "action": "quit"})]).install(monkeypatch)
+    cloud.reply = Script(agent=[[tc("control_mac_app", {"app_name": "Safari", "action": "open"})]], chat=["好，我去找", "Safari 開好了"])
+    out = r.process_voice_command("把剛剛關掉的 Safari 打開")
+    (step,) = out["steps"]
+    assert step["guard"] == "reference" and step["lane"] == "opening" and step["route"] == "agent" and llm.plans == []
+    (task,) = runner.tasks
+    assert task.origin == "agent"
+    runner.finish()
+    assert task.kind == "succeeded" and sh
+
+
+def test_reference_without_cloud_is_the_same_as_g1(sh, monkeypatch):
+    llm = FakeLLM(plan=[tc("control_mac_app", {"app_name": "Safari", "action": "open"})]).install(monkeypatch)
+    out = r.process_voice_command("把剛剛關掉的 Safari 打開")
+    assert out["replies"] == [slow_path.NO_ACTION_REPLY] and llm.plans == [] and sh == []

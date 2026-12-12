@@ -7,6 +7,8 @@ flowchart TD
     Input["slow 段原句"] --> Guard{"intent_guard<br/>local_miss 時不跑"}
     Guard -- "no_action 且沒有雲端" --> NoAction["💬 NO_ACTION_REPLY<br/>不呼叫任何模型"]
     Guard -- "no_action 且有雲端" --> ChatOnly[["chat_lane（reply）<br/>G1_NOTE，不帶工具"]]
+    Guard -- "reference 且有雲端＋runner" --> RefAgent[["launch_agent（opening）<br/>不呼叫本機 LLM"]]
+    Guard -- "reference 但沒有雲端或 runner" --> ChatOnly
     ChatOnly -- "CloudError、length、沒有文字、claims_done 或承諾對不上" --> NoAction
     ChatOnly -- "文字回覆" --> Reply["回覆寫入 ctx.replies<br/>與 Chat 對話軌道"]
     Guard -- "一般／info_question" --> Local[["plan_slow_path<br/>SYSTEM_PROMPT＋TOOLS_SCHEMA"]]
@@ -37,6 +39,7 @@ flowchart TD
   - `no_action`（任一子句是否定／敘述）→ 不呼叫本機 LLM、不執行任何工具：
     - 有雲端 → `chat_lane("reply", note＝companion.G1_NOTE, fallback＝NO_ACTION_REPLY, check_claims)`：不帶工具；回覆被 `slow_path.claims_done` 判定為完成宣稱（已（經）（幫你）打開／關／調／設定…）→ 換回 `NO_ACTION_REPLY`，記 `step["claims_blocked"]`。
     - 沒有雲端、CloudError、`length`、沒有文字 → 回 `NO_ACTION_REPLY`，不呼叫任何模型。
+  - `reference`（被擋的子句都是用時間詞指稱對象的請求，`fast_path.time_reference`：「把剛剛關掉的 Safari 打開」）→ 不呼叫本機 LLM：有雲端且有 `ctx.runner` → `step["lane"]="opening"`、`slow_path.launch_agent("opening")`（origin=agent，不遮工具）；否則與 `no_action` 相同。
   - `info_question`（每個子句都是資訊提問）→ 照常規劃，但執行前丟掉 `STATE_TOOLS`（本機、雲端兩步都丟）。
 - `targets`＝memory 裡最近 `WAKE_SESSION_S`（60 秒）內成功的對象 ∪ 本句前面步驟的對象（給「它」的對象守門用）。
 - **本機先** → `plan_slow_path`：`_llm(SYSTEM_PROMPT＋build_user_message(含本機搜尋結果), PLAN_TIMEOUT_S（10 秒）, max_tokens 192)` → `validate_calls`；`step["route"]="local"`，記 `local_ms`。

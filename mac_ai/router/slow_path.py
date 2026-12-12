@@ -11,7 +11,7 @@ from mac_ai.router.actions import run_tool
 from mac_ai.router.answer_tools import today_taipei
 from mac_ai.router.cloud_client import CloudError
 from mac_ai.router.exec_context import _FAIL_PREFIXES, ExecContext, front_context
-from mac_ai.router.fast_path import FastPathMatcher, Match, canonicalize_clause, negation_blocked
+from mac_ai.router.fast_path import FastPathMatcher, Match, canonicalize_clause, negation_blocked, time_reference
 from mac_ai.router.lexicon import QUERY_CUES, _OPEN, _alias_index, _alt, _compact, build_hint_lines, project_index
 from mac_ai.router.llm_client import LLMError, _llm, reset_llm_breaker
 from mac_ai.router.query_intent import explicit_open, has_action_cue, verify_query
@@ -157,11 +157,13 @@ def _strip_correction(clause: str) -> str:
 
 
 def intent_guard(utterance: str) -> Optional[str]:
-    """no_action：有任一子句是否定／敘述（整步只回話，寧可少做）；info_question：每個子句都是資訊提問；其餘 None"""
+    """no_action：有任一子句是否定／敘述（整步只回話，寧可少做）；reference：被擋的子句都是用時間詞指稱對象的請求（有雲端時交給 Agent）；
+    info_question：每個子句都是資訊提問；其餘 None"""
     m = FastPathMatcher()
     clauses = [c for c in (_strip_correction(canonicalize_clause(c)) for c in m.split_clauses(utterance)) if c]
-    if any(negation_blocked(c) for c in clauses):
-        return "no_action"
+    blocked = [c for c in clauses if negation_blocked(c)]
+    if blocked:
+        return "reference" if all(time_reference(c) for c in blocked) else "no_action"
     if clauses and all(_INFO_QUESTION_RE.search(c) for c in clauses):
         return "info_question"
     return None
@@ -604,10 +606,13 @@ def execute_slow_path_llm(utterance: str, timing: Optional[dict] = None, ctx: Op
     guard = intent_guard(utterance) if local_miss is None else None
     if guard is not None:
         step["guard"] = guard
-    if guard == "no_action":  # G1：不呼叫本機 LLM、不執行任何工具；有雲端時只聊天，沒有回固定句
+    targets = memory.STORE.targets() | memory.targets_of(ctx.calls) if guard != "no_action" else set()  # 「它」可以指的對象：最近幾輪＋這一句前面幾步
+    if guard == "reference" and ctx.runner is not None and cloud_client.available():  # 不給本機模型，直接交給背景 Agent
+        step["lane"] = "opening"
+        return ["🛡️ 用時間詞指稱對象，交給背景 Agent"] + launch_agent("opening", utterance, ctx, step, guard, targets, None)
+    if guard in ("no_action", "reference"):  # G1：不呼叫本機 LLM、不執行任何工具；有雲端時只聊天，沒有回固定句
         logs = ["🛡️ 這句是否定或敘述，不執行任何電腦操作"]
         return logs + chat_lane("reply", utterance, ctx, step, NO_ACTION_REPLY, note=companion.G1_NOTE, check_claims=True)
-    targets = memory.STORE.targets() | memory.targets_of(ctx.calls)  # 「它」可以指的對象：最近幾輪＋這一句前面幾步
     step["route"] = "local"
     calls: List[Tuple[str, dict]] = []
     rejected: List[str] = []

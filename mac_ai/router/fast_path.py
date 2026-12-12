@@ -25,8 +25,10 @@ _TOPIC_RE = re.compile(rf"^(?P<x>.+?)\s*(?P<v>{_LONG_VERB})$")
 _OPEN_UP_RE = re.compile(r"^(?:把\s*(?P<a>.+?)\s*開起來|叫\s*(?P<b>.+?)\s*出來)$")  # 『把 X 開起來』『叫 X 出來』＝打開 X
 
 # 安全守門：否定、敘述、提問一律不走 Fast（交給 LLM）
-_NEG_RE = re.compile(rf"不要|不用|不必|不想|不能|不可以|不行|不需要|別|勿|沒有|先不|甭|^免(?:了|啦)?$"
-                     rf"|[不沒](?:再|先|去)?(?:{_ACTION_WORDS_RE.pattern})")  # 『不鎖螢幕』『沒開』：只有『不／沒』也算，要直接接動作動詞
+# 『不鎖螢幕』『沒開』：只有『不／沒』也算，要直接接動作動詞。依開頭字分組寫，正則才能先跳過不可能的位置（熱路徑，實測快 5 倍）
+_NEG_RE = re.compile(rf"不(?:要|用|必|想|能|可以|行|需要|(?:再|先|去)?(?:{_ACTION_WORDS_RE.pattern}))"
+                     rf"|沒(?:有|(?:再|先|去)?(?:{_ACTION_WORDS_RE.pattern}))|別|勿|甭|先不")
+_NEG_WHOLE = frozenset({"免", "免了", "免啦"})  # 整句才算
 # 假觸發詞：含否定字但沒有否定意思（NegEx 的 pseudo-trigger）。先換成分隔符再找否定詞。
 # 照舊擋：『要不要』『能不能』這類問法、『別人說要開…』（轉述別人）、『別忘了存檔』（提醒，不確定是不是要助理動手）
 _PSEUDO_NEG_RE = re.compile(r"別的|特別|區別|分別|告別|有沒有|沒關係")
@@ -80,10 +82,30 @@ def _narrative_exempt(s: str) -> bool:
     return starts_with_find_verb(s) and "了" not in s and all(m.group(0) == "昨天" for m in _NARR_RE.finditer(s))
 
 
+def _negated(s: str) -> bool:
+    return s in _NEG_WHOLE or (bool(_NEG_RE.search(s)) and bool(_NEG_RE.search(_PSEUDO_NEG_RE.sub("｜", s))))
+
+
 def negation_blocked(s: str) -> bool:
     """安全守門（否定、敘述）：Fast Path、match_local、slow_path 的 intent_guard 與看畫面補救共用這一個判斷。s 是 canonicalize 過的子句"""
-    negated = bool(_NEG_RE.search(s)) and bool(_NEG_RE.search(_PSEUDO_NEG_RE.sub("｜", s)))
-    return negated or (bool(_NARR_RE.search(s)) and not _narrative_exempt(s))
+    if s in _NEG_WHOLE or (_NEG_RE.search(s) and _NEG_RE.search(_PSEUDO_NEG_RE.sub("｜", s))):  # 與 _negated 相同；熱路徑不多一層呼叫
+        return True
+    return bool(_NARR_RE.search(s)) and not _narrative_exempt(s)
+
+
+# 用時間詞指稱對象的請求：『把剛剛關掉的 Safari 打開』『打開剛剛關掉的那個』。時間詞只在『…的』修飾的對象裡、沒有否定詞、
+# 句尾沒有『了』。守門照舊擋（不走 Fast、不給本機模型），slow_path 有雲端時交給背景 Agent（計畫 2026-12-12-negation-scope 改動 5）
+_REF_TIME_RE = re.compile(r"剛剛|剛才|之前|上次|昨天|前天")
+_REFERENCE_RE = re.compile(rf"^(?:幫我|請|麻煩)?\s*(?:把\s*(?P<a>.+?的.+?)\s*(?:{_VERB})|(?:{_VERB})\s*(?P<b>.+?的.+))$")
+
+
+def time_reference(s: str) -> bool:
+    m = _REFERENCE_RE.match(s)
+    if m is None or _negated(s) or s.endswith("了"):
+        return False
+    ref = m["a"] or m["b"]
+    rest = s.replace(ref, "｜", 1)
+    return bool(_REF_TIME_RE.search(ref[:ref.rindex("的")])) and not _NARR_RE.search(rest)
 
 
 # 否定範圍：『我不想再看了把 Safari 關掉』在『了』之後切開，前半句的否定不管到後半句的請求。只認『了＋請求詞』，
