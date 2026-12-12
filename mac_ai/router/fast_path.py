@@ -86,6 +86,18 @@ def negation_blocked(s: str) -> bool:
     return negated or (bool(_NARR_RE.search(s)) and not _narrative_exempt(s))
 
 
+# 否定範圍：『我不想再看了把 Safari 關掉』在『了』之後切開，前半句的否定不管到後半句的請求。只認『了＋請求詞』，
+# 而且前半句本身要被守門擋下；『不要把 Safari 關掉』『不要幫我關掉』中間沒有『了』，整句照舊擋
+_SCOPE_END_RE = re.compile(r"^(?P<l>.+?了)\s*(?P<r>(?:把|幫我|幫忙|請|給我).+)$")
+
+
+def _split_scope(clause: str) -> List[str]:
+    m = _SCOPE_END_RE.match(clause)
+    if m is None or not negation_blocked(canonicalize_clause(m["l"])):
+        return [clause]
+    return [m["l"], *_split_scope(m["r"])]
+
+
 def canonicalize_clause(clause: str) -> str:
     """只給 Fast Path 用：去疊用的前綴填充詞與語尾助詞，並把『把 X 打開』『X 打開』『把 X 開起來』『叫 X 出來』改寫成『打開 X』。
     送給 LLM 的仍是原句（填充詞要留給 LLM 判斷語氣）"""
@@ -258,7 +270,7 @@ class FastPathMatcher:
     def split_clauses(self, text: str) -> List[str]:
         """將 STT 輸出的長句依據標點符號與中文口語連接詞切分為獨立子句（不以空白切分，以免拆壞「VS Code」「調到 50」）"""
         pattern = r"[，。、；,;！!？?]+|(?:然後|接著|再幫我|順便|還有|並且|以及)"
-        return [c.strip() for c in re.split(pattern, text) if c.strip()]
+        return [part for c in re.split(pattern, text) if c.strip() for part in _split_scope(c.strip())]
 
     def match(self, clause: str, candidates: bool = False, whole: str = "", answer: bool = True) -> Optional[Match]:
         """以 Fast Path 比對單一子句；命中回傳「尚未執行」的 Match，未命中回傳 None。

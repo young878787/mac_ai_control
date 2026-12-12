@@ -44,7 +44,7 @@ B = {
 }
 D = {
     "已經很晚了幫我調暗螢幕": [G1],
-    "我不想再看了把 Safari 關掉": [G1],
+    "我不想再看了把 Safari 關掉": [G1, ("fast", [("control_mac_app", {"app_name": "Safari", "action": "quit"})])],
     "剛剛那個音量太小了調到五十": [G1],
     "不想聽了把音樂暫停": [G1],
 }
@@ -62,6 +62,16 @@ PSEUDO = {
 }
 # 照舊擋：假觸發詞之外還有真否定、問法、轉述別人、提醒
 STILL_BLOCKED = ["不要開別的視窗", "特別不想開 Safari", "要不要鎖定螢幕", "別人說要開 Safari", "別忘了關 Safari"]
+# 範圍切分（『了＋請求詞』）：切開後 Fast 命中的才執行；沒命中的和前半句合成一段，照舊 G1
+SCOPE = {
+    "不要鎖螢幕了幫我開 Safari": [G1, ("fast", [("control_mac_app", {"app_name": "Safari", "action": "open"})])],
+    "我不想上班了幫我開 Chrome": [G1, ("fast", [("control_mac_app", {"app_name": "Google Chrome", "action": "open"})])],
+    "不要把 Safari 關掉": [G1],            # 沒有『了』：否定管到請求
+    "不要幫我關掉 Safari": [G1],
+    "我不想要你把 Safari 關掉": [G1],
+    "把剛剛關掉的 Safari 打開": [G1],      # 沒有『了』
+    "我好累了把 Safari 關掉": [("slow", None)],  # 前半句沒被擋：不切，整句照一般流程
+}
 # 『不』沒有接動作動詞：不算否定
 NOT_NEGATION = {"今天心情不錯": None, "不過今天好冷": None}
 
@@ -91,6 +101,11 @@ def test_real_negation_next_to_a_pseudo_trigger_is_still_blocked(text):
     assert _route(text) == [G1]
 
 
+@pytest.mark.parametrize("text, expected", SCOPE.items())
+def test_scope_ends_at_le_before_a_request(text, expected):
+    assert _route(text) == expected
+
+
 @pytest.mark.parametrize("text, guard", NOT_NEGATION.items())
 def test_bu_without_an_action_verb_is_not_negation(text, guard):
     assert _route(text) == [("slow", guard)]
@@ -101,3 +116,10 @@ def test_bare_negation_never_reaches_the_local_model(monkeypatch, sh):
     llm = FakeLLM(plan=[tc("system_power_action", {"action": "lock_screen"})]).install(monkeypatch)
     out = r.process_voice_command("不鎖螢幕")
     assert llm.plans == [] and sh == [] and out["steps"][0]["guard"] == "no_action"
+
+
+def test_scope_split_runs_the_request_and_keeps_the_negated_part_silent(monkeypatch, sh):
+    llm = FakeLLM(plan=[tc("system_power_action", {"action": "lock_screen"})]).install(monkeypatch)
+    out = r.process_voice_command("我不想再看了把 Safari 關掉")
+    assert [(s["kind"], s.get("guard")) for s in out["steps"]] == [("slow", "no_action"), ("fast", None)]
+    assert llm.plans == [] and out["steps"][1]["status"] == "ok"

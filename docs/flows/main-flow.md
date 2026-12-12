@@ -70,7 +70,7 @@ flowchart TD
 0. 有背景任務執行器（`task_runner.RUNNER`）時，整句包在 `runner.foreground()` 裡：任務的下一步等這句做完、旁白等前景講完；前景不拿資源鎖、不等任務。
    `catalog.DEFAULT.refresh_if_stale()`：已安裝 App 清單超過 60 s 才重掃，在指令執行緒上做。
 1. `normalize_utterance`：NFKC＋空白 → 簡轉繁（詞庫 s2t）→ 誤聽詞（記下 misheard，供還原原話）→ 中文數字（只在數值語境）→ 疊詞。接著 `log_normalization`，只記詞庫造成的改動。
-2. `split_clauses`：依標點與「然後／接著／再幫我／順便／還有／並且／以及」切，不以空白切。
+2. `split_clauses`：依標點與「然後／接著／再幫我／順便／還有／並且／以及」切，不以空白切。再看否定範圍（`_split_scope`）：子句是「…了＋把／幫我／幫忙／請／給我…」而且前半句被 `negation_blocked` 擋下時，在「了」之後切開（「我不想再看了｜把 Safari 關掉」）；後半句 Fast 沒命中就和前半句合成一個 slow 段，照舊 G1。
 3. 逐子句跑 `FastPathMatcher.match`。這是純比對：不執行、不讀前景、不碰網路或 LLM。順序：
    - 「讓電腦睡眠」固定句 → `canonicalize_clause`（去填充詞與句首應聲〔好、那、OK、對，只在後面接幫我／麻煩／請／可以時〕、「把 X 打開」「把 X 開起來」「叫 X 出來」改成「打開 X」）
    - → `_r_negated_command`（窄的否定即指令；含「不要再放這首」、防止睡眠「別讓電腦睡眠（時長）」與結束「電腦可以睡了」→ 本機工具 `keep_awake`）→ `negation_blocked`（否定／敘述，含「不／沒＋動作動詞」「甭」「免了」；先排除假觸發詞〔別的、特別、有沒有…〕；`_narrative_exempt` 例外）→ None
