@@ -371,7 +371,7 @@ def test_every_shortcut_phrase_matches_and_match_is_pure(sh, native_calls, front
     assert reads == [] and sh == [] and native_calls == []
 
 
-# ---------- Phase 4：Slow Path 的使用者訊息附上目前視窗（system 與 tools 不變，保住 prefix cache）----------
+# ---------- Phase 4：Slow Path 的使用者訊息附上前景 App（system 與 tools 不變，保住 prefix cache）----------
 def test_slow_path_user_message_carries_front_app_not_system(monkeypatch, sh, front):
     from mac_ai.router import slow_path
     seen = FakeLLM(plan="好", chat="好").install(monkeypatch).calls
@@ -379,21 +379,21 @@ def test_slow_path_user_message_carries_front_app_not_system(monkeypatch, sh, fr
     r.process_voice_command("今天心情不錯")
     plan = seen[0]
     assert plan[0] == {"role": "system", "content": slow_path.SYSTEM_PROMPT}  # 前綴逐字不變
-    assert plan[1]["content"] == "今天心情不錯\n\n## 目前視窗\nVisual Studio Code"
+    assert plan[1]["content"] == "今天心情不錯\n\n## 前景 App\nVisual Studio Code"
 
 
 def test_slow_path_hint_does_not_ask_for_the_url(monkeypatch, sh, front):
     seen = FakeLLM(plan="好", chat="好").install(monkeypatch).calls
     reads = front("Safari", host="www.facebook.com")
     r.process_voice_command("今天心情不錯")
-    assert seen[0][1]["content"].endswith("## 目前視窗\nSafari") and ("host", "Safari") not in reads
+    assert seen[0][1]["content"].endswith("## 前景 App\nSafari") and ("host", "Safari") not in reads
 
 
 def test_slow_path_hint_includes_host_already_read_in_this_utterance(monkeypatch, sh, front):
     seen = FakeLLM(plan="好", chat="好").install(monkeypatch).calls
     front("Safari", host="www.facebook.com")
     r.process_voice_command("查貓咪專頁，今天心情不錯")
-    assert seen[0][1]["content"].endswith("## 目前視窗\nSafari：www.facebook.com")
+    assert seen[0][1]["content"].endswith("## 前景 App\nSafari：www.facebook.com")
 
 
 def test_slow_path_without_front_sends_the_utterance_unchanged(monkeypatch, sh, front):

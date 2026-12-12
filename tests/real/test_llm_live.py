@@ -163,6 +163,16 @@ def test_new_tools_selection(utterance, check):
         assert check(calls), f"{utterance!r} -> {calls} / {reply!r}"
 
 
+@pytest.mark.parametrize("front", ["Visual Studio Code", "Safari"])
+@pytest.mark.parametrize("utterance", ["早安啊", "你在做什麼", "嗨", "午安", "晚安"])
+def test_greeting_with_front_app_never_reads_screen(utterance, front):
+    """實測（2026-12-12 log）：user 訊息帶前景時，問候被規劃成 read_screen（讀了 10～12 秒螢幕）。前景只是參考，不代表要看畫面"""
+    text = r.normalize_utterance(utterance)
+    for _ in range(REPEAT):
+        calls, reply, rejected = r.plan_slow_path(text, front=front)
+        assert "read_screen" not in _names(calls), f"{utterance!r}（前景 {front}）-> {calls} / {reply!r}"
+
+
 @pytest.mark.parametrize("utterance", ["幫我開資料夾", "幫我開檔案資料夾", "幫我開檔案總管"])
 def test_folder_request_never_opens_a_project(utterance):
     """實測：舊 schema 會把『開資料夾』誤判成開 VS Code 專案。被驗證層擋下（rejected）可以接受，但不得出現可執行的 open_project"""

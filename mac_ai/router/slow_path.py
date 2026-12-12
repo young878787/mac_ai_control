@@ -230,7 +230,9 @@ def target_error(name: str, args: dict, utterance: str, targets: Set[str]) -> Op
 def build_user_message(utterance: str, local_miss: Optional[dict] = None, front: Optional[str] = None) -> str:
     """規劃呼叫的使用者訊息：原句在最前面（不改字），有詞庫提示、本機搜尋結果、目前視窗時才附上 Markdown 段落。
     動態資訊放這裡而不是 system：實測放 system 時工具定義的前綴快取失效，prefill 約 2 秒（沒放約 0.2 秒）。
-    標題用『名稱對照』：實測用『已知詞庫』時，『幫我開檔案總管』會被規劃成 open_project"""
+    標題用『名稱對照』：實測用『已知詞庫』時，『幫我開檔案總管』會被規劃成 open_project。
+    前景用『前景 App』：實測（2026-12-12，12 句閒聊×3 種前景×5 次）用『目前視窗』時『嗨』『早安啊』『我住台北』被規劃成 read_screen，
+    閒聊誤選 40/180 → 15/180；改工具描述（明說才呼叫、目前視窗不代表要看）沒有改善"""
     parts = [utterance]
     hints = build_hint_lines(utterance)
     if hints:
@@ -238,7 +240,7 @@ def build_user_message(utterance: str, local_miss: Optional[dict] = None, front:
     if local_miss is not None:
         parts.append("## 本機搜尋結果\n" + local_miss_hint(local_miss))
     if front:
-        parts.append("## 目前視窗\n" + front)
+        parts.append("## 前景 App\n" + front)
     return "\n\n".join(parts)
 
 
