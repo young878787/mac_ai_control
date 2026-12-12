@@ -49,7 +49,7 @@ def test_plain_chat_goes_to_the_chat_lane_once(cloud, chatty, ran, sh):
     assert "使用者剛剛說：「好無聊喔」。" in user and companion.SCENES["reply"] in user and user.endswith(companion.CLOSING)
 
 
-@pytest.mark.parametrize("text", ["電腦先不要睡喔", "昨天把音量調到50", "剛才關掉Safari了", "不要開小算盤"])
+@pytest.mark.parametrize("text", ["先別鎖螢幕", "昨天把音量調到50", "剛才關掉Safari了", "不要開小算盤"])
 def test_g1_chats_without_tools_and_runs_nothing(cloud, chatty, ran, sh, native_calls, text):
     cloud.reply = {"content": "知道啦，本座才懶得動", "tool_calls": [tc("system_power_action", {"action": "sleep"})]}
     out = r.process_voice_command(text)
@@ -63,11 +63,11 @@ def test_g1_chats_without_tools_and_runs_nothing(cloud, chatty, ran, sh, native_
 
 def test_g1_reply_claiming_it_is_done_falls_back(cloud, chatty, ran, sh):
     cloud.reply = {"content": "已經幫你關掉睡眠了"}
-    out = r.process_voice_command("電腦先不要睡喔")
+    out = r.process_voice_command("先別鎖螢幕")
     assert out["replies"] == [slow_path.NO_ACTION_REPLY] and out["steps"][0]["claims_blocked"] is True
 
 
-@pytest.mark.parametrize("text", ["好無聊喔", "電腦先不要睡喔"])
+@pytest.mark.parametrize("text", ["好無聊喔", "先別鎖螢幕"])
 def test_unmet_promise_falls_back_to_no_action(cloud, chatty, ran, sh, text):
     cloud.reply = {"content": "好啦，我去幫你開音樂"}
     out = r.process_voice_command(text)
@@ -96,7 +96,7 @@ def _length(monkeypatch, cloud):
     monkeypatch.setattr(cloud_client, "_post", post)
 
 
-@pytest.mark.parametrize("text, fallback", [("電腦先不要睡喔", slow_path.NO_ACTION_REPLY),
+@pytest.mark.parametrize("text, fallback", [("先別鎖螢幕", slow_path.NO_ACTION_REPLY),
                                             ("好無聊喔", slow_path.NO_CLOUD_REPLY.format("好無聊喔"))])
 @pytest.mark.parametrize("failure", ["length", "error", "empty"])
 def test_bad_chat_text_is_never_shown(cloud, chatty, ran, sh, monkeypatch, text, fallback, failure):
@@ -135,7 +135,7 @@ def test_chat_track_feeds_the_next_chat_and_fast_actions_are_told_as_facts(cloud
 
 def test_fallback_text_is_not_written_to_the_chat_track(cloud, chatty, ran, sh):
     cloud.reply = {"content": "已經幫你關掉睡眠了"}
-    r.process_voice_command("電腦先不要睡喔")
+    r.process_voice_command("先別鎖螢幕")
     assert memory.STORE.chat_turns() == []
 
 

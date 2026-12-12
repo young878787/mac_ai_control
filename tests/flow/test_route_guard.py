@@ -14,7 +14,7 @@ def llm(monkeypatch):
 
 # ---------- 否定／敘述：不呼叫 LLM、不執行、回固定文字 ----------
 @pytest.mark.parametrize("text", [
-    "不要鎖定螢幕", "電腦先不要睡喔", "剛剛鎖定螢幕了", "電腦剛剛自己睡眠了", "剛才關掉Safari了", "不要開小算盤",
+    "不要鎖定螢幕", "先別鎖螢幕", "剛剛鎖定螢幕了", "電腦剛剛自己睡眠了", "剛才關掉Safari了", "不要開小算盤",
     "要不要鎖定螢幕", "不要鎖定螢幕，幫我想個名字",
 ])
 def test_negative_or_narrative_never_plans_or_runs(llm, sh, text):
@@ -34,7 +34,7 @@ def test_negative_sentence_works_when_llm_is_down(sh):
 
 
 # ---------- 否定／敘述＋有雲端：不執行，只聊天（ADR 0037）----------
-G1_TEXTS = ["電腦先不要睡喔", "昨天把音量調到50", "剛才關掉Safari了", "不要開小算盤"]
+G1_TEXTS = ["先別鎖螢幕", "昨天把音量調到50", "剛才關掉Safari了", "不要開小算盤"]
 
 
 @pytest.mark.parametrize("text", G1_TEXTS)
@@ -57,13 +57,13 @@ def test_negative_or_narrative_with_cloud_chats_but_runs_nothing(cloud, llm, sh,
 @pytest.mark.parametrize("err", [OSError("timed out"), OSError("connection refused")])
 def test_negative_with_cloud_failure_falls_back_to_the_fixed_reply(cloud, llm, sh, err):
     cloud.reply = err
-    out = r.process_voice_command("電腦先不要睡喔")
+    out = r.process_voice_command("先別鎖螢幕")
     assert out["replies"] == [slow_path.NO_ACTION_REPLY] and llm.calls == [] and sh == []
 
 
 def test_negative_with_cloud_and_no_text_falls_back_to_the_fixed_reply(cloud, llm, sh):
     cloud.reply = {"content": "", "tool_calls": [tc("system_power_action", {"action": "sleep"})]}
-    assert r.process_voice_command("電腦先不要睡喔")["replies"] == [slow_path.NO_ACTION_REPLY] and sh == []
+    assert r.process_voice_command("先別鎖螢幕")["replies"] == [slow_path.NO_ACTION_REPLY] and sh == []
 
 
 @pytest.mark.parametrize("claim", ["已幫你關掉睡眠", "好的，已經為你打開了", "睡眠模式已啟動", "音量已調整至50", "已完成設定～"])

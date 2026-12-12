@@ -38,9 +38,12 @@ B = {
     "不要靜音了": [("fast", [("set_system_volume", {"mute": False})])],
     "螢幕不要那麼亮": [("fast", [("adjust_screen_brightness", {"direction": "down", "steps": 3})])],
     "不想用深色模式": [("fast", [("system_power_action", {"action": "dark_mode_off"})])],
-    "電腦先不要睡喔": [G1],
-    "電腦不要睡": [G1],
-    "聲音不要那麼大": [G1],
+    "電腦先不要睡喔": [("fast", [("keep_awake", {"minutes": 60})])],
+    "電腦不要睡": [("fast", [("keep_awake", {"minutes": 60})])],
+    "聲音不要那麼大": [("fast", [("volume_step", {"direction": "down"})])],
+    "音量不要這麼小": [("fast", [("volume_step", {"direction": "up"})])],
+    "聲音不要那麼吵": [("fast", [("volume_step", {"direction": "down"})])],
+    "不要那麼大": [G1],  # 沒有主詞：不收
 }
 D = {
     "已經很晚了幫我調暗螢幕": [G1],

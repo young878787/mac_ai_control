@@ -257,12 +257,28 @@ class FastPathMatcher:
         rf"^(?:先)?(?:不要|別)(?:讓)?(?:\s*(?:電腦|mac|螢幕)\s*(?:先)?(?:睡著|睡眠|睡覺|休眠|進入睡眠|自動睡眠)|(?:休眠|進入睡眠|自動睡眠|睡眠)){_AWAKE_DUR}$", _I)
     _keep_awake_re = re.compile(rf"^(?:讓)?\s*(?:電腦|mac)?\s*保持(?:清醒|不睡){_AWAKE_DUR}$|^防止\s*(?:電腦|mac)?\s*睡眠{_AWAKE_DUR}$", _I)
     _allow_sleep_re = re.compile(r"^(?:(?:我|電腦|mac)\s*可以睡(?:了|覺了)|恢復(?:自動)?睡眠|取消防止睡眠|不用(?:再)?保持清醒了)$", _I)
+    # 只說『睡』要有主詞電腦／mac（『不要睡』可能是在跟人說話）；『了』結尾不收（計畫 2026-12-12-negation-scope Q2）
+    _neg_doze_re = re.compile(rf"^(?:電腦|mac)\s*(?:先)?(?:不要|別)(?:先)?睡{_AWAKE_DUR}$", _I)
+    _neg_volume_re = re.compile(r"^(?:把)?(?:聲音|音量)(?:不要|別)(?:那麼|這麼)(?P<d>大|小|吵)(?:聲)?(?:了)?$")  # 一定要有主詞
 
     # 點歌回饋（整句完全相同才收）：換一首／不是這首、我喜歡這首、不要再放這首（含否定詞，在 _r_negated_command 比對）、我最常聽什麼
     _music_replace_re = re.compile(r"^(?:換一首|不是這首)歌?$")
     _music_like_re = re.compile(r"^我喜歡這首歌?$")
     _neg_music_dislike_re = re.compile(r"^(?:不要再放|別再放)這首歌?$")
     _music_top_re = re.compile(r"^我最常聽(?:什麼歌?|誰)$")
+
+    # 否定即指令（_r_negated_command）：依序比對，第一個命中的決定動作
+    _NEG_COMMANDS = (
+        (_neg_unmute_re, lambda m, s: [("set_system_volume", {"mute": False})]),
+        (_neg_bright_re, lambda m, s: [("adjust_screen_brightness", {"direction": "down" if m["d"] == "亮" else "up", "steps": 3})]),
+        (_neg_volume_re, lambda m, s: [("volume_step", {"direction": "up" if m["d"] == "小" else "down"})]),
+        (_neg_dark_re, lambda m, s: [("system_power_action", {"action": "dark_mode_off"})]),
+        (_neg_music_dislike_re, lambda m, s: [("music_feedback", {"kind": "dislike"})]),
+        (_neg_sleep_re, lambda m, s: [("keep_awake", {"minutes": _awake_minutes(s)})]),
+        (_neg_doze_re, lambda m, s: [("keep_awake", {"minutes": _awake_minutes(s)})]),
+        (_keep_awake_re, lambda m, s: [("keep_awake", {"minutes": _awake_minutes(s)})]),
+        (_allow_sleep_re, lambda m, s: [("keep_awake", {"minutes": 0})]),
+    )
 
     def __init__(self, catalog=None):
         self.catalog = catalog if catalog is not None else catalog_mod.DEFAULT
@@ -316,19 +332,10 @@ class FastPathMatcher:
         return self.match(m["x"], candidates, whole, answer) if m else None
 
     def _r_negated_command(self, s: str) -> Optional[Match]:
-        if self._neg_unmute_re.match(s):
-            return Match([("set_system_volume", {"mute": False})])
-        m = self._neg_bright_re.match(s)
-        if m:
-            return Match([("adjust_screen_brightness", {"direction": "down" if m["d"] == "亮" else "up", "steps": 3})])
-        if self._neg_dark_re.match(s):
-            return Match([("system_power_action", {"action": "dark_mode_off"})])
-        if self._neg_music_dislike_re.match(s):
-            return Match([("music_feedback", {"kind": "dislike"})])
-        if self._neg_sleep_re.match(s) or self._keep_awake_re.match(s):
-            return Match([("keep_awake", {"minutes": _awake_minutes(s)})])
-        if self._allow_sleep_re.match(s):
-            return Match([("keep_awake", {"minutes": 0})])
+        for pattern, actions in self._NEG_COMMANDS:
+            m = pattern.match(s)
+            if m:
+                return Match(actions(m, s))
         return None
 
     def match_local(self, clause: str) -> Optional[Match]:
