@@ -25,9 +25,13 @@
 
 ## 「準」的守則
 
-1. **安全守門在 Fast Path 最前面**（`negation_blocked`、`_QUESTION_RE`）：否定（不要／別…）、敘述（昨天／剛剛／…了）、提問句一律不走 Fast。唯一例外：`找昨天下載的 PDF` 的「昨天」是檔案時間條件（`_narrative_exempt`）。放寬守門前先想誤觸發案例。
-   - 守門前只放行窄的「否定即指令」（`_r_negated_command`：不要靜音了、螢幕不要那麼亮、不想用深色模式）。
+1. **安全守門在 Fast Path 最前面**（`negation_blocked`、`_QUESTION_RE`）：否定（不要／別…，「不／沒」直接接動作動詞、「甭」、整句「免了」也算）、敘述（昨天／剛剛／…了）、提問句一律不走 Fast。唯一例外：`找昨天下載的 PDF` 的「昨天」是檔案時間條件（`_narrative_exempt`）。放寬守門前先想誤觸發案例。否定不交給模型判斷（[0038](../decisions/0038-negation-scope.md)）。
+   - 假觸發詞（`_PSEUDO_NEG_RE`：別的、特別、區別、分別、告別、有沒有、沒關係）先排除再找否定詞；問法（要不要、能不能）、「別人」（轉述）、「別忘」（提醒）不加進去。
+   - 否定範圍在「了＋請求詞（把／幫我／幫忙／請／給我）」結束（`split_clauses` 的 `_split_scope`），而且前半句要被擋才切；切開的後半句 Fast 沒命中就照舊 G1，不送本機模型。
+   - `_NEG_RE` 依開頭字分組寫（「不」開頭一組、「沒」開頭一組…），不要照字面一條條列：熱路徑實測慢 5 倍。
+   - 守門前只放行窄的「否定即指令」（`_r_negated_command` 的 `_NEG_COMMANDS` 表：不要靜音了、螢幕不要那麼亮、聲音不要那麼大、不想用深色模式、電腦先不要睡）。
    - 提問守門唯一的客氣請求例外（`_r_polite`，[0036](../decisions/0036-fastpath-coverage.md)）：句首「可以／能不能／可不可以／能」＋「幫我／幫忙／麻煩／請／把」、句尾「嗎」，去掉頭尾後整句命中其他規則才算，去掉之後照常過守門；「可以打開 Chrome 嗎」「你會開 Safari 嗎」「可以存檔嗎」仍是問句。
+   - **用時間詞指稱對象的請求**（`fast_path.time_reference`：「把剛剛關掉的 Safari 打開」，時間詞只在「…的」對象裡、沒有否定詞、句尾沒有「了」）：`intent_guard` 回 `reference`，有雲端且有 runner → 跳過本機 LLM、`launch_agent("opening")`；否則與 G1 相同（[0038](../decisions/0038-negation-scope.md)）。
    - **G1**（`slow_path.intent_guard`）：交給 Slow Path 後，任一子句是否定／敘述 → **不執行任何工具、不呼叫本機 LLM**：有雲端時走前景 Chat `slow_path.chat_lane`（附 `companion.G1_NOTE`、不帶工具；回覆被 `claims_done` 判定為完成宣稱、或承諾的動作沒執行（`promised_tools`）就換回固定句，[0037](../decisions/0037-three-tier-routing.md)），沒有雲端、雲端失敗或沒給文字時回固定文字 `NO_ACTION_REPLY`；每個子句都是資訊提問（什麼／怎麼…）→ 照常規劃但丟掉 `STATE_TOOLS`。只有「嗎」的是非問句／客氣請求、糾正句開頭的「沒有／不是」不擋。實測依據：4bit 模型幾乎不理會否定（「別讓電腦睡眠」→ 睡眠），chat 回覆會謊稱已執行，改提示詞無效（[0007](../decisions/0007-no-model-for-negation.md)）。
 2. **`validate_tool_call` 是唯一的信任邊界**：未知工具／參數、缺必填、型別錯、enum 不符一律拒絕；App 名稱必須在詞庫或已安裝清單；專案只能從白名單解析；editor 必須是編輯器類 App。**LLM 編出來的名稱不能直接拿去 `open -a`。**
 3. **LLM 看不到的工具要保持看不到**：`browser_tab`、`open_folder`、`find_file`、`pick_choice`、`context_search`、`front_action`、`play_media`、`volume_step`（及 `music_replace`、`music_feedback`、`music_top`）刻意不在 `TOOLS_SCHEMA`（加了會讓 4bit 模型誤判，例如「開深色模式」→ `toggle_dark_mode`）。本機工具登錄在 `actions.LOCAL_TOOLS`（由 `local_actions` 登錄）。例外只有雲端（「準」第 19 條）。
