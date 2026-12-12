@@ -73,7 +73,7 @@ flowchart TD
 2. `split_clauses`：依標點與「然後／接著／再幫我／順便／還有／並且／以及」切，不以空白切。
 3. 逐子句跑 `FastPathMatcher.match`。這是純比對：不執行、不讀前景、不碰網路或 LLM。順序：
    - 「讓電腦睡眠」固定句 → `canonicalize_clause`（去填充詞與句首應聲〔好、那、OK、對，只在後面接幫我／麻煩／請／可以時〕、「把 X 打開」「把 X 開起來」「叫 X 出來」改成「打開 X」）
-   - → `_r_negated_command`（窄的否定即指令；含「不要再放這首」、防止睡眠「別讓電腦睡眠（時長）」與結束「電腦可以睡了」→ 本機工具 `keep_awake`）→ `negation_blocked`（否定／敘述，含「不／沒＋動作動詞」「甭」「免了」；`_narrative_exempt` 例外）→ None
+   - → `_r_negated_command`（窄的否定即指令；含「不要再放這首」、防止睡眠「別讓電腦睡眠（時長）」與結束「電腦可以睡了」→ 本機工具 `keep_awake`）→ `negation_blocked`（否定／敘述，含「不／沒＋動作動詞」「甭」「免了」；先排除假觸發詞〔別的、特別、有沒有…〕；`_narrative_exempt` 例外）→ None
    - → `_read_screen_re` →「我最常聽什麼」（含「什麼」，所以在問句守門之前，只收這幾句）→ `classify_query(stage="lead")`（「我住 X」、天氣、會變的事實、查／搜尋＋問句或名詞、明說網路；只豁免問句這一關，要在 `negation_blocked` 之後；[0021](../decisions/0021-weather-answer.md)、[0023](../decisions/0023-query-routing.md)、[0024](../decisions/0024-home-city-and-answer-timeout.md)，見 G、I）→ `_route_query` → `_QUESTION_RE`（是問句 → 只有客氣請求〔可以／能不能／可不可以／能＋幫我／把…＋嗎〕去掉頭尾後再跑一次 `match()`，[0036](../decisions/0036-fastpath-coverage.md)；其餘 → None）
    - → `_r_front`（「播放」「暫停」「下一首」這類整句說法先比對）→ `_r_music_feedback`（換一首、我喜歡這首）→ `_r_music`（點歌，比對**原句**，不是 canonicalize 後的）→ `_r_tab` → `_r_project` → `_r_volume`（絕對值與相對的 `volume_step`）→ `_r_mute` → `_r_brightness` → `_r_dark` → `_r_lock`
    - → `_r_find`（`classify_query(stage="find")`）→ `_r_pick` → `_r_site` → `_r_app` → `_r_front_degree`（第一個命中的規則勝出）

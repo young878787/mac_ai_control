@@ -50,6 +50,18 @@ D = {
 }
 # 只有『不／沒』接動作動詞、『甭』、整句『免了』：以前不算否定、會送本機模型（2026-12-12 探測）
 GAP = ["不鎖螢幕", "不開", "免了", "甭開了", "沒開小算盤", "不再開 Safari", "電腦不鎖"]
+# 假觸發詞：含否定字但不是否定（以前整句擋下）
+PSEUDO = {
+    "打開別的視窗": [("slow", None)],
+    "特別幫我開 Safari": [("slow", None)],
+    "沒關係幫我開 Safari": [("slow", None)],
+    "有沒有新的郵件": [("slow", "info_question")],
+    "打開區別表.pdf": [("fast", [("find_file", {"name": "區別表", "kinds": ["pdf"], "filename": "區別表.pdf", "local_only": True,
+                                                "action": "open"})])],
+    "打開小算盤，別忘了存檔": [("fast", [("control_mac_app", {"app_name": "Calculator", "action": "open"})]), G1],  # 『別忘』照舊擋
+}
+# 照舊擋：假觸發詞之外還有真否定、問法、轉述別人、提醒
+STILL_BLOCKED = ["不要開別的視窗", "特別不想開 Safari", "要不要鎖定螢幕", "別人說要開 Safari", "別忘了關 Safari"]
 # 『不』沒有接動作動詞：不算否定
 NOT_NEGATION = {"今天心情不錯": None, "不過今天好冷": None}
 
@@ -66,6 +78,16 @@ def test_reverse_and_mixed_commands(text, expected):
 
 @pytest.mark.parametrize("text", GAP)
 def test_bare_negation_before_an_action_verb_is_blocked(text):
+    assert _route(text) == [G1]
+
+
+@pytest.mark.parametrize("text, expected", PSEUDO.items())
+def test_pseudo_triggers_are_not_negation(text, expected):
+    assert _route(text) == expected
+
+
+@pytest.mark.parametrize("text", STILL_BLOCKED)
+def test_real_negation_next_to_a_pseudo_trigger_is_still_blocked(text):
     assert _route(text) == [G1]
 
 

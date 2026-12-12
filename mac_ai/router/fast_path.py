@@ -27,6 +27,9 @@ _OPEN_UP_RE = re.compile(r"^(?:把\s*(?P<a>.+?)\s*開起來|叫\s*(?P<b>.+?)\s*�
 # 安全守門：否定、敘述、提問一律不走 Fast（交給 LLM）
 _NEG_RE = re.compile(rf"不要|不用|不必|不想|不能|不可以|不行|不需要|別|勿|沒有|先不|甭|^免(?:了|啦)?$"
                      rf"|[不沒](?:再|先|去)?(?:{_ACTION_WORDS_RE.pattern})")  # 『不鎖螢幕』『沒開』：只有『不／沒』也算，要直接接動作動詞
+# 假觸發詞：含否定字但沒有否定意思（NegEx 的 pseudo-trigger）。先換成分隔符再找否定詞。
+# 照舊擋：『要不要』『能不能』這類問法、『別人說要開…』（轉述別人）、『別忘了存檔』（提醒，不確定是不是要助理動手）
+_PSEUDO_NEG_RE = re.compile(r"別的|特別|區別|分別|告別|有沒有|沒關係")
 _NARR_RE = re.compile(rf"昨天|前天|剛剛|剛才|之前|已經|以前|上次|曾經|本來|原本|(?:{_VERB})了")
 _QUESTION_RE = re.compile(_alt(QUERY_CUES["question"]))
 _POLITE_RE = re.compile(r"^(?:能不能|可不可以|可以|能)\s*(?P<x>(?:幫我|幫忙|麻煩|請|把).+?)\s*嗎$")  # 一定要明說在請助理做事（幫我、把…）：『可以打開 Chrome 嗎』『可以存檔嗎』仍當問句
@@ -79,7 +82,8 @@ def _narrative_exempt(s: str) -> bool:
 
 def negation_blocked(s: str) -> bool:
     """安全守門（否定、敘述）：Fast Path、match_local、slow_path 的 intent_guard 與看畫面補救共用這一個判斷。s 是 canonicalize 過的子句"""
-    return bool(_NEG_RE.search(s)) or (bool(_NARR_RE.search(s)) and not _narrative_exempt(s))
+    negated = bool(_NEG_RE.search(s)) and bool(_NEG_RE.search(_PSEUDO_NEG_RE.sub("｜", s)))
+    return negated or (bool(_NARR_RE.search(s)) and not _narrative_exempt(s))
 
 
 def canonicalize_clause(clause: str) -> str:
