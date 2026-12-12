@@ -55,7 +55,7 @@
   | 外部服務（雲端、本機 LLM、Brave、氣象署、Open-Meteo、InnerTube） | `Id[["…"]]` |
 
 - 結果節點以 ✅／⚠️／❌／⏭️ 開頭（紅線 11）。
-- 守門與信任邊界（`_blocked`、`intent_guard`、`validate_calls`、`validate_tool_call`）出現在流程上時一定要畫成判斷節點。
+- 守門與信任邊界（`negation_blocked`、`intent_guard`、`validate_calls`、`validate_tool_call`）出現在流程上時一定要畫成判斷節點。
 - 識別字照程式碼原樣寫，不加反引號，方便 grep。
 
 ### 4.3 邊

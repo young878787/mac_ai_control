@@ -25,7 +25,8 @@ _TOPIC_RE = re.compile(rf"^(?P<x>.+?)\s*(?P<v>{_LONG_VERB})$")
 _OPEN_UP_RE = re.compile(r"^(?:把\s*(?P<a>.+?)\s*開起來|叫\s*(?P<b>.+?)\s*出來)$")  # 『把 X 開起來』『叫 X 出來』＝打開 X
 
 # 安全守門：否定、敘述、提問一律不走 Fast（交給 LLM）
-_NEG_RE = re.compile(r"不要|不用|不必|不想|不能|不可以|不行|不需要|別|勿|沒有|先不")
+_NEG_RE = re.compile(rf"不要|不用|不必|不想|不能|不可以|不行|不需要|別|勿|沒有|先不|甭|^免(?:了|啦)?$"
+                     rf"|[不沒](?:再|先|去)?(?:{_ACTION_WORDS_RE.pattern})")  # 『不鎖螢幕』『沒開』：只有『不／沒』也算，要直接接動作動詞
 _NARR_RE = re.compile(rf"昨天|前天|剛剛|剛才|之前|已經|以前|上次|曾經|本來|原本|(?:{_VERB})了")
 _QUESTION_RE = re.compile(_alt(QUERY_CUES["question"]))
 _POLITE_RE = re.compile(r"^(?:能不能|可不可以|可以|能)\s*(?P<x>(?:幫我|幫忙|麻煩|請|把).+?)\s*嗎$")  # 一定要明說在請助理做事（幫我、把…）：『可以打開 Chrome 嗎』『可以存檔嗎』仍當問句
@@ -74,6 +75,11 @@ def _narrative_exempt(s: str) -> bool:
     """『找昨天下載的 PDF』的『昨天』是檔案的時間條件，不是敘述過去：句首是『找』、沒有『了』、
     敘述詞只有『昨天』才放行（『我昨天找過了』不會）"""
     return starts_with_find_verb(s) and "了" not in s and all(m.group(0) == "昨天" for m in _NARR_RE.finditer(s))
+
+
+def negation_blocked(s: str) -> bool:
+    """安全守門（否定、敘述）：Fast Path、match_local、slow_path 的 intent_guard 與看畫面補救共用這一個判斷。s 是 canonicalize 過的子句"""
+    return bool(_NEG_RE.search(s)) or (bool(_NARR_RE.search(s)) and not _narrative_exempt(s))
 
 
 def canonicalize_clause(clause: str) -> str:
@@ -262,7 +268,7 @@ class FastPathMatcher:
         neg = self._r_negated_command(s)  # 『不要靜音了』這類是要求改變狀態：在否定守門之前比對（只收窄句型）
         if neg is not None:
             return neg
-        if not s or self._blocked(s):
+        if not s or negation_blocked(s):
             return None
         for pattern in self._read_screen_re:
             if pattern.match(s):
@@ -309,16 +315,12 @@ class FastPathMatcher:
             return Match([("keep_awake", {"minutes": 0})])
         return None
 
-    @staticmethod
-    def _blocked(s: str) -> bool:
-        return bool(_NEG_RE.search(s)) or (bool(_NARR_RE.search(s)) and not _narrative_exempt(s))
-
     def match_local(self, clause: str) -> Optional[Match]:
         """給 LLM 導向用：只做『找／打開』的範圍判斷（守門規則與 Fast Path 相同）。
         命中 App、專案、資料夾、檔案才回傳；網頁（維持 LLM 的搜尋）與不確定都回傳 None。
         『搜尋／查』沒帶 App 或本機範圍詞時也不處理（決策：維持網頁搜尋）"""
         s = canonicalize_clause(clause.strip())
-        if not s or self._blocked(s) or _QUESTION_RE.search(s):
+        if not s or negation_blocked(s) or _QUESTION_RE.search(s):
             return None
         req = parse_find(s)
         if req is None or (req.verb_class == "search" and not req.scope & {"app", "local"}):

@@ -25,7 +25,7 @@
 
 ## 「準」的守則
 
-1. **安全守門在 Fast Path 最前面**（`_blocked`、`_QUESTION_RE`）：否定（不要／別…）、敘述（昨天／剛剛／…了）、提問句一律不走 Fast。唯一例外：`找昨天下載的 PDF` 的「昨天」是檔案時間條件（`_narrative_exempt`）。放寬守門前先想誤觸發案例。
+1. **安全守門在 Fast Path 最前面**（`negation_blocked`、`_QUESTION_RE`）：否定（不要／別…）、敘述（昨天／剛剛／…了）、提問句一律不走 Fast。唯一例外：`找昨天下載的 PDF` 的「昨天」是檔案時間條件（`_narrative_exempt`）。放寬守門前先想誤觸發案例。
    - 守門前只放行窄的「否定即指令」（`_r_negated_command`：不要靜音了、螢幕不要那麼亮、不想用深色模式）。
    - 提問守門唯一的客氣請求例外（`_r_polite`，[0036](../decisions/0036-fastpath-coverage.md)）：句首「可以／能不能／可不可以／能」＋「幫我／幫忙／麻煩／請／把」、句尾「嗎」，去掉頭尾後整句命中其他規則才算，去掉之後照常過守門；「可以打開 Chrome 嗎」「你會開 Safari 嗎」「可以存檔嗎」仍是問句。
    - **G1**（`slow_path.intent_guard`）：交給 Slow Path 後，任一子句是否定／敘述 → **不執行任何工具、不呼叫本機 LLM**：有雲端時走前景 Chat `slow_path.chat_lane`（附 `companion.G1_NOTE`、不帶工具；回覆被 `claims_done` 判定為完成宣稱、或承諾的動作沒執行（`promised_tools`）就換回固定句，[0037](../decisions/0037-three-tier-routing.md)），沒有雲端、雲端失敗或沒給文字時回固定文字 `NO_ACTION_REPLY`；每個子句都是資訊提問（什麼／怎麼…）→ 照常規劃但丟掉 `STATE_TOOLS`。只有「嗎」的是非問句／客氣請求、糾正句開頭的「沒有／不是」不擋。實測依據：4bit 模型幾乎不理會否定（「別讓電腦睡眠」→ 睡眠），chat 回覆會謊稱已執行，改提示詞無效（[0007](../decisions/0007-no-model-for-negation.md)）。
@@ -54,7 +54,7 @@
 21. **天氣直接回答**（理由見 [0021](../decisions/0021-weather-answer.md)、[0023](../decisions/0023-query-routing.md)、[0024](../decisions/0024-home-city-and-answer-timeout.md)）：
    - 一句話只有一種結果：開網頁或直接回答，由 `fast_path.answer_mode` 依原句決定，LLM 不決定；明說要看畫面（瀏覽器、上網、google 一下、在 X 搜尋…）→ 開網頁，兩種線索同時出現時開網頁優先。「搜尋台北天氣」「找台北天氣」是回答。
    - 窄規則 `_r_weather` 整句符合才命中，產生 `get_weather(city, day, part)`；strong 主題（天氣、會不會下雨、下雨嗎、下雨機率、氣溫、溫度）單獨就算，weak（幾度、多少度）要同時說縣市或時間；「下雨」一定要帶疑問。句首可以先有語氣詞（那麼、好那、那、好、嗯、欸、對了），但後面一定要接幫我、查／告訴我、縣市或時間；「我住 X」後面接天氣也收（另說了不同縣市就不收）。不收：打開天氣、天氣之子、今天天氣好熱、兩個不同的縣市或時間、超過 36 小時。
-   - 規則在 `_blocked` 之後，只豁免提問這一關；否定、敘述照舊擋下、不呼叫任何模型。`match()` 不碰網路、資料庫、子程序，也不看金鑰。
+   - 規則在 `negation_blocked` 之後，只豁免提問這一關；否定、敘述照舊擋下、不呼叫任何模型。`match()` 不碰網路、資料庫、子程序，也不看金鑰。
    - 來源：有 `CWA_API_KEY` 先查氣象署，沒有金鑰、失敗、逾時或缺時段改查 Open-Meteo，各自逾時 `WEATHER_TIMEOUT_S`；兩個都失敗回 `❌ 查不到`，**不開網頁**。不經過 LLM，回覆結尾標來源。
    - 沒說縣市時的預設順序：明說 → 居住地 `profile.home_city` → 統計常問（`weather_prefs.default_city`）→ 冷啟動（`COLD_START_MESSAGE`）。只記句子明說的縣市，用預設補上的不記。
    - 冷啟動接續：`weather_followup.STORE` 只放記憶體 60 秒、每句開頭 `take()`；緊接著的那一句只有一個子句、`parse_city_reply` 認得是縣市回答時，接著回答原本的 day／part 並記成居住地。待答狀態由 pipeline 判斷，不放進 Fast Path 規則。
@@ -65,7 +65,7 @@
    - 依摘錄回答那次和其他雲端呼叫一樣，只有保險逾時 `CLOUD_SAFETY_TIMEOUT_S`＝60 秒、逾時不熔斷（[0037](../decisions/0037-three-tier-routing.md)）；長度由 `WEB_ANSWER_MAX_TOKENS` 控制。
 23. **常駐資料 `profile`**（理由見 [0024](../decisions/0024-home-city-and-answer-timeout.md)）：
    - **只記使用者明說的**（`source`＝`said`「我住 X」或 `cold_start_reply`），不從統計推，不給模型寫入工具；只在 `command_worker` 讀寫，只在本機，不送雲端、不進對話記憶。
-   - 「我住 X」（`query_intent._home_city`，在 `_blocked` 之後；原句含不、沒、以前、之前、曾、嗎、？或主詞是別人都不收）→ 本機工具 `remember_home` 在背景記下，同一步只聊天：雲端**丟棄模型提出的所有工具呼叫**，只採用文字；沒有雲端或雲端失敗回固定句，不呼叫本機模型（[0037](../decisions/0037-three-tier-routing.md)）；資料庫沒準備好或寫入失敗回 ⚠️，不說已記住。
+   - 「我住 X」（`query_intent._home_city`，在 `negation_blocked` 之後；原句含不、沒、以前、之前、曾、嗎、？或主詞是別人都不收）→ 本機工具 `remember_home` 在背景記下，同一步只聊天：雲端**丟棄模型提出的所有工具呼叫**，只採用文字；沒有雲端或雲端失敗回固定句，不呼叫本機模型（[0037](../decisions/0037-three-tier-routing.md)）；資料庫沒準備好或寫入失敗回 ⚠️，不說已記住。
 
 ## 常見修改怎麼做
 

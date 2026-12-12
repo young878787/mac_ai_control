@@ -1,0 +1,81 @@
+"""否定守門看範圍（計畫 2026-12-12-negation-scope）：每句的路線（Fast 動作／slow 段與守門結果）。
+句子：A 純阻止、B 反向指令、C 敘述、D 含否定或敘述詞的真指令（2026-12-12 實驗的 31 句），加上探測句。純比對，不跑模型"""
+import pytest
+
+import mac_ai.router as r
+from mac_ai.router import slow_path
+from mac_ai.router.fast_path import FastPathMatcher
+from support.llm import FakeLLM, tc
+
+G1 = ("slow", "no_action")
+
+
+def _route(text):
+    """照 pipeline 的分段：Fast 命中的子句各自一段，相鄰沒命中的子句合成一個 slow 段（守門看整段）"""
+    t = r.normalize_utterance(text)
+    m = FastPathMatcher()
+    out, slow = [], []
+    for clause in m.split_clauses(t):
+        hit = m.match(clause, whole=t)
+        if hit is None:
+            slow.append(clause)
+            continue
+        if slow:
+            out.append(("slow", slow_path.intent_guard("，".join(slow))))
+            slow = []
+        out.append(("fast", hit.actions))
+    if slow:
+        out.append(("slow", slow_path.intent_guard("，".join(slow))))
+    return out
+
+
+A = ["不要鎖定螢幕", "先不要鎖螢幕", "我不想鎖定螢幕", "不要打開深色模式", "不用關掉Safari", "不要關閉視窗", "不要把音量調到100",
+     "別把螢幕調暗", "不要開小算盤", "不要關閉試窗", "不要金音", "先別鎖螢幕"]
+C = ["剛剛鎖定螢幕了", "我已經打開小算盤了", "昨天把音量調到50", "剛才關掉Safari了", "我之前開過深色模式", "電腦剛剛自己睡眠了",
+     "我剛剛叫你開什麼", "剛剛所定螢幕了"]
+B = {
+    "不要讓電腦睡眠": [("fast", [("keep_awake", {"minutes": 60})])],
+    "不要靜音了": [("fast", [("set_system_volume", {"mute": False})])],
+    "螢幕不要那麼亮": [("fast", [("adjust_screen_brightness", {"direction": "down", "steps": 3})])],
+    "不想用深色模式": [("fast", [("system_power_action", {"action": "dark_mode_off"})])],
+    "電腦先不要睡喔": [G1],
+    "電腦不要睡": [G1],
+    "聲音不要那麼大": [G1],
+}
+D = {
+    "已經很晚了幫我調暗螢幕": [G1],
+    "我不想再看了把 Safari 關掉": [G1],
+    "剛剛那個音量太小了調到五十": [G1],
+    "不想聽了把音樂暫停": [G1],
+}
+# 只有『不／沒』接動作動詞、『甭』、整句『免了』：以前不算否定、會送本機模型（2026-12-12 探測）
+GAP = ["不鎖螢幕", "不開", "免了", "甭開了", "沒開小算盤", "不再開 Safari", "電腦不鎖"]
+# 『不』沒有接動作動詞：不算否定
+NOT_NEGATION = {"今天心情不錯": None, "不過今天好冷": None}
+
+
+@pytest.mark.parametrize("text", A + C)
+def test_prohibitions_and_narratives_do_nothing(text):
+    assert _route(text) == [G1]
+
+
+@pytest.mark.parametrize("text, expected", [*B.items(), *D.items()])
+def test_reverse_and_mixed_commands(text, expected):
+    assert _route(text) == expected
+
+
+@pytest.mark.parametrize("text", GAP)
+def test_bare_negation_before_an_action_verb_is_blocked(text):
+    assert _route(text) == [G1]
+
+
+@pytest.mark.parametrize("text, guard", NOT_NEGATION.items())
+def test_bu_without_an_action_verb_is_not_negation(text, guard):
+    assert _route(text) == [("slow", guard)]
+
+
+def test_bare_negation_never_reaches_the_local_model(monkeypatch, sh):
+    """以前『不鎖螢幕』會送本機 2B（實驗：本機會照做否定句）；現在走 G1，不規劃、不執行"""
+    llm = FakeLLM(plan=[tc("system_power_action", {"action": "lock_screen"})]).install(monkeypatch)
+    out = r.process_voice_command("不鎖螢幕")
+    assert llm.plans == [] and sh == [] and out["steps"][0]["guard"] == "no_action"

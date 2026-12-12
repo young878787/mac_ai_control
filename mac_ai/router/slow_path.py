@@ -11,7 +11,7 @@ from mac_ai.router.actions import run_tool
 from mac_ai.router.answer_tools import today_taipei
 from mac_ai.router.cloud_client import CloudError
 from mac_ai.router.exec_context import _FAIL_PREFIXES, ExecContext, front_context
-from mac_ai.router.fast_path import _NARR_RE, _NEG_RE, FastPathMatcher, Match, canonicalize_clause
+from mac_ai.router.fast_path import FastPathMatcher, Match, canonicalize_clause, negation_blocked
 from mac_ai.router.lexicon import QUERY_CUES, _OPEN, _alias_index, _alt, _compact, build_hint_lines, project_index
 from mac_ai.router.llm_client import LLMError, _llm, reset_llm_breaker
 from mac_ai.router.query_intent import explicit_open, has_action_cue, verify_query
@@ -82,7 +82,7 @@ _NOT_A_REQUEST_RE = re.compile(_alt(QUERY_CUES["not_a_request"]))
 
 
 def _is_look_at_screen(text: str) -> bool:
-    return bool(_LOOK_AT_SCREEN_RE.search(text)) and not any(p.search(text) for p in (_NEG_RE, _NARR_RE, _NOT_A_REQUEST_RE))
+    return bool(_LOOK_AT_SCREEN_RE.search(text)) and not negation_blocked(text) and not _NOT_A_REQUEST_RE.search(text)
 
 
 # G1（計劃書 §15）：Fast Path 守門擋下的句子交給 LLM 後，4bit 模型幾乎不理會否定（實測 30 句×3 次：
@@ -160,7 +160,7 @@ def intent_guard(utterance: str) -> Optional[str]:
     """no_action：有任一子句是否定／敘述（整步只回話，寧可少做）；info_question：每個子句都是資訊提問；其餘 None"""
     m = FastPathMatcher()
     clauses = [c for c in (_strip_correction(canonicalize_clause(c)) for c in m.split_clauses(utterance)) if c]
-    if any(m._blocked(c) for c in clauses):
+    if any(negation_blocked(c) for c in clauses):
         return "no_action"
     if clauses and all(_INFO_QUESTION_RE.search(c) for c in clauses):
         return "info_question"
