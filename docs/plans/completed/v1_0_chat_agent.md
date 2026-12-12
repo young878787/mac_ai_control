@@ -1,7 +1,7 @@
 # 計畫 v1.0 定案：前景 Chat＋背景 Agent（Hook 閉環、旁白、雙軌隔離記憶）
 
 - 日期：2026-12-10；**v1.0 定案 2026-12-11**（整合雙線並行、Hook 閉環、旁白導演、傲嬌中二角色提示詞 [chat-prompt.md](../../guides/chat-prompt.md)、並發與安全補丁，以及 **Chat／Agent 記憶與上下文雙軌隔離**）
-- 狀態：**v1.0 定案（§11，2026-12-11）**；2026-12-11 補主測試（§10.0 Agent 整套三案例）；從第 1 步 R0 開始實作
+- 狀態：**已結案（2026-12-12）**：實作完成（含 [實測修正](2026-12-11-v1-live-fixes.md)），決策見 [ADR 0039](../../decisions/0039-chat-agent-dual-track.md)；以下 §13 的 ADR 草稿已定稿為 0039（草稿編號 0038 已被否定守門使用）
 - 參考（只讀）：`ai_vt_v0_3.md`（已刪除，最後版本在 commit `f802512`：`git show f802512:docs/plans/active/ai_vt_v0_3.md`）全文（Talker-Reasoner、ThinAgentFSM、TaskEvent／TaskManager／EventBus／Hook、旁白導演、零 token 測試）；`cmu_chat`（BERT V／A、取樣參數、提示詞規格）；`AI_VT_V2`（`mood_v1` 四情緒＋互動意願）
 - 會修改的決策：[0037](../../decisions/0037-three-tier-routing.md) 第 2、5 條、[0009](../../decisions/0009-cloud-optional.md) 第 4、5 條、AGENTS 紅線 4、9、12 的措辭（結案時新增 ADR）
 

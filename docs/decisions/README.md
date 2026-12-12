@@ -16,7 +16,7 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0006](0006-front-window-target.md) | 以前景視窗為對象；「按鈕」＝常用功能 | 採用 | 前景 | — | `test:tests/unit/test_context.py`、`test:tests/flow/test_route_context.py` |
 | [0007](0007-no-model-for-negation.md) | 否定或敘述句不呼叫任何模型（G1） | 採用 | 路由 | 0036、0037、0038 | `test:tests/unit/test_guard.py`、`test:tests/flow/test_route_guard.py` |
 | [0008](0008-native-front-action.md) | 常用功能以底層 API 直接執行（native.py） | 採用 | 前景 | — | `test:tests/unit/test_native.py`、`test:tests/unit/test_context.py` |
-| [0009](0009-cloud-optional.md) | 雲端是選用的加分：Slow Path 先問雲端，失敗退回本機 | 採用 | 雲端 | 0024、0037 | `test:tests/flow/test_route_cloud.py` |
+| [0009](0009-cloud-optional.md) | 雲端是選用的加分：Slow Path 先問雲端，失敗退回本機 | 採用 | 雲端 | 0024、0037、0039 | `test:tests/flow/test_route_cloud.py` |
 | [0010](0010-cloud-key-handling.md) | 雲端設定放 .env，金鑰只在 cloud_client 讀 | 採用 | 雲端 | — | `rule:secret-read-scope`、`rule:no-environ-write` |
 | [0011](0011-cloud-tools-and-site-open.md) | 雲端專用工具 front_action／site_search；開網站「只放寬」 | 採用 | 雲端 | 0022 | `test:tests/flow/test_route_cloud.py` |
 | [0012](0012-chat-window-expand.md) | 聊天室是獨立視窗，主動展開不搶焦點 | 採用 | 桌面 | — | `eslint:no-window-show`、`test:tests/flow/test_route_expand.py` |
@@ -44,5 +44,6 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0034](0034-model-agnostic-frontend.md) | 前端不寫死模型：lint 擋常值，換名模型測試擋執行時的寫死 | 採用 | 桌面 | — | `eslint:model-agnostic`、`test:desktop/test/model-agnostic.test.js` |
 | [0035](0035-smart-turn.md) | 端點偵測可接 smart-turn（預設關） | 採用 | 語音 | — | `test:tests/unit/test_smart_turn.py`、`test:tests/unit/test_endpoint_turn.py` |
 | [0036](0036-fastpath-coverage.md) | Fast Path 擴充：只收沒歧義的說法，客氣請求放寬提問守門 | 採用 | 路由 | — | `test:tests/flow/test_route_fast_coverage.py`、`test:tests/unit/test_volume_step.py` |
-| [0037](0037-three-tier-routing.md) | 三層路由：Fast Path → 本機 LLM → 需要時才上雲端；守門擋下的句子有雲端時只聊天 | 採用 | 路由 | 0038 | `test:tests/unit/test_guard.py`、`test:tests/flow/test_route_cloud.py`、`test:tests/flow/test_route_guard.py`、`test:tests/unit/test_memory.py`、`test:tests/unit/test_dry_run.py` |
+| [0037](0037-three-tier-routing.md) | 三層路由：Fast Path → 本機 LLM → 需要時才上雲端；守門擋下的句子有雲端時只聊天 | 採用 | 路由 | 0038、0039 | `test:tests/unit/test_guard.py`、`test:tests/flow/test_route_cloud.py`、`test:tests/flow/test_route_guard.py`、`test:tests/unit/test_memory.py`、`test:tests/unit/test_dry_run.py` |
 | [0038](0038-negation-scope.md) | 否定守門看範圍：否定詞要管到動作才擋；用時間詞指稱對象的請求交給 Agent | 採用 | 路由 | — | `test:tests/flow/test_route_negation.py`、`test:tests/unit/test_guard.py` |
+| [0039](0039-chat-agent-dual-track.md) | 雙發：前景 Chat＋背景 Agent，Hook 閉環與旁白 | 採用 | 路由 | — | `test:tests/flow/test_route_lanes.py`、`test:tests/flow/test_route_tasks.py`、`test:tests/flow/test_agent_main.py`、`test:tests/unit/test_memory.py` |

@@ -120,7 +120,7 @@ _fn(
 
 ## 6. 黃金範例 A：工具型任務（背景規劃器）
 
-設計見[計畫 §3](../plans/active/2026-12-10-humanlike-chat.md)，尚未實作。
+設計見[計畫 §3](../plans/completed/2026-12-10-humanlike-chat.md)；實作在 `cloud_client.AGENT_SYSTEM_PROMPT`（[0039](../decisions/0039-chat-agent-dual-track.md)）。
 
 ### 6.1 System 提示詞（整段逐字使用）
 

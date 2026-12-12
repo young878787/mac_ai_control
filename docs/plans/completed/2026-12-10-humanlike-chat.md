@@ -1,7 +1,7 @@
 # 計畫：前景 Chat＋背景 Agent（Hook 閉環、旁白、有情緒的對談）
 
 - 日期：2026-12-10；第 5 版 2026-12-11（收斂成完整版：Agent 在背景跑、Chat 同時聊天、Hook 閉環、任務查詢與取消的新路徑；Chat 提示詞改為純敘事、不用 XML）；第 6 版 2026-12-11（Chat 角色改為傲嬌中二，提示詞全文移到 [chat-prompt.md](../../guides/chat-prompt.md)）
-- 狀態：設計已確認（§11，2026-12-11）；從第 1 步 R0 開始實作
+- 狀態：**已被 [v1.0 計畫](v1_0_chat_agent.md) 取代，隨 v1.0 結案（2026-12-12）**；留作設計背景，決策見 [ADR 0039](../../decisions/0039-chat-agent-dual-track.md)
 - 參考（只讀）：`ai_vt_v0_3.md`（已刪除，最後版本在 commit `f802512`：`git show f802512:docs/plans/active/ai_vt_v0_3.md`）全文（Talker-Reasoner、ThinAgentFSM、TaskEvent／TaskManager／EventBus／Hook、旁白導演、零 token 測試）；`cmu_chat`（BERT V／A、取樣參數、提示詞規格）；`AI_VT_V2`（`mood_v1` 四情緒＋互動意願）
 - 會修改的決策：[0037](../../decisions/0037-three-tier-routing.md) 第 2、5 條、[0009](../../decisions/0009-cloud-optional.md) 第 4、5 條、AGENTS 紅線 4、9、12 的措辭（結案時新增 ADR）
 

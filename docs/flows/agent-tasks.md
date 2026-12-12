@@ -1,6 +1,6 @@
 # 背景任務：Agent 規劃、一步一步執行、Hook 閉環與旁白
 
-範圍：`slow_path.launch_agent` 把一句交給背景之後的事：`task_runner.TaskRunner` 的執行緒與排隊、`agent.ThinAgentFSM` 的狀態機、EventBus 的 Hook、`narrator.Narrator` 的旁白。怎麼走到背景（`cloud_lanes`）見 [slow-path.md](slow-path.md) D 章，任務控制（好了沒／算了）與前景讓位見 [main-flow.md](main-flow.md)；計畫見 [v1.0 前景 Chat＋背景 Agent](../plans/active/v1_0_chat_agent.md)。
+範圍：`slow_path.launch_agent` 把一句交給背景之後的事：`task_runner.TaskRunner` 的執行緒與排隊、`agent.ThinAgentFSM` 的狀態機、EventBus 的 Hook、`narrator.Narrator` 的旁白。怎麼走到背景（`cloud_lanes`）見 [slow-path.md](slow-path.md) D 章，任務控制（好了沒／算了）與前景讓位見 [main-flow.md](main-flow.md)；計畫見 [v1.0 前景 Chat＋背景 Agent](../plans/completed/v1_0_chat_agent.md)。
 
 ```mermaid
 flowchart TD

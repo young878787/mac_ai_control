@@ -2,7 +2,7 @@
 
 - 狀態：採用（修改 [0007](0007-no-model-for-negation.md) 第 1、3、4 條、[0037](0037-three-tier-routing.md) 的 G1：守門擋下的句子不一定只聊天）
 - 日期：2026-12-12
-- 來源：[否定範圍計畫](../plans/active/2026-12-12-negation-scope.md)；使用者 2026-12-12 的決定（§7）
+- 來源：[否定範圍計畫](../plans/completed/2026-12-12-negation-scope.md)；使用者 2026-12-12 的決定（§7）
 
 ## 背景
 

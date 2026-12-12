@@ -51,10 +51,10 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 6. 找檔案預設只在 Finder 顯示，危險檔一律只顯示，範圍限家目錄。（0005）〔擋：`test:tests/unit/test_find.py`〕
 7. 對象順序固定：明說 → 同句剛開 → 前景 → 預設；讀不到就退回預設，不猜。（0006）〔擋：`test:tests/flow/test_route_context.py`〕
 8. 常用功能走 `front_action`→`native.py`；送按鍵只允許 ⌘ 組合鍵與翻頁鍵，媒體鍵只允許 play／next／previous；不任意打字、不放結束程式或刪除類。（0008、0019）〔擋：`test:tests/unit/test_native.py`、`test:tests/unit/test_context.py`〕
-9. 雲端只用在 Slow Path：本機 LLM 先規劃，`needs_cloud` 成立才上雲端（與長尾回答的第二次不帶工具的呼叫）；同一句 fastpath 用過的工具雲端不能再用；沒有雲端或失敗不退回本機聊天，回錯誤；不能繞過任何守門，不能謊稱已執行。（0009、0022、0037）〔擋：`test:tests/flow/test_route_cloud.py`〕
+9. 雲端只用在 Slow Path：本機 LLM 先規劃，`needs_cloud` 成立才上雲端（與長尾回答的第二次不帶工具的呼叫）；升級後由 `cloud_lanes` 分線，動作交給背景 Agent、前景只由 Chat 不帶工具回話；同一句 fastpath 用過的工具雲端不能再用；沒有雲端或失敗不退回本機聊天，回錯誤；不能繞過任何守門，不能謊稱已執行（完成與否只由 Hook 依工具結果決定）。（0009、0022、0037、0039）〔擋：`test:tests/flow/test_route_cloud.py`〕
 10. 金鑰只在 `cloud_client`（`AI_API_KEY`）、`search_client`（`BRAVE_API_KEY`）、`get_weather`（`CWA_API_KEY`）讀，不進 `os.environ`、log 或錯誤訊息；搜尋摘錄與結果的標題、網址不寫 log、資料庫與對話記憶。（0010、0021、0022）〔擋：`rule:secret-read-scope`、`rule:no-environ-write`〕
 11. 結果字串前綴 ✅／❌／⚠️／⏭️ 決定 status，不要把失敗寫成 ✅。送 LLM 的永遠是原句。
-12. 外部指令一律設逾時；`command_worker` 是單執行緒，不加長時間阻塞。效能主張要附實測數字。〔擋：`rule:subprocess-needs-timeout`、`rule:no-sleep-in-router`〕
+12. 外部指令一律設逾時；`command_worker` 是單執行緒，不加長時間阻塞；背景任務在 `task_runner` 的 `agent-N` 執行緒，資源鎖只在任務之間互斥，前景句子優先（`foreground()` 讓位）。（0039）效能主張要附實測數字。〔擋：`rule:subprocess-needs-timeout`、`rule:no-sleep-in-router`〕
 13. 桌面：依賴只能往下（`layers.test.js`）；匯流排只綁 127.0.0.1＋token＋不收 Origin；聊天室主動展開只用 `showInactive()`。ESLint 自訂規則擋 `.show()`、非 127.0.0.1 網址、`webPreferences` 缺安全設定、非常值的 IPC 頻道。（0012、0014）〔擋：`test:desktop/test/layers.test.js`、`eslint:no-window-show`、`eslint:bus-loopback-only`、`eslint:secure-web-preferences`、`eslint:ipc-channel-literal`〕
 14. 擬人化的指標門檻在 `desktop/dev/motion-metrics.js`，不得為了過關放寬。（0015）〔擋：`test:desktop/test/motion-metrics.test.js`〕
 15. 辨識引擎的切換點是 WS 協定：`xasr_server` 與 macos-stt 行為要一致，`SttClient`、端點偵測、`EP_*` 不為單一引擎改；CPU 門檻用整機百分比；Windows 只在 macOS 上模擬過，不可說成實機驗證。（0020）〔擋：`test:tests/runtime/test_xasr_server.py`〕

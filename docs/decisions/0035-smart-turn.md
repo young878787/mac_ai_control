@@ -2,7 +2,7 @@
 
 - 狀態：採用（修改 [0003](0003-client-endpoint-detection.md) 第 2 條）
 - 日期：2026-12-03
-- 來源：[smart-turn 計畫](../plans/active/2026-12-03-smart-turn.md)；使用者 2026-12-03 決定
+- 來源：[smart-turn 計畫](../plans/completed/2026-12-03-smart-turn.md)；使用者 2026-12-03 決定
 
 ## 背景
 

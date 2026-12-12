@@ -1,7 +1,7 @@
 # 否定守門改成「看範圍」：否定詞要管到動作才擋（收斂關鍵字守門）
 
 - 日期：2026-12-12
-- 狀態：步驟 1～6 已完成（efd735b、20dce23、68140fe、ecfee39、44ea8ef、本文件的 commit）；R1 等使用者判定，判定後移到 `completed/`
+- 狀態：**已結案（2026-12-12）**：步驟 1～6 已完成（efd735b、20dce23、68140fe、ecfee39、44ea8ef、59b5070），R1 使用者判定可以；決策見 [ADR 0038](../../decisions/0038-negation-scope.md)
 - 來源：[2026-12-11-v1-live-fixes](2026-12-11-v1-live-fixes.md) 實測後的追查；取代同日草稿「否定與敘述句交給背景 Agent 判斷」（未入版控，該案不做，§2 的實驗數字保留在本文）
 - 會修改的決定：[0007](../../decisions/0007-no-model-for-negation.md) 第 1 條（守門怎麼判斷）、第 3 條（`_r_negated_command` 的寫法）、第 4 條（「剛剛關掉的 X 打開」改交給 Agent），以及 [0037](../../decisions/0037-three-tier-routing.md) 的 G1（改動 5：守門擋下的指稱句有雲端時交給 Agent，不只聊天）。0011／0022 不動。已新增 [ADR 0038](../../decisions/0038-negation-scope.md)，同步索引、AGENTS 紅線 4、coding-style、ARCHITECTURE。
 

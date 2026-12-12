@@ -1,7 +1,8 @@
 # v1.0 實測修正：本機只做簡單指令、完成宣稱與防止睡眠、Chat 看得到最近操作、聊天句不派開場
 
 - 日期：2026-12-11
-- 分支：`feat/v1-chat-agent`（接在 v1.0 第 11 步之後；v1.0 計畫先不結案）
+- 分支：`feat/v1-chat-agent`（接在 v1.0 第 11 步之後）
+- 狀態：**已結案（2026-12-12）**，決策併入 [ADR 0039](../../decisions/0039-chat-agent-dual-track.md) 第 7 條；§2.1 的本機提示詞草稿 live 未達標，維持原文
 - 依據：M2／R2／R4 實測（`logs/agent_main/20261211-193555/`、`logs/agent_main/20261211-194635/`）
 - 文件：flows、ARCHITECTURE 隨每一步同步；`coding-style.md`（紅線 4 的守門例外、LLM 看不到的工具清單、紅線 2 的提示詞）、AGENTS、ADR 與索引照 AGENTS 的規定放在同一個 commit，結案時一起做（與 v1.0 相同）
 - 會修改的決策：[0002](../../decisions/0002-stable-prompt-prefix.md)（`SYSTEM_PROMPT` 原文與字數上限，紅線 2）、紅線 4（否定句守門多一個窄句型例外：防止睡眠）、v1.0 計畫 §2.1 分線表（本機沒選工具又沒有動作詞）。結案時併入 v1.0 的 ADR

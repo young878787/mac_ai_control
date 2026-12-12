@@ -1,6 +1,6 @@
 # 0009 雲端是選用的加分：Slow Path 先問雲端，失敗退回本機
 
-- 狀態：採用（改變原本「沒有雲端 API」的北極星；第 1 條的熔斷範圍被 [0024](0024-home-city-and-answer-timeout.md) 修改；第 1 條的雲端優先與退回本機、第 6 條的記憶被 [0037](0037-three-tier-routing.md) 修改）
+- 狀態：採用（改變原本「沒有雲端 API」的北極星；第 1 條的熔斷範圍被 [0024](0024-home-city-and-answer-timeout.md) 修改；第 1 條的雲端優先與退回本機、第 6 條的記憶被 [0037](0037-three-tier-routing.md) 修改；第 4、5 條被 [0039](0039-chat-agent-dual-track.md) 修改：雲端工具與提示詞分成 Chat、Agent 兩組）
 - 日期：2026-11-15（K5）、2026-11-16（K11 依 P0 實測）
 - 來源：[端雲協同](../plans/completed/2026-11-15-cloud-hybrid.md) §3 K1～K13、§13.1
 
