@@ -1,10 +1,10 @@
 # Slow Path：LLM 規劃與驗證
 
-Fast Path 沒命中的子句（slow 段），以及找檔案 0 筆後的轉交（`local_miss`），都由 `slow_path.execute_slow_path_llm` 處理。主流程見 [main-flow.md](main-flow.md)。相關決策：[0007 G1](../decisions/0007-no-model-for-negation.md)、[0009 雲端](../decisions/0009-cloud-optional.md)、[0011 雲端工具](../decisions/0011-cloud-tools-and-site-open.md)、[0021](../decisions/0021-weather-answer.md)（`answer_mode`）、[0022 長尾回答](../decisions/0022-web-answer.md)、[0023 查詢路由](../decisions/0023-query-routing.md)（轉交走雲端、不憑記憶回答）、[0024](../decisions/0024-home-city-and-answer-timeout.md)（只聊天的一步）、[0037 三層路由](../decisions/0037-three-tier-routing.md)（本機先、需要時才上雲端、工具名稱封鎖、G1 有雲端時只聊天）。
+Fast Path 沒命中的子句（slow 段），以及找檔案 0 筆後的轉交（`local_miss`），都由 `slow_path.execute_slow_path_llm` 處理。主流程見 [main-flow.md](main-flow.md)。相關決策：[0007 G1](../decisions/0007-no-model-for-negation.md)、[0038 否定範圍](../decisions/0038-negation-scope.md)、[0039 雙發](../decisions/0039-chat-agent-dual-track.md)、[0009 雲端](../decisions/0009-cloud-optional.md)、[0011 雲端工具](../decisions/0011-cloud-tools-and-site-open.md)、[0021](../decisions/0021-weather-answer.md)（`answer_mode`）、[0022 長尾回答](../decisions/0022-web-answer.md)、[0023 查詢路由](../decisions/0023-query-routing.md)（轉交走雲端、不憑記憶回答）、[0024](../decisions/0024-home-city-and-answer-timeout.md)（只聊天的一步）、[0037 三層路由](../decisions/0037-three-tier-routing.md)（本機先、需要時才上雲端、工具名稱封鎖、G1 有雲端時只聊天）。
 
 ```mermaid
 flowchart TD
-    Input["slow 段原句"] --> Guard{"intent_guard<br/>local_miss 時不跑"}
+    Input["slow 段原句"] --> Guard{"intent_guard<br/>逐子句 negation_blocked；local_miss 時不跑"}
     Guard -- "no_action 且沒有雲端" --> NoAction["💬 NO_ACTION_REPLY<br/>不呼叫任何模型"]
     Guard -- "no_action 且有雲端" --> ChatOnly[["chat_lane（reply）<br/>G1_NOTE，不帶工具"]]
     Guard -- "reference 且有雲端＋runner" --> RefAgent[["launch_agent（opening）<br/>不呼叫本機 LLM"]]
@@ -33,9 +33,10 @@ flowchart TD
 
 ## D. execute_slow_path_llm
 
-階段：執行階段（`command_worker` 執行緒）；`intent_guard` 擋下時不呼叫本機 LLM、不執行任何工具。決策見 [0037](../decisions/0037-three-tier-routing.md)。
+階段：執行階段（`command_worker` 執行緒）；`intent_guard` 擋下時不呼叫本機 LLM、不執行任何工具（`reference` 有雲端時改交給背景 Agent）。決策見 [0037](../decisions/0037-three-tier-routing.md)、[0038](../decisions/0038-negation-scope.md)、[0039](../decisions/0039-chat-agent-dual-track.md)。
 
 - **`intent_guard`**（`local_miss` 時不跑）
+  - 逐子句 `fast_path.negation_blocked`（否定詞要管到動作才算：「不／沒」直接接動作動詞、「甭」、整句「免了」；先排除假觸發詞；Fast Path 命中的子句不會到這裡，見 main-flow C）。被擋的子句不全是指稱句 → `no_action`。
   - `no_action`（任一子句是否定／敘述）→ 不呼叫本機 LLM、不執行任何工具：
     - 有雲端 → `chat_lane("reply", note＝companion.G1_NOTE, fallback＝NO_ACTION_REPLY, check_claims)`：不帶工具；回覆被 `slow_path.claims_done` 判定為完成宣稱（已（經）（幫你）打開／關／調／設定…）→ 換回 `NO_ACTION_REPLY`，記 `step["claims_blocked"]`。
     - 沒有雲端、CloudError、`length`、沒有文字 → 回 `NO_ACTION_REPLY`，不呼叫任何模型。
@@ -47,7 +48,7 @@ flowchart TD
   - 沒 calls 也沒被拒、而且原句要看畫面（`_is_look_at_screen`）→ `read_screen` 補救，結果本身就是回覆，不升級。規劃呼叫的 content 不採用。
   - 有 calls → 逐個 `run_tool`（在呼叫雲端之前就執行）。`chat_reply` 不呼叫模型，只回「需要雲端回話」的標記。
 - **`slow_path.needs_cloud`**（純函式）：`LLMError`、沒有任何 call（含全部被拒、被 `info_question` 丟光）、或選了 `chat_reply` → 升級，記 `step["needs_cloud"]`；否則回本機的結果，雲端 0 次。
-- **雲端分線** `slow_path.cloud_lanes`（純函式，有雲端才跑；記 `step["lane"]`；計畫 v1_0_chat_agent §2.1）：
+- **雲端分線** `slow_path.cloud_lanes`（純函式，有雲端才跑；記 `step["lane"]`；[0039](../decisions/0039-chat-agent-dual-track.md)）：
   - `answer`：本機只選 `chat_reply`、`verify_query(原句)` 成立、網路查詢類沒被這一句用過 → 直接 `web_answer`（U12，查詢字用原話，記 `[Route 導向] 不憑記憶回答`），不呼叫 Chat。
   - `chat`：本機只選 `chat_reply`、沒有動作詞（`query_intent.has_action_cue`）、也不是要看畫面 → `chat_lane("reply", fallback＝NO_CLOUD_REPLY)`。
   - `reply_check`：`chat_reply`＋其他工具或被拒的呼叫，或只選 `chat_reply` 但有動作詞／要看畫面 → 背景任務 `origin="chat"`＋Chat 回話兼開場（附本機這一句做好的事實）。

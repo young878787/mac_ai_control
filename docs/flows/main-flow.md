@@ -65,7 +65,25 @@ flowchart TD
 
 ## C. process_voice_command
 
-階段：`command_worker` 執行緒；步驟 3 的 `match()` 是比對階段（純函式），其餘是執行階段。
+階段：`command_worker` 執行緒；步驟 3 的 `match()` 是比對階段（純函式），其餘是執行階段。決策見 [0038](../decisions/0038-negation-scope.md)（否定守門）、[0039](../decisions/0039-chat-agent-dual-track.md)（背景 Agent）。
+
+否定與敘述的判斷在逐子句比對的最前面，全是純規則，不碰網路和模型。下圖是一個子句從切分到決定走哪條路：
+
+```mermaid
+flowchart TD
+    Clause["split_clauses 之後的子句"] --> Scope{"_split_scope<br/>前半句被 negation_blocked 擋下，<br/>後面接「了＋把／幫我／幫忙／請／給我」？"}
+    Scope -- "是" --> Cut["在「了」之後切成兩個子句<br/>各自再往下判斷"]
+    Scope -- "否" --> NegCmd{"_r_negated_command<br/>_NEG_COMMANDS 表命中？"}
+    Cut --> NegCmd
+    NegCmd -- "命中" --> NegRun["✅ Fast：keep_awake、volume_step、取消靜音、調亮度…"]
+    NegCmd -- "沒有" --> Blocked{"negation_blocked<br/>排除假觸發詞後，有否定詞或敘述詞？"}
+    Blocked -- "沒有" --> Rest["繼續比對：問句守門 → 其他 _r_* 規則"]
+    Blocked -- "有" --> ToSlow["match 回 None → 併進 slow 段"]
+    ToSlow --> Guard{"intent_guard（見 slow-path.md D）"}
+    Guard -- "reference：被擋的都是用時間詞指稱對象的請求" --> AgentRef[["有雲端且有 runner：launch_agent（opening）<br/>跳過本機 LLM"]]
+    Guard -- "no_action" --> G1["💬 G1：有雲端只聊天，沒有雲端回 NO_ACTION_REPLY<br/>不呼叫本機 LLM、不執行工具"]
+```
+
 
 0. 有背景任務執行器（`task_runner.RUNNER`）時，整句包在 `runner.foreground()` 裡：任務的下一步等這句做完、旁白等前景講完；前景不拿資源鎖、不等任務。
    `catalog.DEFAULT.refresh_if_stale()`：已安裝 App 清單超過 60 s 才重掃，在指令執行緒上做。

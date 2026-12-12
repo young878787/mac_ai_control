@@ -1,10 +1,10 @@
 # 背景任務：Agent 規劃、一步一步執行、Hook 閉環與旁白
 
-範圍：`slow_path.launch_agent` 把一句交給背景之後的事：`task_runner.TaskRunner` 的執行緒與排隊、`agent.ThinAgentFSM` 的狀態機、EventBus 的 Hook、`narrator.Narrator` 的旁白。怎麼走到背景（`cloud_lanes`）見 [slow-path.md](slow-path.md) D 章，任務控制（好了沒／算了）與前景讓位見 [main-flow.md](main-flow.md)；計畫見 [v1.0 前景 Chat＋背景 Agent](../plans/completed/v1_0_chat_agent.md)。
+範圍：`slow_path.launch_agent` 把一句交給背景之後的事：`task_runner.TaskRunner` 的執行緒與排隊、`agent.ThinAgentFSM` 的狀態機、EventBus 的 Hook、`narrator.Narrator` 的旁白。怎麼走到背景（`cloud_lanes`）見 [slow-path.md](slow-path.md) D 章，任務控制（好了沒／算了）與前景讓位見 [main-flow.md](main-flow.md)；決策見 [0039](../decisions/0039-chat-agent-dual-track.md)，計畫見 [v1.0 前景 Chat＋背景 Agent](../plans/completed/v1_0_chat_agent.md)。
 
 ```mermaid
 flowchart TD
-    Launch["slow_path.launch_agent<br/>runner.launch → 前景 Chat 開場"]
+    Launch["slow_path.launch_agent<br/>入口：cloud_lanes 分線，或 intent_guard 的 reference<br/>runner.launch → 前景 Chat 開場"]
     Pool{"進行中的任務<br/>少於 AGENT_MAX_CONCURRENT？"}
     Queued[("queued")]
     Fsm["agent.ThinAgentFSM.tick()<br/>PLANNING → PREFLIGHT → EXECUTING ⇄ REPLANNING"]
@@ -22,7 +22,7 @@ flowchart TD
 
 ## L. 任務的一生
 
-階段：背景任務執行緒（`agent-N`，每個任務一條）；旁白執行緒。決策見計畫 §1～§3
+階段：背景任務執行緒（`agent-N`，每個任務一條）；旁白執行緒。決策見 [0039](../decisions/0039-chat-agent-dual-track.md)
 
 ```mermaid
 flowchart TD
@@ -65,7 +65,7 @@ flowchart TD
 
 ## M. Hook 閉環與旁白
 
-階段：背景任務執行緒（Hook 同步執行）；旁白執行緒（`NARRATE_POLL_S`（0.2 秒）一輪）。決策見計畫 §3.3、§5
+階段：背景任務執行緒（Hook 同步執行）；旁白執行緒（`NARRATE_POLL_S`（0.2 秒）一輪）。決策見 [0039](../decisions/0039-chat-agent-dual-track.md)
 
 ```mermaid
 flowchart TD
