@@ -4,7 +4,7 @@ import subprocess
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import llm_client
+from mac_ai.router.llm import llm_client
 from support.expect import APP, BRIGHT, CHROME, DARK, LOCK, MDFIND, MUTE, QUIT, SEARCH, SLEEP, TOGGLE_DARK, VOL, VSCODE, fast_matches
 from support.llm import forbid_llm, llm_always
 

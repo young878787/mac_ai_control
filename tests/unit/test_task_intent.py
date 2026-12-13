@@ -1,8 +1,8 @@
 """前景 Chat＋背景 Agent 的兩個純比對（計畫 docs/plans/active/v1_0_chat_agent.md §2.1、§2.2、A9）：動作詞與任務控制"""
 import pytest
 
-from mac_ai.router.lexicon import QUERY_CUES
-from mac_ai.router.query_intent import has_action_cue, task_intent
+from mac_ai.router.text.lexicon import QUERY_CUES
+from mac_ai.router.intent.query_intent import has_action_cue, task_intent
 
 
 @pytest.mark.parametrize("word", QUERY_CUES["action_cue"])

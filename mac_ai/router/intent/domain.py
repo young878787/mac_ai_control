@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
-from mac_ai.router.lexicon import LEXICON, OPEN_VERBS, _alt, _compact
+from mac_ai.router.text.lexicon import LEXICON, OPEN_VERBS, _alt, _compact
 
 FIND_VERBS: List[str] = LEXICON["find_verbs"]
 SEARCH_VERBS: List[str] = LEXICON["search_verbs"]

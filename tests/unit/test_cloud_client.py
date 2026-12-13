@@ -5,7 +5,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import cloud_client
+from mac_ai.router.llm import cloud_client
 from mac_ai.stt import completeness
 from support.cloud_script import Script
 from support.llm import FakeLLM
@@ -260,7 +260,7 @@ def test_agent_tools_drop_chat_reply_split_power_and_mask_power_for_chat_origin(
     assert chat == [x for x in names if x != "system_power_action"] and "dark_mode" in chat  # 投機任務照常能切深色模式
     cloud = [t["function"]["name"] for t in cloud_client.cloud_tools(web)]
     assert cloud.count("chat_reply") == 1 and "dark_mode" not in cloud  # 雲端工具清單本身不動
-    from mac_ai.router.tools import TOOLS_SCHEMA
+    from mac_ai.router.llm.tools import TOOLS_SCHEMA
     assert "dark_mode" not in [t["function"]["name"] for t in TOOLS_SCHEMA]  # 本機工具不動（紅線 2）
 
 
@@ -270,7 +270,7 @@ def test_agent_tools_drop_chat_reply_split_power_and_mask_power_for_chat_origin(
     (("system_power_action", {"action": "dark_mode_on"}), False), (("system_power_action", {"action": "toggle_dark_mode"}), False),
 ])
 def test_agent_split_tools_only_accept_their_own_actions(call, ok):
-    from mac_ai.router.tools import validate_tool_call
+    from mac_ai.router.llm.tools import validate_tool_call
     clean, err = validate_tool_call(*call, cloud_client.agent_schemas(True))
     assert (err is None) is ok
 
@@ -288,7 +288,7 @@ def test_agent_dark_mode_runs_the_local_power_tool_and_shares_its_block():
 
 
 # ---------- 簡體字轉換（hant）----------
-from mac_ai.router import hant  # noqa: E402
+from mac_ai.router.text import hant  # noqa: E402
 from support.cloud import KEY
 
 LEAKED = "欢别献则创历医远协沟长办专动认简内暂"  # 2026-11-16 實測雲端回覆裡殘留的簡體字

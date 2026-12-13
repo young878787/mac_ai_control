@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from typing import Callable, ContextManager, Dict, FrozenSet, List, Optional, Tuple
 
 from mac_ai import config
-from mac_ai.router import cloud_client, context
+from mac_ai.router.llm import cloud_client
+from mac_ai.router.macos import context
 from mac_ai.router.tasks import Task, TaskManager
 
 Call = Tuple[str, dict]

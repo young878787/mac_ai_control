@@ -11,7 +11,7 @@ from xml.sax.saxutils import escape
 
 from mac_ai.config import (ACTION_HISTORY_LEN, ACTION_HISTORY_TTL_S, AGENT_CHAT_CONTEXT_TURNS, CHAT_HISTORY_TURNS, MEMORY_TURNS,
                            WAKE_SESSION_S)
-from mac_ai.router.tools import TOOLS_SCHEMA
+from mac_ai.router.llm.tools import TOOLS_SCHEMA
 
 Call = Tuple[str, dict, bool]  # (工具, 參數, 是否成功)
 _SCHEMA_TOOLS = {t["function"]["name"] for t in TOOLS_SCHEMA}

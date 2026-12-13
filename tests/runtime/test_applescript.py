@@ -7,7 +7,8 @@ import tempfile
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import browser_tools, music_tools, proc, screen_tools
+from mac_ai.router import browser_tools, music_tools, screen_tools
+from mac_ai.router.macos import proc
 from support.real import real_run
 
 

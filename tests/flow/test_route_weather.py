@@ -253,7 +253,8 @@ def test_weather_sentences_do_not_reach_the_llm_or_cloud(monkeypatch, sh, net, a
 
 
 # ---------- 居住地、冷啟動接續、「我住 X」（計畫 2026-11-24-weather-city-and-answer-timeout.md；A5～A7、A9）----------
-from mac_ai.router import cloud_client, profile_store, weather_followup  # noqa: E402
+from mac_ai.router import profile_store, weather_followup  # noqa: E402
+from mac_ai.router.llm import cloud_client
 from support.clock import Clock  # noqa: E402
 from support.llm import tc  # noqa: E402
 

@@ -2,7 +2,7 @@
 比對階段（fast_path）使用；工具的實作在各 *_tools 模組，由 actions 分派。"""
 from typing import Callable, Dict, List, Tuple
 
-from mac_ai.router.domain import Intent
+from mac_ai.router.intent.domain import Intent
 
 
 # ---------- 對應表：(domain, 動詞) → 工具呼叫 ----------

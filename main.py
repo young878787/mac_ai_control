@@ -17,10 +17,11 @@ from typing import List, Optional
 import build_vocab
 from mac_ai import config
 from mac_ai.assistant import MusicMaintenance, run_voice_loop
-from mac_ai.router import (
-    LEXICON, catalog, cloud_client, emotion_va, music_prefs, pinyin, prefs_db, process_choice, process_voice_command,
-    task_runner, warmup_llm, youtube_client,
-)
+from mac_ai.router import LEXICON, emotion_va, music_prefs, prefs_db, process_choice, process_voice_command, task_runner, warmup_llm
+from mac_ai.router.intent import catalog
+from mac_ai.router.llm import cloud_client
+from mac_ai.router.text import pinyin
+from mac_ai.router.web import youtube_client
 from mac_ai.services import ServiceError, check_ui_ready, llm_service, stop_all, stt_service, ui_service, xasr_stt_service
 from mac_ai.stt.mic import MicSource
 from mac_ai.ui_bus import UiBus

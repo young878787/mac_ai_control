@@ -20,7 +20,7 @@ def test_d6_runtime_modules_do_not_load_alembic(tmp_path):
     assert db.ensure_schema(path).ok
     code = (
         "import sys, random\n"
-        "import mac_ai.router.fast_path, mac_ai.router.local_actions, mac_ai.router.music_prefs as mp, mac_ai.router.pinyin as py, mac_ai.db.rebuild as rb\n"
+        "import mac_ai.router.intent.fast_path, mac_ai.router.local_actions, mac_ai.router.music_prefs as mp, mac_ai.router.text.pinyin as py, mac_ai.db.rebuild as rb\n"
         "from mac_ai import db\n"
         f"c = db.connect({str(path)!r})\n"
         "py.warm()\n"
@@ -54,7 +54,7 @@ def test_d6_fake_play_media_does_not_load_alembic(tmp_path):
         "    return R((FIX / f'{kind}_qingtian.json').read_bytes())\n"
         "urllib.request.urlopen = fake_urlopen\n"
         "subprocess.run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, '', '')\n"
-        "import mac_ai.router.fast_path\n"
+        "import mac_ai.router.intent.fast_path\n"
         "from mac_ai import db\n"
         "from mac_ai.router import music_tools as la, prefs_db\n"
         f"prefs_db.MUSIC_DB = db.MusicDb({str(path)!r}, ensure=lambda p: db.EnsureResult(True))\n"

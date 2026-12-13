@@ -253,7 +253,7 @@ def test_path_counterexamples(text):
 @pytest.mark.parametrize("text", [
     "`desktop/test/<同名或相關>.test.js`、`rules/<id>.yml`、`docs/decisions/NNNN-*.md`",
     "不入版控：`AI_models/`、`data/`、`logs/`",
-    "`tests/unit/test_tools.py::test_new_tools_in_schema`、`router/fast_path.py`",
+    "`tests/unit/test_tools.py::test_new_tools_in_schema`、`router/intent/fast_path.py`",
     "見 [索引](../decisions/README.md#adr-索引)、[外部](https://example.com)",
 ])
 def test_path_examples_that_pass(text):

@@ -2,8 +2,8 @@
 放寬：zh→z、ch→c、sh→s、ing→in、eng→en。ICU 是本機系統函式庫，不連網、不開子程序。"""
 import pytest
 
-from mac_ai.router import pinyin
-from mac_ai.router.pinyin import pinyin_key, pinyin_syllables, pinyin_units
+from mac_ai.router.text import pinyin
+from mac_ai.router.text.pinyin import pinyin_key, pinyin_syllables, pinyin_units
 
 
 @pytest.mark.parametrize("group", [

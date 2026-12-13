@@ -8,7 +8,7 @@
 分流：AGENT_SYSTEM_PROMPT → agent、CHAT_SYSTEM_PROMPT → chat（前景與旁白）、其餘（web_answer 回答那次用 CLOUD_SYSTEM_PROMPT）→ answer。
 佇列的每一項：tool_call 清單 → {"tool_calls": [...]}；字串 → {"content": 字串}；dict 原樣；Exception 拋出；callable(body) 先呼叫。
 佇列用完：agent 回空計畫（EMPTY）、chat 回 CHAT_DEFAULT、answer 回 ANSWER_DEFAULT。"""
-from mac_ai.router import cloud_client
+from mac_ai.router.llm import cloud_client
 from support.llm import message
 
 CHAT_DEFAULT = "哼，知道了啦"

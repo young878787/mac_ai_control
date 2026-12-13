@@ -7,7 +7,7 @@ import urllib.request
 import pytest
 
 from mac_ai import config
-from mac_ai.router import youtube_client as yt
+from mac_ai.router.web import youtube_client as yt
 from support.youtube import FIX, QUERY
 
 _spec = importlib.util.spec_from_file_location("capture_youtube_fixtures", config.ROOT / "scripts" / "capture_youtube_fixtures.py")

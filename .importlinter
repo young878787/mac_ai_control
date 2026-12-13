@@ -29,7 +29,7 @@ layers =
     pipeline
     task_runner
     slow_path
-    fast_path
+    intent.fast_path
     local_actions
     find_tools
     front_tools
@@ -43,42 +43,42 @@ layers =
 name = C3 底層不往上依賴編排層
 type = forbidden
 source_modules =
-    mac_ai.router.action_plan
+    mac_ai.router.intent.action_plan
     mac_ai.router.agent
-    mac_ai.router.catalog
+    mac_ai.router.intent.catalog
     mac_ai.router.choices
-    mac_ai.router.cloud_client
+    mac_ai.router.llm.cloud_client
     mac_ai.router.companion
-    mac_ai.router.context
-    mac_ai.router.domain
+    mac_ai.router.macos.context
+    mac_ai.router.intent.domain
     mac_ai.router.emotion_va
-    mac_ai.router.hant
-    mac_ai.router.lexicon
-    mac_ai.router.llm_client
+    mac_ai.router.text.hant
+    mac_ai.router.text.lexicon
+    mac_ai.router.llm.llm_client
     mac_ai.router.memory
     mac_ai.router.music_prefs
     mac_ai.router.narrator
-    mac_ai.router.native
-    mac_ai.router.normalize
-    mac_ai.router.pinyin
+    mac_ai.router.macos.native
+    mac_ai.router.text.normalize
+    mac_ai.router.text.pinyin
     mac_ai.router.prefs_db
-    mac_ai.router.proc
+    mac_ai.router.macos.proc
     mac_ai.router.profile_store
-    mac_ai.router.query_intent
-    mac_ai.router.search_client
+    mac_ai.router.intent.query_intent
+    mac_ai.router.web.search_client
     mac_ai.router.search_prefs
     mac_ai.router.sources
     mac_ai.router.tasks
-    mac_ai.router.tools
-    mac_ai.router.weather_client
+    mac_ai.router.llm.tools
+    mac_ai.router.web.weather_client
     mac_ai.router.weather_followup
     mac_ai.router.weather_prefs
-    mac_ai.router.youtube_client
+    mac_ai.router.web.youtube_client
 forbidden_modules =
     mac_ai.router.pipeline
     mac_ai.router.task_runner
     mac_ai.router.slow_path
-    mac_ai.router.fast_path
+    mac_ai.router.intent.fast_path
     mac_ai.router.local_actions
     mac_ai.router.actions
     mac_ai.router.find_tools
@@ -95,22 +95,22 @@ forbidden_modules =
 name = C4 熱路徑不碰 IO
 type = forbidden
 source_modules =
-    mac_ai.router.fast_path
-    mac_ai.router.action_plan
-    mac_ai.router.query_intent
-    mac_ai.router.domain
-    mac_ai.router.normalize
-    mac_ai.router.lexicon
+    mac_ai.router.intent.fast_path
+    mac_ai.router.intent.action_plan
+    mac_ai.router.intent.query_intent
+    mac_ai.router.intent.domain
+    mac_ai.router.text.normalize
+    mac_ai.router.text.lexicon
     mac_ai.stt.completeness
     mac_ai.stt.endpoint
     mac_ai.wake
 forbidden_modules =
-    mac_ai.router.llm_client
-    mac_ai.router.cloud_client
-    mac_ai.router.search_client
-    mac_ai.router.weather_client
-    mac_ai.router.youtube_client
-    mac_ai.router.native
+    mac_ai.router.llm.llm_client
+    mac_ai.router.llm.cloud_client
+    mac_ai.router.web.search_client
+    mac_ai.router.web.weather_client
+    mac_ai.router.web.youtube_client
+    mac_ai.router.macos.native
     mac_ai.router.emotion_va
     mac_ai.db
     subprocess
@@ -119,21 +119,21 @@ forbidden_modules =
     http
 ignore_imports =
     # catalog 掃描已安裝 App 要跑 mdfind；只在快取是空的或過期時執行（main.py 啟動時先掃）
-    mac_ai.router.catalog -> mac_ai.router.proc
+    mac_ai.router.intent.catalog -> mac_ai.router.macos.proc
 
 [importlinter:contract:c5-clients]
 name = C5 網路 client 只做網路與解析
 type = forbidden
 source_modules =
-    mac_ai.router.llm_client
-    mac_ai.router.cloud_client
-    mac_ai.router.search_client
-    mac_ai.router.weather_client
-    mac_ai.router.youtube_client
+    mac_ai.router.llm.llm_client
+    mac_ai.router.llm.cloud_client
+    mac_ai.router.web.search_client
+    mac_ai.router.web.weather_client
+    mac_ai.router.web.youtube_client
 forbidden_modules =
     mac_ai.db
     sqlite3
     subprocess
 ignore_imports =
     # catalog 掃描已安裝 App 要跑 mdfind；只在快取是空的或過期時執行（main.py 啟動時先掃）
-    mac_ai.router.catalog -> mac_ai.router.proc
+    mac_ai.router.intent.catalog -> mac_ai.router.macos.proc

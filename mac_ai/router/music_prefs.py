@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from mac_ai import config
-from mac_ai.router.pinyin import pinyin_key
+from mac_ai.router.text.pinyin import pinyin_key
 
 # ======================================================================================
 # 資料庫（P4）：以下函式都在 command_worker 執行緒呼叫

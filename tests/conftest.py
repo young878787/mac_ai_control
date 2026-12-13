@@ -12,7 +12,10 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config, db
-from mac_ai.router import cloud_client, context, emotion_va, lexicon, memory, native, normalize
+from mac_ai.router import emotion_va, memory
+from mac_ai.router.llm import cloud_client
+from mac_ai.router.macos import context, native
+from mac_ai.router.text import lexicon, normalize
 from support.clock import Clock
 from support.cloud import KEY
 
@@ -86,7 +89,8 @@ def cloud(monkeypatch, tmp_path):
 def _isolate_catalog(monkeypatch):
     """離線測試不能依賴這台電腦裝了哪些 App，也不能真的跑 mdfind：已安裝 App 清單固定為空（只剩詞庫），
     選擇清單每個測試各自獨立。需要已安裝 App 的測試用 installed_apps fixture 加。"""
-    from mac_ai.router import catalog, choices, sources, weather_followup
+    from mac_ai.router import choices, sources, weather_followup
+    from mac_ai.router.intent import catalog
     monkeypatch.setattr(catalog, "_scan_installed", lambda: {})
     monkeypatch.setattr(catalog, "DEFAULT", catalog.Catalog())
     monkeypatch.setattr(choices, "STORE", choices.ChoiceStore())
@@ -251,7 +255,8 @@ def front(monkeypatch):
 @pytest.fixture
 def installed_apps(monkeypatch):
     """設定『已安裝』的 App：{顯示名稱或別名: 標準名稱}（key 會轉成 compact）"""
-    from mac_ai.router import catalog, lexicon
+    from mac_ai.router.intent import catalog
+    from mac_ai.router.text import lexicon
 
     def setup(mapping):
         index = {lexicon._compact(k): v for k, v in mapping.items()}

@@ -20,8 +20,8 @@ from pathlib import Path
 import pytest
 
 from mac_ai import config
-from mac_ai.router import youtube_client as yt
-from mac_ai.router.youtube_client import MusicHit, Video, YtError
+from mac_ai.router.web import youtube_client as yt
+from mac_ai.router.web.youtube_client import MusicHit, Video, YtError
 from support.youtube import FIX, QUERY, home, load, music_items, net, video, web_items, web_response  # noqa: F401
 
 BAD_IDS = ['abc"; do shell script "x', "A" * 10, "A" * 12, "", "ABCDEFGHIJ\n", "ABCDE FGHIJ", "ABCDEFGH'IJ", "ABCDEFGHIJ;", "ＡＢＣＤＥＦＧＨＩＪＫ"]

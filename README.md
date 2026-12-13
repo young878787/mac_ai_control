@@ -381,7 +381,7 @@ python scripts/record_human.py                 # 錄真人測試語料（清單�
 |---|---|---|
 | `logs/runtime/latency.jsonl` | 每句話的收音→定稿計時，`utt_id`＝這句 final 的編號（`e2e_ms`＝說完→定稿、`endpoint_ms`＝說完→決定收尾、`finalize_ms`＝送 flush→定稿；`e2e_ms` 為 null＝本端 VAD 沒偵測到說話） | `stt/client.py` |
 | `logs/runtime/commands.jsonl` | 每個指令的路由與執行結果（Slow 步驟另有 `route`＝cloud／local、`cloud`＝model／status／total_ms／token 數，不含回應內容與金鑰）：語音指令帶 `utt_id`（對應 latency 同一句）與 `queue_ms`（進佇列到開始執行的等待；UI 打字、清單點選沒有這兩欄）；各步 `kind`／`status`／`ms`／`intent`／`logs`、`stages`；家目錄以 `~` 表示，不含搜尋清單。`--text` 不寫 | `assistant.py` |
-| `logs/runtime/normalize.jsonl` | STT 原文→正規化結果（只記詞庫造成的改動，用來回收誤聽詞） | `router/normalize.py` |
+| `logs/runtime/normalize.jsonl` | STT 原文→正規化結果（只記詞庫造成的改動，用來回收誤聽詞） | `router/text/normalize.py` |
 | `logs/runtime/ui.jsonl` | 桌面角色每則訊息一行：`bus_ms`（後端→Electron）、`apply_ms`（→畫面套用） | `desktop/main/telemetry.js` |
 | `logs/runtime/tasks.jsonl` | 背景任務的每個事件一行（`task_id`、`origin`、`kind`、`state`、`step`、`tool`、`fact`；家目錄以 `~` 表示）；只寫不讀，稽核與除錯用。`t` 是單調時鐘秒數，**沒有** `ts_iso`／`run_id` | `router/tasks.py`（`board_hook`） |
 | `logs/services/*.log` | 子服務（`mlx_vlm`／`stt`／`ui`）的 stdout，每次啟動覆寫 | `services.py` |

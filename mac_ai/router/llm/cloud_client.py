@@ -12,10 +12,10 @@ from typing import List, Optional, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
 from mac_ai import config
-from mac_ai.router.context import SHORTCUTS
-from mac_ai.router.hant import hans_to_hant
-from mac_ai.router.normalize import to_traditional
-from mac_ai.router.tools import TOOLS_SCHEMA
+from mac_ai.router.macos.context import SHORTCUTS
+from mac_ai.router.text.hant import hans_to_hant
+from mac_ai.router.text.normalize import to_traditional
+from mac_ai.router.llm.tools import TOOLS_SCHEMA
 
 
 # ---------- 提示詞（XML、第三人稱；逐字穩定，雲端的 prompt cache 也吃前綴。動態資訊放 user 訊息）----------

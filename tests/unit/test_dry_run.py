@@ -4,7 +4,8 @@ import sys
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import actions, memory, native, prefs_db, proc, system_tools
+from mac_ai.router import actions, memory, prefs_db, system_tools
+from mac_ai.router.macos import native, proc
 from support.dry_run import dry_run
 from support.llm import FakeLLM, tc
 

@@ -2,13 +2,14 @@ id: hot-path-no-io
 valid:
   - |
     import re
-    from mac_ai.router.domain import Intent
+    from mac_ai.router.intent.domain import Intent
   - |
     from mac_ai.router.actions import ExecContext, run_tool
     def run(self, ctx):
         return [run_tool(n, a, ctx) for n, a in self.actions]
   - |
-    from mac_ai.router import catalog as catalog_mod, context
+    from mac_ai.router.intent import catalog as catalog_mod
+    from mac_ai.router.macos import context
     site = context.site_exact(name)
   - |
     import unicodedata
@@ -25,11 +26,11 @@ invalid:
   - |
     from http.client import HTTPSConnection
   - |
-    from mac_ai.router.llm_client import _llm
+    from mac_ai.router.llm.llm_client import _llm
   - |
-    from mac_ai.router import cloud_client
+    from mac_ai.router.llm import cloud_client
   - |
-    from mac_ai.router import context, search_client as sc
+    from mac_ai.router.web import weather_client, search_client as sc
   - |
     ok, out = _run(["mdfind", q], 3)
   - |

@@ -5,17 +5,20 @@ import time
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 from mac_ai.config import (AGENT_CHAT_CONTEXT_TURNS, AGENT_MAX_TOKENS, AGENT_REASONING_EFFORT, CHAT_MAX_TOKENS, CHAT_SAMPLING, COMPANION_MOOD, PLAN_TIMEOUT_S,
                            WARMUP_TIMEOUT_S)
-from mac_ai.router import agent, cloud_client, companion, context, emotion_va, memory, search_client
+from mac_ai.router import agent, companion, emotion_va, memory
+from mac_ai.router.llm import cloud_client
+from mac_ai.router.macos import context
+from mac_ai.router.web import search_client
 from mac_ai.router import local_actions  # noqa: F401  匯入即登錄本機工具（LOCAL_TOOLS），本模組的 run_tool 要靠它
 from mac_ai.router.actions import run_tool
 from mac_ai.router.answer_tools import today_taipei
-from mac_ai.router.cloud_client import CloudError
+from mac_ai.router.llm.cloud_client import CloudError
 from mac_ai.router.exec_context import _FAIL_PREFIXES, ExecContext, front_context
-from mac_ai.router.fast_path import FastPathMatcher, Match, canonicalize_clause, negation_blocked, time_reference
-from mac_ai.router.lexicon import QUERY_CUES, _OPEN, _alias_index, _alt, _compact, build_hint_lines, project_index
-from mac_ai.router.llm_client import LLMError, _llm, reset_llm_breaker
-from mac_ai.router.query_intent import explicit_open, has_action_cue, verify_query
-from mac_ai.router.tools import validate_tool_call
+from mac_ai.router.intent.fast_path import FastPathMatcher, Match, canonicalize_clause, negation_blocked, time_reference
+from mac_ai.router.text.lexicon import QUERY_CUES, _OPEN, _alias_index, _alt, _compact, build_hint_lines, project_index
+from mac_ai.router.llm.llm_client import LLMError, _llm, reset_llm_breaker
+from mac_ai.router.intent.query_intent import explicit_open, has_action_cue, verify_query
+from mac_ai.router.llm.tools import validate_tool_call
 
 
 # 快取前綴：必須逐字穩定，動態資訊（詞庫提示、本機搜尋結果）一律放使用者訊息（見 build_user_message）

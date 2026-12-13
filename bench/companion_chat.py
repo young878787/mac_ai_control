@@ -20,7 +20,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from mac_ai import config  # noqa: E402
-from mac_ai.router import cloud_client, llm_client, pipeline, slow_path, task_runner  # noqa: E402
+from mac_ai.router import pipeline, slow_path, task_runner  # noqa: E402
+from mac_ai.router.llm import cloud_client, llm_client  # noqa: E402
 from support.dry_run import dry_run  # noqa: E402
 
 CALC = ("control_mac_app", {"app_name": "Calculator", "action": "open"})

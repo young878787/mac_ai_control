@@ -9,8 +9,8 @@ from functools import lru_cache
 from typing import Optional
 
 from mac_ai import config
-from mac_ai.router.fast_path import FastPathMatcher, music_pending
-from mac_ai.router.normalize import normalize_utterance
+from mac_ai.router.intent.fast_path import FastPathMatcher, music_pending
+from mac_ai.router.text.normalize import normalize_utterance
 from mac_ai.wake import lexicon_wake_greetings, lexicon_wake_words, split_wake
 
 COMPLETE, INCOMPLETE, UNKNOWN = "complete", "incomplete", "unknown"

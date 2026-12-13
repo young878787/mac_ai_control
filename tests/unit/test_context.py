@@ -3,7 +3,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import context
+from mac_ai.router.macos import context
 from support.expect import URL, VSCODE
 from support.real import REAL_READ_FRONT, REAL_READ_HOST
 

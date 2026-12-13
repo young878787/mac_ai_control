@@ -22,7 +22,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import context, proc
+from mac_ai.router.macos import context, proc
 
 pytestmark = pytest.mark.app
 
@@ -229,7 +229,7 @@ _PLAYER_BUTTON = context.SHORTCUTS["play_pause"]["bindings"][0]["button"]
 
 
 def _player_label(pid: int) -> str:
-    from mac_ai.router import native
+    from mac_ai.router.macos import native
     return native.button_label(pid, _PLAYER_BUTTON) or ""
 
 
@@ -488,7 +488,7 @@ def test_vscode_terminal_panel_toggle(vscode, say, tmp_path):
     """改為按選單「檢視 > 終端」後，中文輸入法啟用時也要打得開面板（以前送 ⌃` 會被注音吃掉，在聊天框打出「、」）。
     只驗『打開』：測試資料夾是未受信任的暫存資料夾，VS Code 要建立終端機時會跳『是否信任』對話框並拒絕啟動終端程序，
     再按一次會再跳一次，所以『關掉』要在受信任的資料夾才能驗（不改使用者的信任設定，見計劃書 §16.5）"""
-    from mac_ai.router import native
+    from mac_ai.router.macos import native
     ime = _chinese_input_method()
     num = window_number("Code", vscode.folder.name)
     base = shot(num, tmp_path / "terminal-base.png")

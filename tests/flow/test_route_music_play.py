@@ -188,7 +188,7 @@ def test_y8_everything_fails_opens_search_page_with_warning(net, tabs, music_db,
 
 
 def youtube_search_url(q):
-    from mac_ai.router import youtube_client
+    from mac_ai.router.web import youtube_client
     return youtube_client.search_url(q)
 
 

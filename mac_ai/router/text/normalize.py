@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
 from mac_ai.config import NORMALIZE_LOG
-from mac_ai.router.lexicon import APP_MISHEARD, S2T, TERM_MISHEARD, _LONG_VERB, _alt
+from mac_ai.router.text.lexicon import APP_MISHEARD, S2T, TERM_MISHEARD, _LONG_VERB, _alt
 
 
 _MISHEARD_RE = (

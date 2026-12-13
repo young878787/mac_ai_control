@@ -6,11 +6,13 @@ from typing import List, Optional, Tuple
 
 from mac_ai import config
 from mac_ai.config import CONTEXT_TIMEOUT_S
-from mac_ai.router import context, music_prefs, native, prefs_db, youtube_client
+from mac_ai.router import music_prefs, prefs_db
+from mac_ai.router.macos import context, native
+from mac_ai.router.web import youtube_client
 from mac_ai.router.browser_tools import TAB_BROWSERS
 from mac_ai.router.exec_context import POLL_TIMEOUT_S, ExecContext
 from mac_ai.router.prefs_db import _db_call
-from mac_ai.router.proc import _run
+from mac_ai.router.macos.proc import _run
 
 
 # ---------- 點歌：開啟／重複使用 YouTube 合輯分頁（計畫 §4.2 第 7 點）----------

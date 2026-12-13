@@ -3,15 +3,15 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from mac_ai.config import KEEP_AWAKE_DEFAULT_MINUTES
-from mac_ai.router import catalog as catalog_mod
-from mac_ai.router import context
-from mac_ai.router.action_plan import plan_actions
-from mac_ai.router.domain import Intent, parse_find, resolve_intent, starts_with_find_verb
-from mac_ai.router.lexicon import (
+from mac_ai.router.intent import catalog as catalog_mod
+from mac_ai.router.macos import context
+from mac_ai.router.intent.action_plan import plan_actions
+from mac_ai.router.intent.domain import Intent, parse_find, resolve_intent, starts_with_find_verb
+from mac_ai.router.text.lexicon import (
     APP_KIND, LEXICON, QUERY_CUES, _FILLERS, _LONG_VERB, _OPEN, _QUIT, _VERB, _alt, _compact, resolve_project,
 )
-from mac_ai.router.normalize import zh_to_int
-from mac_ai.router.query_intent import QueryIntent, answer_mode_of, classify_query
+from mac_ai.router.text.normalize import zh_to_int
+from mac_ai.router.intent.query_intent import QueryIntent, answer_mode_of, classify_query
 
 
 _PREFIX_RE = re.compile(rf"^(?:{_alt(_FILLERS.get('prefix', []))})\s*") if _FILLERS.get("prefix") else None

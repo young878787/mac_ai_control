@@ -4,7 +4,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from mac_ai.router import llm_client
+from mac_ai.router.llm import llm_client
 
 
 class Screen:

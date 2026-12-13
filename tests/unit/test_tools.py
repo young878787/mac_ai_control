@@ -5,7 +5,8 @@ import json
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import slow_path, tools
+from mac_ai.router import slow_path
+from mac_ai.router.llm import tools
 
 
 # ---------- 工具參數驗證 ----------

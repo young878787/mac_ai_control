@@ -6,7 +6,7 @@ from typing import Callable, Dict
 from mac_ai.router.browser_tools import browser_tab, web_search_or_open_url
 from mac_ai.router.chat_tools import chat_reply
 from mac_ai.router.exec_context import _FAIL_PREFIXES, ExecContext, _skipped, front_app, mark_page
-from mac_ai.router.lexicon import APP_KIND, MAC_APP_ALIASES
+from mac_ai.router.text.lexicon import APP_KIND, MAC_APP_ALIASES
 from mac_ai.router.screen_tools import read_screen
 from mac_ai.router.system_tools import (
     adjust_screen_brightness, control_mac_app, open_project, set_system_volume, system_power_action,

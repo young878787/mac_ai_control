@@ -3,7 +3,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai.router import slow_path
-from mac_ai.router.fast_path import FastPathMatcher
+from mac_ai.router.intent.fast_path import FastPathMatcher
 
 
 # ---------- 判斷 ----------

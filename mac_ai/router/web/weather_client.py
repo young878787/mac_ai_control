@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional
 
 from mac_ai import config
-from mac_ai.router.lexicon import WEATHER_CITY_COORDS
+from mac_ai.router.text.lexicon import WEATHER_CITY_COORDS
 
 UA = "mac-ai-control/1.0"
 SOURCE_CWA, SOURCE_OPEN_METEO = "氣象署", "Open-Meteo"

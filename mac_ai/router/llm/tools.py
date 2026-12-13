@@ -1,8 +1,8 @@
 """LLM 工具定義（OpenAI function calling schema）與呼叫參數驗證。"""
 from typing import Any, Dict, Optional, Tuple
 
-from mac_ai.router import catalog
-from mac_ai.router.lexicon import APP_KIND, MAC_APP_ALIASES, resolve_app, resolve_project
+from mac_ai.router.intent import catalog
+from mac_ai.router.text.lexicon import APP_KIND, MAC_APP_ALIASES, resolve_app, resolve_project
 
 
 def _fn(name: str, description: str, properties: dict, required: tuple = ()) -> dict:

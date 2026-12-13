@@ -248,7 +248,7 @@ def test_model_search_outside_escalation_keeps_the_models_keywords(monkeypatch, 
 
 # ---------- 誤聽詞：正規化照舊替換（開 App 要用），查詢用原字 ----------
 def test_normalize_records_each_misheard_replacement_in_order():
-    from mac_ai.router.normalize import normalize_utterance
+    from mac_ai.router.text.normalize import normalize_utterance
     rec = []
     assert normalize_utterance("開谷哥瀏覽器，找科索的評價", rec) == "開Google Chrome,找Cursor的評價"
     assert rec == [("Google Chrome", "谷哥瀏覽器"), ("Cursor", "科索")]
@@ -274,7 +274,7 @@ def test_restore_picks_the_right_occurrence_across_clauses(monkeypatch, find_env
 
 
 def test_restore_is_skipped_when_it_cannot_be_matched():
-    from mac_ai.router.normalize import restore_misheard
+    from mac_ai.router.text.normalize import restore_misheard
     rec = [("Google Chrome", "谷哥")]
     assert restore_misheard("找谷哥的評價".replace("谷哥", "Google Chrome"), "Google Chrome的評價", rec) == "谷哥的評價"
     # 使用者本來就說過「Google Chrome」：整句出現 2 次、替換紀錄只有 1 筆 → 分不出哪個是替換的，保持原樣

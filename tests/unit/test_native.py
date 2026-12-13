@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from mac_ai.router import native
+from mac_ai.router.macos import native
 # conftest 會把 native 的操作換掉；這裡在 collection 時先保存真實函式，測它們的邏輯（底層送事件／AX 呼叫一律換成假的）
 REAL_POST_MEDIA_KEY = native.post_media_key
 REAL_PRESS_BUTTON = native.press_button

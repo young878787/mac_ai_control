@@ -8,8 +8,8 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai.assistant import command_record
-from mac_ai.router.fast_path import FastPathMatcher
-from mac_ai.router.normalize import normalize_utterance
+from mac_ai.router.intent.fast_path import FastPathMatcher
+from mac_ai.router.text.normalize import normalize_utterance
 from support.cloud import KEY as AI_KEY
 from support.llm import FakeLLM, forbid_llm
 from support.web import brave  # noqa: F401

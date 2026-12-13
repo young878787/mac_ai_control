@@ -4,8 +4,9 @@ from urllib.parse import quote
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import context, llm_client
-from mac_ai.router.fast_path import FastPathMatcher
+from mac_ai.router.llm import llm_client
+from mac_ai.router.macos import context
+from mac_ai.router.intent.fast_path import FastPathMatcher
 from support.expect import MDFIND, URL, VSCODE
 from support.llm import FakeLLM, forbid_llm
 
@@ -256,7 +257,7 @@ def test_native_failure_is_reported(sh, native_calls, front, result, log):
 
 
 def test_disabled_menu_item_is_reported(monkeypatch, sh, front):
-    from mac_ai.router import native
+    from mac_ai.router.macos import native
     monkeypatch.setattr(native, "press_menu", lambda pid, chars="", mods=(), path=None: ("disabled", "上一頁"))
     front("Safari")
     step = r.process_voice_command("上一頁")["steps"][0]

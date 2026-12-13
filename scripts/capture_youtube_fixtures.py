@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from mac_ai import config  # noqa: E402
-from mac_ai.router import youtube_client as yt  # noqa: E402
+from mac_ai.router.web import youtube_client as yt  # noqa: E402
 
 FIXTURE_DIR = ROOT / "tests" / "fixtures" / "youtube"
 FETCH_TIMEOUT_S = 8.0

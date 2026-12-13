@@ -3,7 +3,7 @@
 每一列至少 3 句；語料可以加、不能刪。"""
 import pytest
 
-from mac_ai.router.fast_path import answer_mode
+from mac_ai.router.intent.fast_path import answer_mode
 
 # 順序 2：明說要看畫面 → open（優先於一切）
 OPEN_EXPLICIT = [

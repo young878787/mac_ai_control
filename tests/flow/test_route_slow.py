@@ -2,7 +2,8 @@
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import llm_client, slow_path
+from mac_ai.router import slow_path
+from mac_ai.router.llm import llm_client
 from support.llm import FakeLLM, forbid_llm, llm_always, tc
 
 

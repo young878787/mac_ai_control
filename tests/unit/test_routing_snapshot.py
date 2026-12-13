@@ -8,8 +8,8 @@ import json
 import os
 from pathlib import Path
 
-from mac_ai.router.fast_path import FastPathMatcher, answer_mode
-from mac_ai.router.normalize import normalize_utterance
+from mac_ai.router.intent.fast_path import FastPathMatcher, answer_mode
+from mac_ai.router.text.normalize import normalize_utterance
 from mac_ai.router.slow_path import intent_guard
 
 DIR = Path(__file__).resolve().parents[1] / "fixtures" / "routing"

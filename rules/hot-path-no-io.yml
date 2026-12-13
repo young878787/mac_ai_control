@@ -7,12 +7,12 @@ note: |
   需要 IO 的事放到執行階段（各 *_tools 模組的執行函式，經 pipeline 的 run_tool 呼叫）；
   前景只在執行階段、用到才讀（ADR 0006）。
 files:
-  - mac_ai/router/fast_path.py
+  - mac_ai/router/intent/fast_path.py
   - mac_ai/stt/completeness.py
-  - mac_ai/router/query_intent.py
-  - mac_ai/router/domain.py
-  - mac_ai/router/action_plan.py
-  - mac_ai/router/normalize.py
+  - mac_ai/router/intent/query_intent.py
+  - mac_ai/router/intent/domain.py
+  - mac_ai/router/intent/action_plan.py
+  - mac_ai/router/text/normalize.py
 rule:
   any:
     - kind: import_statement
@@ -23,12 +23,12 @@ rule:
     - kind: import_from_statement
       has:
         field: module_name
-        regex: ^(subprocess|socket|urllib|http|requests|httpx)(\.|$)|^mac_ai\.router\.(llm_client|cloud_client|search_client|weather_client|youtube_client)$
+        regex: ^(subprocess|socket|urllib|http|requests|httpx)(\.|$)|^mac_ai\.router\.(llm\.(llm_client|cloud_client)|web\.(search_client|weather_client|youtube_client))$
     - kind: import_from_statement
       all:
         - has:
             field: module_name
-            regex: ^mac_ai\.router$
+            regex: ^mac_ai\.router\.(llm|web)$
         - has:
             stopBy: end
             kind: identifier

@@ -4,8 +4,8 @@ from collections import Counter
 
 import pytest
 
-from mac_ai.router.fast_path import FastPathMatcher
-from mac_ai.router.normalize import normalize_utterance
+from mac_ai.router.intent.fast_path import FastPathMatcher
+from mac_ai.router.text.normalize import normalize_utterance
 from mac_ai.router.slow_path import intent_guard
 from support.route_corpus import CORPUS, LABEL, MIN_COUNT
 

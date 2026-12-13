@@ -8,7 +8,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import llm_client
+from mac_ai.router.llm import llm_client
 
 
 # ---------- S3：_chat 的 timings 與 tools 開關 ----------

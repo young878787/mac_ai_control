@@ -3,11 +3,11 @@
 import urllib.parse
 from typing import List, Optional, Tuple
 
-from mac_ai.router import context, native
+from mac_ai.router.macos import context, native
 from mac_ai.router.actions import _dispatch
 from mac_ai.router.exec_context import EXTERNAL_TIMEOUT_S, POLL_TIMEOUT_S, ExecContext, _skipped, front_context, front_site, mark_page
 from mac_ai.router.music_tools import _background_control, _control_op, _record_control
-from mac_ai.router.proc import _run
+from mac_ai.router.macos.proc import _run
 
 
 # ---------- 前景視窗：站內搜尋、常用功能 ----------

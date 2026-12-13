@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from mac_ai.router import llm_client
+from mac_ai.router.llm import llm_client
 
 DEFAULT_REPLY = {"content": "好的"}
 

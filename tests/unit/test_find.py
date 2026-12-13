@@ -5,7 +5,8 @@ import subprocess
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import catalog, choices, find_tools as la
+from mac_ai.router import choices, find_tools as la
+from mac_ai.router.intent import catalog
 from mac_ai.router.exec_context import ExecContext
 from support.clock import Clock
 

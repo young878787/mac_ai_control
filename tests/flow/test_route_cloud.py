@@ -9,7 +9,8 @@ import pytest
 import mac_ai.router as r
 from mac_ai import config
 from mac_ai.assistant import command_record
-from mac_ai.router import cloud_client, memory, slow_path
+from mac_ai.router import memory, slow_path
+from mac_ai.router.llm import cloud_client
 from mac_ai.router.exec_context import ExecContext
 from mac_ai.stt import completeness
 from support.clock import Clock
@@ -558,7 +559,7 @@ def test_negated_site_sentence_never_opens_anything(cloud, local, sh):
 
 
 def test_context_site_name_matching():
-    from mac_ai.router import context
+    from mac_ai.router.macos import context
     names = {t: (context.site_in(t) or {}).get("name") for t in ["打開 YouTube", "開油管", "去 FB", "幫我開 yt", "打開 YouTube Music", "myyoutube", "開 Facebook 跟 YouTube"]}
     assert names == {"打開 YouTube": "YouTube", "開油管": "YouTube", "去 FB": "Facebook", "幫我開 yt": "YouTube",
                      "打開 YouTube Music": None, "myyoutube": None, "開 Facebook 跟 YouTube": None}

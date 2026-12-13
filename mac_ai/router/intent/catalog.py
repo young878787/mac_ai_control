@@ -4,8 +4,8 @@ import time
 from typing import Callable, Dict, Optional, Tuple
 
 from mac_ai.config import APP_INDEX_REFRESH_S
-from mac_ai.router.lexicon import _compact, resolve_app, resolve_project
-from mac_ai.router.proc import _run
+from mac_ai.router.text.lexicon import _compact, resolve_app, resolve_project
+from mac_ai.router.macos.proc import _run
 
 APP_DIRS = ("/Applications", "/System/Applications", "~/Applications")
 _DISPLAY_SEP = "   kMDItemDisplayName = "

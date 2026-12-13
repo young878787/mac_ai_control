@@ -5,7 +5,7 @@ import urllib.error
 import pytest
 
 from mac_ai import config
-from mac_ai.router import search_client as sc
+from mac_ai.router.web import search_client as sc
 from support.web import KEY, brave, load  # noqa: F401
 
 

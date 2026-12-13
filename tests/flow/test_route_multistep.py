@@ -12,7 +12,10 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import browser_tools, exec_context, lexicon, llm_client, proc, screen_tools, slow_path, system_tools
+from mac_ai.router import browser_tools, exec_context, screen_tools, slow_path, system_tools
+from mac_ai.router.llm import llm_client
+from mac_ai.router.macos import proc
+from mac_ai.router.text import lexicon
 from support.expect import APP, CHROME, MUTE, SEARCH, VOL, VSCODE
 from support.llm import FakeLLM, forbid_llm, llm_always, tc
 from support.real import REAL_URLOPEN

@@ -4,8 +4,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, List, Optional, Set, Tuple
 
-from mac_ai.router import context
-from mac_ai.router.proc import _run
+from mac_ai.router.macos import context
+from mac_ai.router.macos.proc import _run
 
 
 _FAIL_PREFIXES = ("❌", "⚠️", "⏭️")

@@ -29,9 +29,12 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from mac_ai import config  # noqa: E402
-from mac_ai.router import (cloud_client, companion, context, lexicon, llm_client, memory, pipeline, search_client,  # noqa: E402
-                           slow_path, task_runner, tasks)
-from mac_ai.router.tools import TOOLS_SCHEMA, validate_tool_call  # noqa: E402
+from mac_ai.router import companion, memory, pipeline, slow_path, task_runner, tasks  # noqa: E402
+from mac_ai.router.llm import cloud_client, llm_client  # noqa: E402
+from mac_ai.router.macos import context  # noqa: E402
+from mac_ai.router.text import lexicon  # noqa: E402
+from mac_ai.router.web import search_client  # noqa: E402
+from mac_ai.router.llm.tools import TOOLS_SCHEMA, validate_tool_call  # noqa: E402
 from support.agent_main_cases import CASES, HARD, MODEL, Turn  # noqa: E402
 from support.dry_run import dry_run  # noqa: E402
 

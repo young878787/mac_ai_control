@@ -5,8 +5,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Tuple
 
-from mac_ai.router.domain import _REALTIME_RE, SCOPE_WORDS, FindRequest, Intent, parse_find, resolve_intent
-from mac_ai.router.lexicon import APP_KIND, QUERY_CUES, WEATHER_CITY_ALIASES, _OPEN, _alt, _compact
+from mac_ai.router.intent.domain import _REALTIME_RE, SCOPE_WORDS, FindRequest, Intent, parse_find, resolve_intent
+from mac_ai.router.text.lexicon import APP_KIND, QUERY_CUES, WEATHER_CITY_ALIASES, _OPEN, _alt, _compact
 
 _I = re.IGNORECASE
 _LOCAL_DOMAINS = ("app", "project", "folder", "file")

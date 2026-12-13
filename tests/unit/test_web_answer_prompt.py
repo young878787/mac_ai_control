@@ -3,9 +3,9 @@ import json
 
 import pytest
 
-from mac_ai.router import cloud_client as cc
-from mac_ai.router.search_client import Result
-from mac_ai.router.tools import TOOLS_SCHEMA
+from mac_ai.router.llm import cloud_client as cc
+from mac_ai.router.web.search_client import Result
+from mac_ai.router.llm.tools import TOOLS_SCHEMA
 
 
 def test_without_search_key_the_tool_list_is_the_same_object_and_has_no_web_answer():

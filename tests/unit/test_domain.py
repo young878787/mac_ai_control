@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from mac_ai.router.domain import parse_find, resolve_intent
-from mac_ai.router.fast_path import FastPathMatcher, canonicalize_clause
-from mac_ai.router.lexicon import _compact, resolve_app, resolve_project
+from mac_ai.router.intent.domain import parse_find, resolve_intent
+from mac_ai.router.intent.fast_path import FastPathMatcher, canonicalize_clause
+from mac_ai.router.text.lexicon import _compact, resolve_app, resolve_project
 
 ROUTER_DIR = Path(__file__).resolve().parents[2] / "mac_ai" / "router"
 
@@ -209,7 +209,7 @@ def test_yesterday_exemption_only_for_find_verb_without_le():
 
 def test_match_does_not_scan_apps_for_unrelated_commands(monkeypatch):
     """音量、亮度等不經過 App 清單：不該為了它們去跑 mdfind"""
-    from mac_ai.router import catalog
+    from mac_ai.router.intent import catalog
 
     def boom():
         raise AssertionError("不該掃描 App 清單")
@@ -234,18 +234,18 @@ def _imports(path):
 
 
 def test_domain_layer_has_no_execution_dependencies():
-    names = _imports(ROUTER_DIR / "domain.py")
-    forbidden = {"subprocess", "os", "mac_ai.router.actions", "mac_ai.router.local_actions", "mac_ai.router.catalog",
+    names = _imports(ROUTER_DIR / "intent" / "domain.py")
+    forbidden = {"subprocess", "os", "mac_ai.router.actions", "mac_ai.router.local_actions", "mac_ai.router.intent.catalog",
                  "mac_ai.router.choices"}
     assert not names & forbidden, names & forbidden
-    calls = {ast.unparse(n.func) for n in ast.walk(ast.parse((ROUTER_DIR / "domain.py").read_text(encoding="utf-8")))
+    calls = {ast.unparse(n.func) for n in ast.walk(ast.parse((ROUTER_DIR / "intent" / "domain.py").read_text(encoding="utf-8")))
              if isinstance(n, ast.Call)}
     assert not {c for c in calls if c.startswith(("os.", "subprocess."))}
 
 
 def test_action_layer_does_not_read_the_utterance():
     """第二層只吃 Intent：本機工具（local_actions 與各 *_tools 模組）不 import 句子解析（parse_find、canonicalize_clause、FastPathMatcher）"""
-    files = [ROUTER_DIR / "local_actions.py", *sorted(ROUTER_DIR.glob("*_tools.py"))]
+    files = [ROUTER_DIR / "local_actions.py", *sorted(ROUTER_DIR.rglob("*_tools.py"))]
     assert len(files) >= 9
     for path in files:
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -274,7 +274,7 @@ QUERY_CASES = [
 
 @pytest.mark.parametrize("utterance,expected", QUERY_CASES, ids=[c[0] for c in QUERY_CASES])
 def test_query_is_the_users_own_words(utterance, expected):
-    from mac_ai.router.normalize import normalize_utterance
+    from mac_ai.router.text.normalize import normalize_utterance
     spoken = normalize_utterance(utterance)
     req = parse_find(canonicalize_clause(spoken))
     assert req.query == expected
@@ -286,7 +286,7 @@ def test_query_is_the_users_own_words(utterance, expected):
 
 def test_query_invariant_holds_for_every_find_case_in_the_tables():
     """表格裡所有『找』的句子：查詢都是原話的子字串（含需要清檔名的、有本機證據的）"""
-    from mac_ai.router.normalize import normalize_utterance
+    from mac_ai.router.text.normalize import normalize_utterance
     compact = lambda t: "".join(t.split()).casefold()
     checked = 0
     for utterance, _ in DOMAIN_CASES + [(c[0], None) for c in MATCH_CASES]:

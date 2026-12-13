@@ -105,9 +105,9 @@ def routing_latency(reps: int = 20) -> dict:
     """路由耗時（不執行任何動作）：錯字語料每句 正規化＋切句＋Fast Path 比對，取每句中位數再算分布"""
     from support.typo_corpus import CASES
 
-    from mac_ai.router import catalog
-    from mac_ai.router.fast_path import FastPathMatcher
-    from mac_ai.router.normalize import normalize_utterance
+    from mac_ai.router.intent import catalog
+    from mac_ai.router.intent.fast_path import FastPathMatcher
+    from mac_ai.router.text.normalize import normalize_utterance
     catalog.DEFAULT.installed()  # 已安裝 App 清單先掃好（正式流程在啟動時掃）
     m = FastPathMatcher()
     per: List[float] = []

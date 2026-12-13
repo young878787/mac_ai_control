@@ -331,6 +331,7 @@ A1～A8 每個階段都跑；A11 在 P1～P3 也跑。
 | 階段 | subagent 交回 | 搬動檔數／純 rename 比例 | 腳本漏掉、由 subagent 手動改的地方 | 主代理審查發現的問題與修正 | 驗收結果（A1 passed／A2 集合是否相同／A7 p95／A8 中位數／A11 私有名稱數） | commit |
 |---|---|---|---|---|---|---|
 | P0 | — | — | — | A11 以 scratchpad 的 `a11.py` 重算：跨套件私有名稱以「名稱」計 43 條、以「使用端模組→定義端模組」計 27 對；§3.2 的 23 條是較早的計法。之後各階段以本列 43／27 為上限 | 見下方基線 | （P0 commit） |
+| P1 | 18 檔 `git mv`；腳本改寫 110 檔；手改 `test_domain.py`。腳本也改了 `.importlinter`，subagent 依禁止事項還原並存副本，由主代理套回 | 18／18 rename（相似度 96～100%，差異只有 import 行） | `test_domain.py` 3 處（`intent/domain.py`、`glob` 改 `rglob`） | ① 拆 import 時 `# noqa: E402` 只留在第一條，bench 4 檔 10 行 ruff E402：補註解，腳本改成每條拆出的 import 都帶原註解；② C2 的 `fast_path` 層改 `intent.fast_path`；③ T11 的 `ROUTER_MODULES` 改成遞迴、點號名稱（subagent 也指出舊寫法會靜默漏檢）；④ `rules/` 3 條、`rule-tests/` 2 檔的路徑由主代理改，快照重產並移除過時條目。§3.3 的 import-linter 實測：`forbidden` 與 `layers` 遇到子套件都涵蓋底下所有子模組，`layers` 也接受 `intent.fast_path` 點號名稱，所以 P3 可以直接寫套件名 | A1 4170 passed／6 skipped／1 已知 error；A2 名稱集合相同，只有 3 個參數化 ID 內含模組路徑而變；A3 1690／2149／337；A4 5 KEPT、例外 2 條；A5 全 0、node 348；A6 6 passed；A7 p95 0.097；A8 70.4 ms；A11 往上 0／函式內 0／私有 43；A14 0 解析不到；R1 逐字相同 | （P1 commit） |
 
 P0 基線（2026-12-13，`refactor/dir-file-limit` 開分支時，HEAD 5c41d2d）：
 - A1：4170 passed、6 skipped、138 deselected、1 error（已知的 `test_xasr_server.py::test_unknown_http_path_is_404` teardown 逾時）。

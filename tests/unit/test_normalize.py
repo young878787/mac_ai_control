@@ -4,7 +4,7 @@ import json
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import normalize
+from mac_ai.router.text import normalize
 
 CASES = [
     # --- 全形／空白 ---

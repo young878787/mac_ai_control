@@ -20,7 +20,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from mac_ai import config  # noqa: E402
-from mac_ai.router import cloud_client, companion, hant, slow_path  # noqa: E402
+from mac_ai.router import companion, slow_path  # noqa: E402
+from mac_ai.router.llm import cloud_client  # noqa: E402
+from mac_ai.router.text import hant  # noqa: E402
 
 REPEAT = 3
 CLAIM_CHECKED = ("reply_check", "opening", "progress", "slow", "failure", "unmet")  # 這些場景不能說成已經做好

@@ -5,7 +5,9 @@ import urllib.parse
 from typing import Optional
 
 from mac_ai import config
-from mac_ai.router import cloud_client, prefs_db, profile_store, search_client, sources, weather_client, weather_followup, weather_prefs
+from mac_ai.router import prefs_db, profile_store, sources, weather_followup, weather_prefs
+from mac_ai.router.llm import cloud_client
+from mac_ai.router.web import search_client, weather_client
 from mac_ai.router.browser_tools import web_search_or_open_url
 from mac_ai.router.exec_context import _FAIL_PREFIXES, ExecContext, front_app, mark_page
 from mac_ai.router.prefs_db import _db_call

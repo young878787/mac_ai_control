@@ -9,8 +9,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 HEAVY = (
-    "mac_ai.router.llm_client", "mac_ai.router.cloud_client", "mac_ai.router.search_client",
-    "mac_ai.router.weather_client", "mac_ai.router.youtube_client",
+    "mac_ai.router.llm.llm_client", "mac_ai.router.llm.cloud_client", "mac_ai.router.web.search_client",
+    "mac_ai.router.web.weather_client", "mac_ai.router.web.youtube_client",
     "mac_ai.router.actions", "mac_ai.router.local_actions", "mac_ai.router.pipeline", "mac_ai.router.slow_path",
     "mac_ai.router.exec_context", "mac_ai.router.browser_tools", "mac_ai.router.system_tools", "mac_ai.router.screen_tools",
     "mac_ai.router.chat_tools", "mac_ai.router.prefs_db", "mac_ai.router.music_tools", "mac_ai.router.answer_tools",
@@ -41,12 +41,12 @@ def _loaded_after(module: str, forbidden) -> list:
     return out.split(",") if out else []
 
 
-@pytest.mark.parametrize("module", ["mac_ai.router.lexicon", "mac_ai.wake"])
+@pytest.mark.parametrize("module", ["mac_ai.router.text.lexicon", "mac_ai.wake"])
 def test_pure_modules_do_not_load_clients_or_executors(module):
     assert _loaded_after(module, HEAVY) == []
 
 
-@pytest.mark.parametrize("module", ["mac_ai.router.fast_path", "mac_ai.stt.completeness"])
+@pytest.mark.parametrize("module", ["mac_ai.router.intent.fast_path", "mac_ai.stt.completeness"])
 def test_hot_path_only_loads_subprocess_via_catalog(module):
     """subprocess 是例外：catalog 要用 proc._run 跑 mdfind（.importlinter C4 的 catalog → proc）"""
     assert _loaded_after(module, [m for m in HEAVY if m != "subprocess"]) == []

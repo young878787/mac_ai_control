@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from mac_ai import config
-from mac_ai.router.lexicon import _compact
+from mac_ai.router.text.lexicon import _compact
 
 SIDES = ("local", "web")
 SIGNALS = ("explicit", "picked")  # explicit＝句子明說範圍（找履歷檔案、上網查履歷）；picked＝從聯合清單選了那一邊

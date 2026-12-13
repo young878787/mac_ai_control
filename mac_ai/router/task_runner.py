@@ -8,9 +8,10 @@ import time
 from typing import Callable, Dict, FrozenSet, Iterator, List, Optional
 
 from mac_ai import config
-from mac_ai.router import agent, context, narrator, slow_path, tasks
+from mac_ai.router import agent, narrator, slow_path, tasks
+from mac_ai.router.macos import context
 from mac_ai.router.exec_context import EXTERNAL_TIMEOUT_S, ExecContext
-from mac_ai.router.proc import _run
+from mac_ai.router.macos.proc import _run
 
 RESOURCES = ("apps", "browser", "screen", "system")
 SAFETY_PRIORITY, FRONT_PRIORITY, NARRATE_PRIORITY = 0, 1, 90

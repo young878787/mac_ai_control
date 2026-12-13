@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from mac_ai.router import catalog
-from mac_ai.router.fast_path import canonicalize_clause
-from mac_ai.router.query_intent import classify_query
+from mac_ai.router.intent import catalog
+from mac_ai.router.intent.fast_path import canonicalize_clause
+from mac_ai.router.intent.query_intent import classify_query
 
 CORPUS = Path(__file__).resolve().parents[1] / "fixtures" / "routing" / "corpus.json"
 
@@ -87,7 +87,7 @@ def test_classify_query_is_pure(monkeypatch):
 
 
 # ---------- 居住地與天氣句首（計畫 2026-11-24-weather-city-and-answer-timeout.md §3.2～§3.5；A7、A9～A11）----------
-from mac_ai.router.query_intent import parse_city_reply  # noqa: E402
+from mac_ai.router.intent.query_intent import parse_city_reply  # noqa: E402
 
 TAIPEI = "臺北市"
 

@@ -4,7 +4,8 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import llm_client, slow_path
+from mac_ai.router import slow_path
+from mac_ai.router.llm import llm_client
 from mac_ai.router.exec_context import ExecContext
 from mac_ai.router.pipeline import expand_reason
 from support.cloud_script import Script

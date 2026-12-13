@@ -27,7 +27,7 @@ def bg(monkeypatch, native_calls):
     bg.tabs＝其他視窗／背景分頁的網址（目前分頁自己一定也在『所有分頁』裡，和真實腳本的輸出一致）、
     bg.ax／bg.key＝輔助使用 API 按鈕、媒體鍵的回傳狀態、bg.label＝讀按鈕文字的結果；bg.cmds＝所有 subprocess 指令，bg.pids＝按按鈕的對象行程。
     native_calls 照 conftest 的格式記錄（button_in_window／mediakey／label）"""
-    from mac_ai.router import native
+    from mac_ai.router.macos import native
     env = types.SimpleNamespace(pid=SAFARI_PID, url=WATCH, tabs=[], ax="ok", key="ok", label=None, cmds=[], pids=[])
 
     def fake_run(cmd, **kw):

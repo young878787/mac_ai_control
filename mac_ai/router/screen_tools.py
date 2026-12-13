@@ -10,12 +10,12 @@ from typing import Optional, Tuple
 
 from mac_ai import config
 from mac_ai.config import CLOUD_IMAGE_MAX_BYTES, VISION_TIMEOUT_S
-from mac_ai.router import cloud_client
+from mac_ai.router.llm import cloud_client
 from mac_ai.router.browser_tools import TAB_BROWSERS
 from mac_ai.router.exec_context import EXTERNAL_TIMEOUT_S, POLL_TIMEOUT_S, ExecContext
-from mac_ai.router.llm_client import LLMError, LLMUnavailable, _llm
-from mac_ai.router.normalize import to_traditional
-from mac_ai.router.proc import _run
+from mac_ai.router.llm.llm_client import LLMError, LLMUnavailable, _llm
+from mac_ai.router.text.normalize import to_traditional
+from mac_ai.router.macos.proc import _run
 
 
 PAGE_SETTLE_S = 1.0  # 開網頁後至少等這麼久才開始問「載入完了嗎」（避免讀到舊頁面的 loading=false）

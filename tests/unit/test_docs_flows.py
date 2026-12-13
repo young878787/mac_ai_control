@@ -255,7 +255,9 @@ def check_router_layers(modules: list[str], cfg: configparser.ConfigParser) -> l
             if f"mac_ai.router.{m}" not in covered]
 
 
-ROUTER_MODULES = sorted(p.stem for p in (ROOT / "mac_ai" / "router").glob("*.py") if p.stem != "__init__")
+ROUTER_DIR = ROOT / "mac_ai" / "router"
+ROUTER_MODULES = sorted(".".join(p.relative_to(ROUTER_DIR).with_suffix("").parts)
+                        for p in ROUTER_DIR.rglob("*.py") if p.stem != "__init__")  # 子套件內的模組寫成 intent.fast_path
 
 
 # ---------- 現有文件 ----------
@@ -399,7 +401,7 @@ def test_t9_counterexamples(text):
 
 def test_t10_counterexamples():
     real = (FLOWS / "module-deps.md").read_text(encoding="utf-8")
-    fake_row = "| `mac_ai.router.hant -> mac_ai.router.native` | C3 | 假例外 | — |\n"
+    fake_row = "| `mac_ai.router.text.hant -> mac_ai.router.macos.native` | C3 | 假例外 | — |\n"
     extra = real.replace("## 結構債", fake_row + "\n## 結構債", 1)
     assert extra != real and any("只在 module-deps.md" in e for e in check_exceptions(extra, _config()))
     wrong_contract = real.replace("| `mac_ai.db.rebuild -> mac_ai.router.music_prefs` | C1 |",
@@ -407,7 +409,7 @@ def test_t10_counterexamples():
     assert wrong_contract != real and any("契約不一致" in e for e in check_exceptions(wrong_contract, _config()))
     missing_cfg = (ROOT / ".importlinter").read_text(encoding="utf-8") + (
         "\n[importlinter:contract:extra]\nname = C9 假契約\ntype = forbidden\n"
-        "ignore_imports =\n    mac_ai.router.hant -> mac_ai.router.native\n")
+        "ignore_imports =\n    mac_ai.router.text.hant -> mac_ai.router.macos.native\n")
     assert any("只在 .importlinter" in e for e in check_exceptions(real, _config(missing_cfg)))
 
 

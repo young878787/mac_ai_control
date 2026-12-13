@@ -3,7 +3,7 @@ import urllib.parse
 from typing import Optional, Tuple
 
 from mac_ai.router.exec_context import EXTERNAL_TIMEOUT_S, POLL_TIMEOUT_S
-from mac_ai.router.proc import _run
+from mac_ai.router.macos.proc import _run
 
 
 def google_search_url(query: str) -> str:

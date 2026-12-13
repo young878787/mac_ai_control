@@ -10,7 +10,8 @@ import urllib.error
 import pytest
 
 from mac_ai import config
-from mac_ai.router import pinyin, youtube_client as yt
+from mac_ai.router.text import pinyin
+from mac_ai.router.web import youtube_client as yt
 from support.youtube import QUERY, Block, home, load, music_items, net, set_real, video, web_response  # noqa: F401
 
 T = 0.25  # 測試用的 YT_TIMEOUT_S

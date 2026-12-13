@@ -15,9 +15,11 @@ from _pytest.monkeypatch import MonkeyPatch
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import cloud_client, memory, search_client, slow_path, task_runner
-from mac_ai.router.fast_path import FastPathMatcher
-from mac_ai.router.normalize import normalize_utterance
+from mac_ai.router import memory, slow_path, task_runner
+from mac_ai.router.llm import cloud_client
+from mac_ai.router.web import search_client
+from mac_ai.router.intent.fast_path import FastPathMatcher
+from mac_ai.router.text.normalize import normalize_utterance
 from support.route_corpus import CORPUS
 
 pytestmark = pytest.mark.cloud

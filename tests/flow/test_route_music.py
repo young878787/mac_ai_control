@@ -9,7 +9,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai.router import actions
-from mac_ai.router.fast_path import FastPathMatcher
+from mac_ai.router.intent.fast_path import FastPathMatcher
 from mac_ai.router.slow_path import NO_ACTION_REPLY
 from support.expect import fast_matches
 from support.llm import FakeLLM, forbid_llm
@@ -182,6 +182,6 @@ def test_p5_routes_complete_for_endpoint(text):
 
 
 def test_p5_music_tools_are_local_only():
-    from mac_ai.router import tools
+    from mac_ai.router.llm import tools
     names = {t["function"]["name"] for t in tools.TOOLS_SCHEMA}
     assert P5_TOOLS <= set(actions.LOCAL_TOOLS) and not (P5_TOOLS & names)

@@ -20,44 +20,44 @@ snapshots:
       style: secondary
       start: 5
       end: 16
-  "from mac_ai.router import cloud_client\n":
+  "from mac_ai.router.llm import cloud_client\n":
     labels:
-    - source: from mac_ai.router import cloud_client
+    - source: from mac_ai.router.llm import cloud_client
       style: primary
       start: 0
-      end: 38
-    - source: mac_ai.router
+      end: 42
+    - source: mac_ai.router.llm
       style: secondary
       start: 5
-      end: 18
+      end: 22
     - source: cloud_client
       style: secondary
-      start: 26
-      end: 38
-  "from mac_ai.router import context, search_client as sc\n":
+      start: 30
+      end: 42
+  "from mac_ai.router.llm.llm_client import _llm\n":
     labels:
-    - source: from mac_ai.router import context, search_client as sc
+    - source: from mac_ai.router.llm.llm_client import _llm
       style: primary
       start: 0
-      end: 54
-    - source: mac_ai.router
+      end: 45
+    - source: mac_ai.router.llm.llm_client
       style: secondary
       start: 5
-      end: 18
-    - source: search_client
-      style: secondary
-      start: 35
-      end: 48
-  "from mac_ai.router.llm_client import _llm\n":
+      end: 33
+  "from mac_ai.router.web import weather_client, search_client as sc\n":
     labels:
-    - source: from mac_ai.router.llm_client import _llm
+    - source: from mac_ai.router.web import weather_client, search_client as sc
       style: primary
       start: 0
-      end: 41
-    - source: mac_ai.router.llm_client
+      end: 65
+    - source: mac_ai.router.web
       style: secondary
       start: 5
-      end: 29
+      end: 22
+    - source: weather_client
+      style: secondary
+      start: 30
+      end: 44
   "from urllib.parse import quote\n":
     labels:
     - source: from urllib.parse import quote

@@ -7,7 +7,7 @@ import urllib.error
 import pytest
 
 from mac_ai import config
-from mac_ai.router import weather_client as w
+from mac_ai.router.web import weather_client as w
 from support.weather import (
     CWA_TODAY, CWA_TOMORROW, KEY, METEO_TODAY, METEO_TOMORROW, NOW, load, net,  # noqa: F401
 )

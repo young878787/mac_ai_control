@@ -388,7 +388,7 @@ def test_report_model_keywords_vs_original_words(capsys):
     """一般由模型發起的網頁搜尋（不是本機 0 筆轉交）目前仍用模型給的關鍵字。這個測試只量測並輸出：
     模型的關鍵字和使用者原話差多少、每句耗時；轉交路徑已改用原話，不受這個數字影響"""
     import re
-    from mac_ai.router.domain import parse_find
+    from mac_ai.router.intent.domain import parse_find
     norm = lambda t: re.sub(r"\s+", "", t).casefold()
     cjk = lambda t: bool(re.search(r"[一-鿿]", t))
     kinds, rows, times = {}, [], []

@@ -18,9 +18,9 @@ import json
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from mac_ai.router.fast_path import FastPathMatcher
-from mac_ai.router.normalize import normalize_utterance
-from mac_ai.router.query_intent import has_action_cue, task_intent
+from mac_ai.router.intent.fast_path import FastPathMatcher
+from mac_ai.router.text.normalize import normalize_utterance
+from mac_ai.router.intent.query_intent import has_action_cue, task_intent
 from mac_ai.router.slow_path import intent_guard
 
 HARD, MODEL = "硬", "模"  # live 欄：硬＝M-live 也必須 PASS；模＝取決於模型，M-live 只記錄比例

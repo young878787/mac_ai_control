@@ -8,11 +8,11 @@ note: |
 files:
   - mac_ai/**/*.py
 ignores:
-  - mac_ai/router/llm_client.py
-  - mac_ai/router/cloud_client.py
-  - mac_ai/router/search_client.py
-  - mac_ai/router/weather_client.py
-  - mac_ai/router/youtube_client.py
+  - mac_ai/router/llm/llm_client.py
+  - mac_ai/router/llm/cloud_client.py
+  - mac_ai/router/web/search_client.py
+  - mac_ai/router/web/weather_client.py
+  - mac_ai/router/web/youtube_client.py
   - mac_ai/services.py
 rule:
   kind: call

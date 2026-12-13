@@ -7,7 +7,7 @@ import urllib.request
 from typing import List, Optional
 
 from mac_ai.config import BREAKER_COOLDOWN_S, MLX_VLM_URL, MODEL_ID, PLAN_TIMEOUT_S
-from mac_ai.router.tools import TOOLS_SCHEMA
+from mac_ai.router.llm.tools import TOOLS_SCHEMA
 
 
 class LLMError(Exception):

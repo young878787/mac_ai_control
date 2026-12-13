@@ -15,7 +15,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from mac_ai.router import cloud_client, memory, pipeline, search_client, sources  # noqa: E402
+from mac_ai.router import memory, pipeline, sources  # noqa: E402
+from mac_ai.router.llm import cloud_client
+from mac_ai.router.web import search_client
 
 QUESTIONS = {
     "人物": ["周杰倫是誰", "黃仁勳是誰", "蔡依林是誰", "大谷翔平是誰", "張忠謀是誰"],

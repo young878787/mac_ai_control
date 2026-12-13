@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Tuple
 
 from mac_ai.config import CONTEXT_TIMEOUT_S, ROOT
-from mac_ai.router.lexicon import APP_KIND, LEXICON, _compact
+from mac_ai.router.text.lexicon import APP_KIND, LEXICON, _compact
 
 Runner = Callable[[List[str], Optional[float]], Tuple[bool, str]]
 
