@@ -2,9 +2,9 @@
 // 紀錄與開關的邏輯在 domain/chat-log.js（純邏輯）；這裡只負責視窗與把紀錄推給畫面。展開／收合動畫由畫面內容的 CSS 做（視窗本身不動）。
 import { BrowserWindow, screen } from 'electron';
 import path from 'node:path';
-import { createChat } from '../domain/chat-log.js';
-import { forwardConsole } from './console.js';
-import { loadSettings, saveSettings } from './settings.js';
+import { createChat } from '../../domain/chat-log.js';
+import { forwardConsole } from '../console.js';
+import { loadSettings, saveSettings } from '../settings.js';
 
 const CHAT_W = 420, CHAT_H = 600, CHAT_MIN_W = 320, CHAT_MIN_H = 400, CHAT_MAX = 1400, CHAT_GAP = 8, CHAT_MARGIN_BOTTOM = 16;
 const CHAT_HIDE_FALLBACK_MS = 500;   // 收合動畫結束會通知；沒收到也在這時間後隱藏

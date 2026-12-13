@@ -3,11 +3,11 @@
 // T2：閒置十分鐘無機械感（B3）；T3：連續十輪聆聽（D6）。60 Hz 與 30 Hz（O5：Core 每 2 幀算一次）各跑一次。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONTEXTS, createAttention } from '../domain/attention.js';
-import { createController } from '../domain/character.js';
-import { createProcedural } from '../renderer/animation/procedural.js';
-import { createRandom } from '../renderer/animation/ambient.js';
-import { analyzeIdle, analyzeListening, judgeIdle, judgeListening } from '../dev/motion-metrics.js';
+import { CONTEXTS, createAttention } from '../../domain/attention.js';
+import { createController } from '../../domain/character.js';
+import { createProcedural } from '../../renderer/animation/procedural.js';
+import { createRandom } from '../../renderer/animation/ambient.js';
+import { analyzeIdle, analyzeListening, judgeIdle, judgeListening } from '../../dev/motion-metrics.js';
 
 const SEEDS = [11, 2024, 90210];
 const RATES = [60, 30];

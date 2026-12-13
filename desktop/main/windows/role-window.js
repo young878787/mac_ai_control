@@ -1,8 +1,8 @@
 // 角色視窗：透明、置頂、可穿透點擊、出現在所有桌面空間；位置（水平拖曳）記在 settings。
 import { BrowserWindow, screen } from 'electron';
 import path from 'node:path';
-import { forwardConsole } from './console.js';
-import { loadSettings, saveSettings } from './settings.js';
+import { forwardConsole } from '../console.js';
+import { loadSettings, saveSettings } from '../settings.js';
 
 export const WIN_W = 360, WIN_H = 560;
 const MARGIN_RIGHT = 24, X_SLACK = 60;

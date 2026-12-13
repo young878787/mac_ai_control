@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AXES, createAmbient, createRandom } from '../renderer/animation/ambient.js';
+import { AXES, createAmbient, createRandom } from '../../renderer/animation/ambient.js';
 
 const POSE = AXES.filter(a => !a.startsWith('gaze'));
 const ZERO = Object.fromEntries(AXES.map(a => [a, 0]));

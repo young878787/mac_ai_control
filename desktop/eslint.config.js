@@ -1,5 +1,5 @@
 // ESLint（flat config）：基底 js.configs.recommended，全域變數依層給；自訂規則在 eslint-rules/。
-// 型別交給 npm run typecheck（TypeScript 7 沒有 JS compiler API，不用 typescript-eslint）；分層規則交給 test/layers.test.js。
+// 型別交給 npm run typecheck（TypeScript 7 沒有 JS compiler API，不用 typescript-eslint）；分層規則交給 test/lint/layers.test.js。
 import js from '@eslint/js';
 import globals from 'globals';
 import local from './eslint-rules/index.js';

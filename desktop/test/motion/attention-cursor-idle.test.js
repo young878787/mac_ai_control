@@ -1,8 +1,8 @@
 // 注意力導演測試（二）：游標（§4.5）、閒置劇本、點頭覆蓋層、優先順序與 snapshot（§4.4）。情境 1～6 在 attention.test.js。node --test test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CURSOR_PX, IDLE_ACTIONS } from '../domain/attention.js';
-import { AXES, EPS, rig, inRange, samePose, assertPlans, settledRanges } from './support/attention.js';
+import { CURSOR_PX, IDLE_ACTIONS } from '../../domain/attention.js';
+import { AXES, EPS, rig, inRange, samePose, assertPlans, settledRanges } from '../support/attention.js';
 
 // ---------- 7 游標 ----------
 

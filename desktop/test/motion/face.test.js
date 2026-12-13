@@ -2,7 +2,7 @@
 // 所有亂數都用 seed（mulberry32），時間用注入的毫秒數，不 sleep。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLINK_INTERVAL, createBlink, createFace, createFaceIdle } from '../renderer/animation/face.js';
+import { BLINK_INTERVAL, createBlink, createFace, createFaceIdle } from '../../renderer/animation/face.js';
 
 /** 帶 seed 的亂數（mulberry32），回傳 () => [0, 1) */
 function rng(seed) {

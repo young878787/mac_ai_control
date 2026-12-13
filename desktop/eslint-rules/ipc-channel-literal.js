@@ -1,4 +1,4 @@
-// IPC 頻道名稱必須是單引號字串常值：test/ipc-channels.test.js 用正規表示式掃 '頻道' 確認兩邊一一對應，
+// IPC 頻道名稱必須是單引號字串常值：test/lint/ipc-channels.test.js 用正規表示式掃 '頻道' 確認兩邊一一對應，
 // 用變數、樣板字串或雙引號的話測試掃不到，打錯字也不會有任何錯誤。
 // 預載腳本的 ipcRenderer.on(channel, ...) 包在 on('頻道') 輔助函式裡，由測試掃 on('...')，這裡不管。
 
@@ -21,7 +21,7 @@ export default {
     type: 'problem',
     docs: { description: 'ipcMain／ipcRenderer／webContents.send 的頻道名稱必須是單引號字串常值' },
     schema: [],
-    messages: { literal: "IPC 頻道名稱要寫成單引號字串常值（例如 'chat:send'），test/ipc-channels.test.js 才掃得到" },
+    messages: { literal: "IPC 頻道名稱要寫成單引號字串常值（例如 'chat:send'），test/lint/ipc-channels.test.js 才掃得到" },
   },
   create(context) {
     return {

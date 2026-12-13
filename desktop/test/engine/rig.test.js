@@ -2,12 +2,12 @@
 // checkRig 是純函式，這裡用精簡的 model3.json 結構。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MOTIONS, EXPRESSIONS, GESTURES } from '../domain/character.js';
-import { checkRig } from '../rig/check.js';
-import { CONTRACT, DEFAULT_LAYOUT } from '../rig/contract.js';
-import fullrig03 from '../rig/fullrig03.js';
-import hiyori from '../rig/hiyori.js';
-import { rigFor } from '../rig/index.js';
+import { MOTIONS, EXPRESSIONS, GESTURES } from '../../domain/character.js';
+import { checkRig } from '../../rig/check.js';
+import { CONTRACT, DEFAULT_LAYOUT } from '../../rig/contract.js';
+import fullrig03 from '../../rig/fullrig03.js';
+import hiyori from '../../rig/hiyori.js';
+import { rigFor } from '../../rig/index.js';
 
 const vocab = {
   motions: Object.values(MOTIONS), expressions: Object.values(EXPRESSIONS),

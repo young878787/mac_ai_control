@@ -6,16 +6,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createController, EXPRESSIONS, GESTURES, MOTIONS, PEEK_RATIO } from '../domain/character.js';
-import { createAttention } from '../domain/attention.js';
-import { checkRig } from '../rig/check.js';
-import { CONTRACT } from '../rig/contract.js';
-import { createAnimator } from '../renderer/animation/animator.js';
-import { createRandom } from '../renderer/animation/ambient.js';
-import { createProcedural, motionBlinks } from '../renderer/animation/procedural.js';
-import { analyzeIdle } from '../dev/motion-metrics.js';
+import { createController, EXPRESSIONS, GESTURES, MOTIONS, PEEK_RATIO } from '../../domain/character.js';
+import { createAttention } from '../../domain/attention.js';
+import { checkRig } from '../../rig/check.js';
+import { CONTRACT } from '../../rig/contract.js';
+import { createAnimator } from '../../renderer/animation/animator.js';
+import { createRandom } from '../../renderer/animation/ambient.js';
+import { createProcedural, motionBlinks } from '../../renderer/animation/procedural.js';
+import { analyzeIdle } from '../../dev/motion-metrics.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const X = (name) => `X_${name}`;
 const renamed = (table) => Object.fromEntries(Object.entries(table).map(([key, name]) => [key, X(name)]));
 

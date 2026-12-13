@@ -8,8 +8,8 @@ const safeName = (name, fallback) => String(name || fallback).replace(/[^\w.-]/g
 
 /**
  * @param {{ captureDir: string,
- *           role: ReturnType<typeof import('./role-window.js').createRoleWindow>,
- *           cw: ReturnType<typeof import('./chat-window.js').createChatWindow> }} deps
+ *           role: ReturnType<typeof import('./windows/role-window.js').createRoleWindow>,
+ *           cw: ReturnType<typeof import('./windows/chat-window.js').createChatWindow> }} deps
  */
 export function createDebug({ captureDir, role, cw }) {
   const write = (name, ext, data) => {

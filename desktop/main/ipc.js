@@ -1,13 +1,13 @@
-// 畫面行程 → 主程序的 IPC。頻道名稱只在這裡與 preload/*.cjs 出現（sandbox 的預載腳本不能共用常數檔，test/ipc-channels.test.js 檢查兩邊一致）。
+// 畫面行程 → 主程序的 IPC。頻道名稱只在這裡與 preload/*.cjs 出現（sandbox 的預載腳本不能共用常數檔，test/lint/ipc-channels.test.js 檢查兩邊一致）。
 // 聊天室視窗的訊息只認自己的 webContents；送出的文字驗證後才轉給後端（且只能是 command）。
 import { app, ipcMain, Menu } from 'electron';
 import path from 'node:path';
 import { COMMAND_MAX_CHARS } from '../shared/contract.js';
-import { WIN_H, WIN_W } from './role-window.js';
+import { WIN_H, WIN_W } from './windows/role-window.js';
 
 /**
- * @param {{ role: ReturnType<typeof import('./role-window.js').createRoleWindow>,
- *           cw: ReturnType<typeof import('./chat-window.js').createChatWindow>,
+ * @param {{ role: ReturnType<typeof import('./windows/role-window.js').createRoleWindow>,
+ *           cw: ReturnType<typeof import('./windows/chat-window.js').createChatWindow>,
  *           bus: { send(msg: any): boolean },
  *           telemetry: ReturnType<typeof import('./telemetry.js').createTelemetry>,
  *           state: { paused: boolean },

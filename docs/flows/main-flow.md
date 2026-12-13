@@ -130,7 +130,7 @@ flowchart TD
 結果 → result 事件 →（`--ui`）`ui_bus` WebSocket :8766 → `desktop/main/`（`bus.js` 是唯一持有連線與 token 的地方）：
 
 - 角色視窗：Electron＋Live2D＋泡泡；有 expand 時，泡泡只顯示「詳細內容在對話視窗」。
-- 聊天室：紀錄與開關邏輯在 `desktop/domain/chat-log.js`（只放記憶體，重開清空），視窗在 `desktop/main/chat-window.js`，畫面在 `desktop/renderer/chat/chat-app.js`。這是獨立視窗，平常隱藏；隱藏時不推紀錄，展開前才補送。有 expand 時 `showInactive` 展開，無互動 20 秒（`AUTO_CLOSE_MS`）收回。
+- 聊天室：紀錄與開關邏輯在 `desktop/domain/chat-log.js`（只放記憶體，重開清空），視窗在 `desktop/main/windows/chat-window.js`，畫面在 `desktop/renderer/chat/chat-app.js`。這是獨立視窗，平常隱藏；隱藏時不推紀錄，展開前才補送。有 expand 時 `showInactive` 展開，無互動 20 秒（`AUTO_CLOSE_MS`）收回。
 - 背景任務的 `task`／`narration` 事件也走同一條匯流排（見 [agent-tasks.md](agent-tasks.md) M）。
 
 ## F. 點歌與播放控制

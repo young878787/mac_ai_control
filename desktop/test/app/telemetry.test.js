@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createTelemetry, isoLocal } from '../main/telemetry.js';
+import { createTelemetry, isoLocal } from '../../main/telemetry.js';
 
 const tmpLog = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'telemetry-')), 'sub', 'ui.jsonl');
 /** 記錄是非同步寫入（appendFile）：等到檔案有 n 行 */

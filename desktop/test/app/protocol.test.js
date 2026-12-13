@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { appRoutes, resolveAppFile } from '../main/app-protocol.js';
+import { appRoutes, resolveAppFile } from '../../main/app-protocol.js';
 
 const HERE = '/srv/desktop';
 const ROOTS = [['/renderer/', `${HERE}/renderer`], ['/vendor/', `${HERE}/vendor`], ['/model/', '/models/rushia']];

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITS, OMEGA, createMixer } from '../renderer/animation/mixer.js';
+import { LIMITS, OMEGA, createMixer } from '../../renderer/animation/mixer.js';
 
 // 測試用模型範圍：angleX 原始範圍比上限寬（上限先卡）、angleY 比上限窄（原始範圍先卡）、bodyX 不對稱（neutral 不在正中）
 const CHANNELS = {

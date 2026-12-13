@@ -48,7 +48,7 @@
 
 ## 後果
 
-- 每個 router 模組都在 800 行以內，最大的是 `music_tools` 462 行；測試檔最大 326 行。同一個 PR 也把不在本次範圍的 `desktop/test/attention.test.js`（1041 行）拆成兩個檔，共用的 helper 放 `desktop/test/support/attention.js`，`scripts/check_file_lines.py` 全部通過。
+- 每個 router 模組都在 800 行以內，最大的是 `music_tools` 462 行；測試檔最大 326 行。同一個 PR 也把不在本次範圍的 `desktop/test/motion/attention.test.js`（1041 行）拆成兩個檔，共用的 helper 放 `desktop/test/support/attention.js`，`scripts/check_file_lines.py` 全部通過。
 - 行為不變：函式本體逐字搬移；拆分前後的測試案例集合相同（425 個）；離線 `pytest` 0 failed。
 - 速度不變：`import mac_ai.router.pipeline` 前後的中位數都約 61 ms，`match()` p95 前後都是 0.090 ms（門檻 0.098 ms）。熱路徑仍不載入任何執行模組（`test_import_footprint.py` 已把新模組加進檢查清單）。
 - 新增本機工具要寫在對應功能的模組，再到 `local_actions` 登錄；都不合適時先提計畫（[coding-style.md](../guides/coding-style.md)）。

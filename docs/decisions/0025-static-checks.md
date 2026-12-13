@@ -12,7 +12,7 @@
 
 1. **分工**：
    - **Ruff**（`ruff.toml`）：Python 通用 bug 規則（F、E4、E7、E9、B），不做格式化與純風格規則，避免大量純格式 diff。
-   - **ESLint**（`desktop/eslint.config.js`＋`desktop/eslint-rules/`）：JS 通用規則與桌面紅線（不搶焦點、`webPreferences` 安全設定、IPC 頻道常值、匯流排只連本機）；自訂規則的測試在 `desktop/test/eslint-rules.test.js`。
+   - **ESLint**（`desktop/eslint.config.js`＋`desktop/eslint-rules/`）：JS 通用規則與桌面紅線（不搶焦點、`webPreferences` 安全設定、IPC 頻道常值、匯流排只連本機）；自訂規則的測試在 `desktop/test/lint/eslint-rules.test.js`。
    - **ast-grep**（`sgconfig.yml`＋`rules/`＋`rule-tests/`）：**只管 Python 的專案規則**，把 ADR／紅線中看語法就能判斷的部分寫成規則。JS 不用 ast-grep，避免兩套工具管同一批檔案。
    - 需要資料流或資料內容才能判斷的（結果前綴 ✅／❌、`open -a` 名稱驗證、送按鍵白名單、搜尋摘錄不寫 log、LLM 看不到的工具），繼續由 pytest 守。
 2. **ast-grep 規則**（每條的 `message` 寫依據、`note` 寫正確做法）：

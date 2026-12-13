@@ -68,7 +68,7 @@ Fast Path 與正規化的改動，flow 層的整條路由都會跑到，所以 L
 | `stt/client.py`、`vad.py`、`mic.py` | `tests/runtime/stt/test_stt_client.py tests/runtime/stt/test_vad.py` | 語音實機（人工） |
 | `stt/xasr_server.py`、`xasr_hotwords.py`（備用辨識引擎）、`vocab/stt_hints.txt` 的熱詞編碼 | `tests/unit/stt/test_xasr_hotwords.py tests/runtime/stt/test_xasr_server.py`（假引擎測協定；有模型檔才多跑 1 項真模型與 `stt_hints` 快照比對，缺檔自動 skip） | 協定對照：先起 macos-stt 或 `python -m mac_ai.stt.xasr_server`，再 `pytest -m live tests/real/test_stt_protocol_live.py -v`，**兩個引擎各跑一次**，7 項都要過；準確度與延遲用 `scripts/stt_bench.py run --corpus bench/human --mode client --label <引擎>` 對照（要先手動起伺服器，gate 的定義與 bench 內建判定的差異見下方「L3 實測程序」的 STT 備用引擎）；模擬 Windows（乾淨 venv、`sys.platform` 打樁、`win_amd64` 安裝檔）的步驟見同一節 W1～W5；語音實機（人工） |
 | `assistant.py` | `tests/runtime/test_assistant.py tests/runtime/test_runlog.py tests/runtime/test_ui_bus.py` | — |
-| `ui_bus.py`、UI 協定 | `tests/unit/repo/test_ui_contract.py tests/runtime/test_ui_bus.py`＋`node --test test/ipc-channels.test.js test/protocol.test.js` | `ui_demo.py --chat-test` |
+| `ui_bus.py`、UI 協定 | `tests/unit/repo/test_ui_contract.py tests/runtime/test_ui_bus.py`＋`node --test test/lint/ipc-channels.test.js test/app/protocol.test.js` | `ui_demo.py --chat-test` |
 | `services.py`、`main.py`、`config.py` 的 `STT_ENGINE`／`XASR_*` | `tests/runtime/test_services.py tests/runtime/test_main.py`（含引擎選擇、非 macOS 拒絕 macos、monkeypatch `sys.platform='win32'` 的預設引擎） | `python main.py --stt-engine xasr` 能起、`/health` 回 `engine: xasr`、Ctrl+C 收乾淨（需 `AI_models/x-asr-zh-tw-native-itn/`） |
 | `scripts/acceptance.py` | `tests/unit/repo/test_acceptance.py` | — |
 | `docs/flows/`、`.importlinter`、新增或改名 `mac_ai/` 的模組與函式 | `tests/unit/repo/test_docs_flows.py`（流程圖規範、文件識別字、例外表與 router 模組分層）＋`lint-imports` | GitHub 或 VS Code 預覽 Mermaid 能渲染 |

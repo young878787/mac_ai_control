@@ -1,7 +1,7 @@
 // animator：rig.once 的語意動作不管動作檔的 Loop 只播一次；部件切換（pose3）每個計算幀在物理之後呼叫。PIXI 用只記錄呼叫的假物件。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAnimator } from '../renderer/animation/animator.js';
+import { createAnimator } from '../../renderer/animation/animator.js';
 
 const loops = [];
 globalThis.PIXI = { live2d: {

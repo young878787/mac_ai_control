@@ -6,13 +6,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|(^|[^:])\/\/.*$/gm, '$1');
 const collect = (files, re) => new Set(files.flatMap(f => [...read(f).matchAll(re)].map(m => m[1])));
 const diff = (a, b) => [...a].filter(x => !b.has(x)).sort();
 
 const PRELOADS = ['preload/role.cjs', 'preload/chat.cjs'];
-const MAINS = fs.readdirSync(path.join(ROOT, 'main')).filter(f => f.endsWith('.js')).map(f => `main/${f}`);
+const MAINS = fs.readdirSync(path.join(ROOT, 'main'), { recursive: true }).map(String).filter(f => f.endsWith('.js')).map(f => `main/${f}`);   // 含 main/windows/
 
 const toMain = collect(PRELOADS, /ipcRenderer\.(?:send|invoke)\(\s*'([^']+)'/g);   // 畫面 → 主程序
 const handled = collect(MAINS, /ipcMain\.(?:on|handle)\(\s*'([^']+)'/g);

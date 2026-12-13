@@ -1,8 +1,8 @@
 // 注意力導演測試（一）：常數、可重現與合法性、情境 1～6（peek、聆聽 §4.6、打字、點擊、思考、回應）。游標、閒置劇本、點頭覆蓋層、優先順序在 attention-cursor-idle.test.js。node --test test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONTEXTS, CURSOR_PX, IDLE_ACTIONS } from '../domain/attention.js';
-import { AXES, POSE, EPS, mulberry32, rig, inRange, posePart, samePose, assertPlans, settledRanges } from './support/attention.js';
+import { CONTEXTS, CURSOR_PX, IDLE_ACTIONS } from '../../domain/attention.js';
+import { AXES, POSE, EPS, mulberry32, rig, inRange, posePart, samePose, assertPlans, settledRanges } from '../support/attention.js';
 
 // ---------- 常數與契約 ----------
 

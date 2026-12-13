@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProcedural, motionBlinks } from '../renderer/animation/procedural.js';
+import { createProcedural, motionBlinks } from '../../renderer/animation/procedural.js';
 
 const DT = 1 / 30;   // 計算幀 30 Hz（O5 開著時）
 // 假模型的參數：[鍵, 預設, 最小, 最大]。bodyX 預設不是 0、眉毛預設不是 0，才看得出「回預設」和「回 0」的差別

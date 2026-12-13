@@ -25,7 +25,7 @@
    - 程式碼裡出現 rushia、fullrig、hiyori。
 
    `'EyeBlink'`、`'LipSync'` 是 Live2D 的標準群組名稱，不擋。
-2. `desktop/test/model-agnostic.test.js` 用一個每個名稱都改過的模型，照 `app.js` 的接法跑 animator、程序層、導演與狀態機。查表只認換過的名稱，所以繞過 rig 的寫法都會失敗，包括用字串組出來的名稱。
+2. `desktop/test/lint/model-agnostic.test.js` 用一個每個名稱都改過的模型，照 `app.js` 的接法跑 animator、程序層、導演與狀態機。查表只認換過的名稱，所以繞過 rig 的寫法都會失敗，包括用字串組出來的名稱。
 3. 頭部中心改成 profile `layout.headCenter`，選填，預設 0.16，也就是原本寫死的 RushiaHD 值。hiyori 先沿用預設。
 4. 動作軌跡帶 `idle`（待機動作的模型名稱），閒置指標用它找待機，不再寫死名稱。
 

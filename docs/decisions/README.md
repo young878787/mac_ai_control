@@ -21,8 +21,8 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0011](0011-cloud-tools-and-site-open.md) | 雲端專用工具 front_action／site_search；開網站「只放寬」 | 採用 | 雲端 | 0022 | `test:tests/flow/slow/test_route_cloud.py` |
 | [0012](0012-chat-window-expand.md) | 聊天室是獨立視窗，主動展開不搶焦點 | 採用 | 桌面 | — | `eslint:no-window-show`、`test:tests/flow/slow/test_route_expand.py` |
 | [0013](0013-fullrig03-cpu-budget.md) | fullrig03 定版模型；CPU 5% 指整台電腦；Electron 路線甲 | 採用 | 桌面 | 0032 | `script:scripts/ui/ui_perf.py` |
-| [0014](0014-desktop-layers.md) | 桌面前端分層，依賴只能往下 | 採用 | 桌面 | 0033 | `test:desktop/test/layers.test.js` |
-| [0015](0015-humanize-procedural.md) | 擬人化：程序層接管頭身眼眉，用指標判定「無機械感」 | 採用 | 桌面 | 0018 | `test:desktop/test/motion-metrics.test.js`、`test:desktop/test/motion-sim.test.js` |
+| [0014](0014-desktop-layers.md) | 桌面前端分層，依賴只能往下 | 採用 | 桌面 | 0033 | `test:desktop/test/lint/layers.test.js` |
+| [0015](0015-humanize-procedural.md) | 擬人化：程序層接管頭身眼眉，用指標判定「無機械感」 | 採用 | 桌面 | 0018 | `test:desktop/test/motion/motion-metrics.test.js`、`test:desktop/test/motion/motion-sim.test.js` |
 | [0016](0016-docs-structure.md) | 文件結構：指示牌、架構、ADR、流程、計畫、指南 | 採用 | 文件 | 0031 | `test:tests/unit/repo/test_docs_index.py` |
 | [0017](0017-renderer-typecheck.md) | 畫面程序的型別檢查：PIXI 用真實型別，其餘宣告為 any | 採用 | 桌面 | — | `npm:typecheck` |
 | [0018](0018-visual-checks-quantitative.md) | 視覺驗收以量化指標判定，人眼不是通過條件 | 採用 | 桌面 | — | `script:scripts/ui/ui_demo.py`、`script:scripts/ui/ui_motion.py` |
@@ -39,9 +39,9 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0029](0029-deps-converge.md) | 依賴收斂：比對與執行分開、底層工具歸位 | 採用 | 工具鏈 | — | `test:tests/runtime/test_import_footprint.py`、`contract:C4` |
 | [0030](0030-router-feature-modules.md) | router 的執行器依功能分模組 | 採用 | 工具鏈 | — | `contract:C2`、`contract:C3a`、`contract:C3b` |
 | [0031](0031-adr-rationale-only.md) | ADR 只記理由；現行規則以指南與自動檢查為準 | 採用 | 文件 | — | `test:tests/unit/repo/test_docs_index.py` |
-| [0032](0032-switchable-character.md) | 桌面角色可切換；Hiyori 只做動作、支援 pose3 | 採用 | 桌面 | 0033 | `test:desktop/test/rig.test.js`、`test:desktop/test/animator.test.js` |
-| [0033](0033-rig-contract.md) | 模型契約統一：checkRig 拿模型對契約檢查，profile 選填 | 採用 | 桌面 | 0034 | `test:desktop/test/rig.test.js` |
-| [0034](0034-model-agnostic-frontend.md) | 前端不寫死模型：lint 擋常值，換名模型測試擋執行時的寫死 | 採用 | 桌面 | — | `eslint:model-agnostic`、`test:desktop/test/model-agnostic.test.js` |
+| [0032](0032-switchable-character.md) | 桌面角色可切換；Hiyori 只做動作、支援 pose3 | 採用 | 桌面 | 0033 | `test:desktop/test/engine/rig.test.js`、`test:desktop/test/engine/animator.test.js` |
+| [0033](0033-rig-contract.md) | 模型契約統一：checkRig 拿模型對契約檢查，profile 選填 | 採用 | 桌面 | 0034 | `test:desktop/test/engine/rig.test.js` |
+| [0034](0034-model-agnostic-frontend.md) | 前端不寫死模型：lint 擋常值，換名模型測試擋執行時的寫死 | 採用 | 桌面 | — | `eslint:model-agnostic`、`test:desktop/test/lint/model-agnostic.test.js` |
 | [0035](0035-smart-turn.md) | 端點偵測可接 smart-turn（預設關） | 採用 | 語音 | — | `test:tests/unit/stt/test_smart_turn.py`、`test:tests/unit/stt/test_endpoint_turn.py` |
 | [0036](0036-fastpath-coverage.md) | Fast Path 擴充：只收沒歧義的說法，客氣請求放寬提問守門 | 採用 | 路由 | — | `test:tests/flow/fast/test_route_fast_coverage.py`、`test:tests/unit/exec/test_volume_step.py` |
 | [0037](0037-three-tier-routing.md) | 三層路由：Fast Path → 本機 LLM → 需要時才上雲端；守門擋下的句子有雲端時只聊天 | 採用 | 路由 | 0038、0039 | `test:tests/unit/intent/test_guard.py`、`test:tests/flow/slow/test_route_cloud.py`、`test:tests/flow/fast/test_route_guard.py`、`test:tests/unit/state/test_memory.py`、`test:tests/unit/exec/test_dry_run.py` |
