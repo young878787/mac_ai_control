@@ -129,4 +129,107 @@ router 分成子套件後，有 23 條 import 跨子套件使用底線開頭的�
   - `from mac_ai.router.<套件>.<模組> import <名稱>`
   - `from mac_ai.router.<套件> import <模組>` 之後的 `<模組>.<名稱>`
 - 列出「使用端套件 ≠ 定義端套件，而且名稱以 `_` 開頭」的組合。
-- 目錄上限計畫的 A11 用的是同一個方法。實作 P3 時，把腳本的最終版本貼進本附錄，之後可以直接重跑。
+- 目錄上限計畫的 A11 用的是同一個方法。下面是它的最終版本（目錄上限計畫 P3，2026-12-13）。
+  - 用法：把內容存成 scratchpad 的 `a11.py`，在 repo 根目錄執行 `python a11.py .`。
+  - 依模組短名稱對應到分組，所以搬檔前後都能跑。新增或搬移 router 模組時，要同步更新 `GROUP` 與 `RANK`。
+  - 輸出第一行是 `modules 46  upward 0  func_imports 0  private 43`（P0～P3 都相同）。`PRIV` 各行是「使用端 定義端 名稱」。
+  - 計法：同一個名稱在同一對模組之間只算一次，所以是 43 個名稱、27 對模組。§2 的 23 條是較早的計法。
+
+```python
+"""A11：router 套件間依賴分析（搬檔前後都能跑：以模組短名稱對應到新分組）。
+印出：往上依賴條數、router 內函式內 import 數、跨套件私有名稱條數與清單。"""
+import ast, sys
+from collections import defaultdict
+from pathlib import Path
+
+GROUP = {
+    "pipeline": "root/pipeline", "slow_path": "root/slow_path", "task_runner": "root/task_runner",
+    **{m: "local_tools" for m in "local_actions find_tools front_tools music_tools answer_tools".split()},
+    **{m: "exec" for m in "actions exec_context browser_tools system_tools screen_tools chat_tools".split()},
+    **{m: "background" for m in "agent tasks narrator".split()},
+    **{m: "chat" for m in "companion emotion_va memory".split()},
+    **{m: "llm" for m in "llm_client cloud_client tools".split()},
+    **{m: "web" for m in "search_client weather_client youtube_client".split()},
+    **{m: "state" for m in "prefs_db music_prefs search_prefs weather_prefs profile_store choices sources weather_followup".split()},
+    **{m: "intent" for m in "fast_path domain action_plan query_intent catalog".split()},
+    **{m: "macos" for m in "proc native context".split()},
+    **{m: "text" for m in "lexicon normalize hant pinyin".split()},
+}
+RANK = {"root/pipeline": 0, "root/task_runner": 1, "root/slow_path": 2, "local_tools": 3, "exec": 4,
+        "background": 5, "chat": 6, "llm": 7, "web": 7, "state": 7, "intent": 8, "macos": 9, "text": 10}
+ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else ".") / "mac_ai" / "router"
+files = {p.stem: p for p in ROOT.rglob("*.py") if p.stem != "__init__"}
+assert set(files) == set(GROUP), (set(files) ^ set(GROUP))
+
+
+def target(modpath):
+    """mac_ai.router[.sub].name → 短名稱；不是 router 模組回 None"""
+    if not modpath or not modpath.startswith("mac_ai.router"):
+        return None
+    last = modpath.split(".")[-1]
+    return last if last in GROUP else None
+
+
+upward, func_imports, private = [], [], []
+edges = defaultdict(int)
+for name, path in sorted(files.items()):
+    tree = ast.parse(path.read_text())
+    src = GROUP[name]
+    top = set(id(n) for n in tree.body)
+    alias = {}  # 區域名稱 → 被 import 的 router 模組短名稱
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        deps = []  # (短名稱, 匯入的名稱或 None)
+        if isinstance(node, ast.ImportFrom):
+            t = target(node.module)
+            for a in node.names:
+                if t:
+                    deps.append((t, a.name))
+                elif node.module in ("mac_ai.router",) or (node.module or "").startswith("mac_ai.router."):
+                    sub = target(f"{node.module}.{a.name}")
+                    if sub:
+                        deps.append((sub, None))
+                        alias[a.asname or a.name] = sub
+        else:
+            for a in node.names:
+                t = target(a.name)
+                if t:
+                    deps.append((t, None))
+                    alias[a.asname or a.name.split(".")[0]] = t
+        if deps and id(node) not in top:
+            # 頂層 try/if 內也算頂層以外；這裡只看是否在函式內
+            func_imports.append((name, ast.unparse(node)))
+        for t, imported in deps:
+            dst = GROUP[t]
+            if dst == src:
+                continue
+            edges[(src, dst)] += 1
+            if RANK[dst] <= RANK[src] and not (src.startswith("root") and dst.startswith("root") and RANK[dst] > RANK[src]):
+                upward.append((name, t))
+            if imported and imported.startswith("_"):
+                private.append((f"{src}/{name}", f"{dst}/{t}", imported))
+    for node in ast.walk(tree):  # 模組別名上的私有屬性：proc._run
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in alias \
+                and node.attr.startswith("_") and not node.attr.startswith("__"):
+            t = alias[node.value.id]
+            if GROUP[t] != src:
+                private.append((f"{src}/{name}", f"{GROUP[t]}/{t}", node.attr))
+
+# 函式內 import：不在模組 body 頂層，且位於 FunctionDef 內
+fi = []
+for name, path in sorted(files.items()):
+    tree = ast.parse(path.read_text())
+    for fn in ast.walk(tree):
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for n in ast.walk(fn):
+                if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("mac_ai.router"):
+                    fi.append((name, ast.unparse(n)))
+                if isinstance(n, ast.Import) and any(a.name.startswith("mac_ai.router") for a in n.names):
+                    fi.append((name, ast.unparse(n)))
+private = sorted(set(private))
+print(f"modules {len(files)}  upward {len(upward)}  func_imports {len(fi)}  private {len(private)}")
+for u in upward: print("  UP", u)
+for f in fi: print("  FI", f)
+for p in private: print("  PRIV", *p)
+```

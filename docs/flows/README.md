@@ -95,6 +95,6 @@
 | T8 | 每個 `##` 章節的前三行內有 `階段：` | 流程檔 |
 | T9 | `模組.名稱` 的名稱在 `mac_ai/` 該模組的頂層有定義 | 流程檔、結構檔 |
 | T10 | `module-deps.md` 的例外表與 `.importlinter` 所有 `ignore_imports` 一致（依賴與契約） | 結構檔 |
-| T11 | 每個 `mac_ai/router/*.py` 都在 C2 的 `layers` 或 C3 的 `source_modules` 裡 | `.importlinter` |
+| T11 | `mac_ai/router/` 根目錄的每個模組與每個子套件都在 C2 的 `layers` 裡 | `.importlinter` |
 
 不檢查 Mermaid 能不能渲染（要裝 mermaid-cli 與 Chromium）；改圖後在 GitHub 或裝了 Mermaid 擴充的 VS Code 預覽確認。

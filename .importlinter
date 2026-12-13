@@ -22,94 +22,55 @@ ignore_imports =
     mac_ai.db.rebuild -> mac_ai.router.state.music_prefs
 
 [importlinter:contract:c2-router-flow]
-name = C2 router 編排順序
+name = C2 router 套件分層
 type = layers
 containers = mac_ai.router
+# 子套件包含底下所有模組；新的根目錄模組或子套件一定要加進這裡（tests/unit/test_docs_flows.py T11 檢查）
 layers =
     pipeline
     task_runner
     slow_path
-    intent.fast_path
-    local_tools.local_actions
-    local_tools.find_tools
-    local_tools.front_tools
-    local_tools.music_tools | local_tools.answer_tools
-    exec.actions
-    exec.screen_tools | exec.chat_tools | exec.system_tools
-    exec.browser_tools
-    exec.exec_context
+    local_tools
+    exec
+    background
+    chat
+    llm | web | state
+    intent
+    macos
+    text
 
-[importlinter:contract:c3-router-leaves]
-name = C3 底層不往上依賴編排層
-type = forbidden
-source_modules =
-    mac_ai.router.intent.action_plan
-    mac_ai.router.background.agent
-    mac_ai.router.intent.catalog
-    mac_ai.router.state.choices
-    mac_ai.router.llm.cloud_client
-    mac_ai.router.chat.companion
-    mac_ai.router.macos.context
-    mac_ai.router.intent.domain
-    mac_ai.router.chat.emotion_va
-    mac_ai.router.text.hant
-    mac_ai.router.text.lexicon
-    mac_ai.router.llm.llm_client
-    mac_ai.router.chat.memory
-    mac_ai.router.state.music_prefs
-    mac_ai.router.background.narrator
-    mac_ai.router.macos.native
-    mac_ai.router.text.normalize
-    mac_ai.router.text.pinyin
-    mac_ai.router.state.prefs_db
-    mac_ai.router.macos.proc
-    mac_ai.router.state.profile_store
-    mac_ai.router.intent.query_intent
-    mac_ai.router.web.search_client
-    mac_ai.router.state.search_prefs
-    mac_ai.router.state.sources
-    mac_ai.router.background.tasks
-    mac_ai.router.llm.tools
-    mac_ai.router.web.weather_client
-    mac_ai.router.state.weather_followup
-    mac_ai.router.state.weather_prefs
-    mac_ai.router.web.youtube_client
-forbidden_modules =
-    mac_ai.router.pipeline
-    mac_ai.router.task_runner
-    mac_ai.router.slow_path
-    mac_ai.router.intent.fast_path
-    mac_ai.router.local_tools.local_actions
-    mac_ai.router.exec.actions
-    mac_ai.router.local_tools.find_tools
-    mac_ai.router.local_tools.front_tools
-    mac_ai.router.local_tools.music_tools
-    mac_ai.router.local_tools.answer_tools
-    mac_ai.router.exec.screen_tools
-    mac_ai.router.exec.chat_tools
-    mac_ai.router.exec.system_tools
-    mac_ai.router.exec.browser_tools
-    mac_ai.router.exec.exec_context
+[importlinter:contract:c3a-local-tools]
+name = C3a local_tools 內部順序
+type = layers
+containers = mac_ai.router.local_tools
+layers =
+    local_actions
+    find_tools
+    front_tools
+    music_tools | answer_tools
+
+[importlinter:contract:c3b-exec]
+name = C3b exec 內部順序
+type = layers
+containers = mac_ai.router.exec
+layers =
+    actions
+    screen_tools | chat_tools | system_tools
+    browser_tools
+    exec_context
 
 [importlinter:contract:c4-hot-path]
 name = C4 熱路徑不碰 IO
 type = forbidden
 source_modules =
-    mac_ai.router.intent.fast_path
-    mac_ai.router.intent.action_plan
-    mac_ai.router.intent.query_intent
-    mac_ai.router.intent.domain
-    mac_ai.router.text.normalize
-    mac_ai.router.text.lexicon
+    mac_ai.router.intent
+    mac_ai.router.text
     mac_ai.stt.completeness
     mac_ai.stt.endpoint
     mac_ai.wake
 forbidden_modules =
-    mac_ai.router.llm.llm_client
-    mac_ai.router.llm.cloud_client
-    mac_ai.router.web.search_client
-    mac_ai.router.web.weather_client
-    mac_ai.router.web.youtube_client
+    mac_ai.router.llm
+    mac_ai.router.web
     mac_ai.router.macos.native
     mac_ai.router.chat.emotion_va
     mac_ai.db
@@ -125,11 +86,8 @@ ignore_imports =
 name = C5 網路 client 只做網路與解析
 type = forbidden
 source_modules =
-    mac_ai.router.llm.llm_client
-    mac_ai.router.llm.cloud_client
-    mac_ai.router.web.search_client
-    mac_ai.router.web.weather_client
-    mac_ai.router.web.youtube_client
+    mac_ai.router.llm
+    mac_ai.router.web
 forbidden_modules =
     mac_ai.db
     sqlite3

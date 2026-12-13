@@ -246,18 +246,18 @@ def check_exceptions(module_deps: str, cfg: configparser.ConfigParser) -> list[s
     return errors
 
 
-def check_router_layers(modules: list[str], cfg: configparser.ConfigParser) -> list[str]:
-    c2, c3 = cfg["importlinter:contract:c2-router-flow"], cfg["importlinter:contract:c3-router-leaves"]
+def check_router_layers(entries: list[str], cfg: configparser.ConfigParser) -> list[str]:
+    """router 根目錄的模組與子套件（子套件涵蓋底下所有模組）都要出現在 C2 的 layers"""
+    c2 = cfg["importlinter:contract:c2-router-flow"]
     covered = {f"{c2['containers'].strip()}.{m.strip()}"
                for line in c2["layers"].splitlines() for m in line.split("|") if m.strip()}
-    covered |= {line.strip() for line in c3["source_modules"].splitlines() if line.strip()}
-    return [f"mac_ai.router.{m} 不在 C2 的 layers 或 C3 的 source_modules" for m in modules
+    return [f"mac_ai.router.{m} 不在 C2 的 layers" for m in entries
             if f"mac_ai.router.{m}" not in covered]
 
 
 ROUTER_DIR = ROOT / "mac_ai" / "router"
-ROUTER_MODULES = sorted(".".join(p.relative_to(ROUTER_DIR).with_suffix("").parts)
-                        for p in ROUTER_DIR.rglob("*.py") if p.stem != "__init__")  # 子套件內的模組寫成 intent.fast_path
+ROUTER_ENTRIES = sorted([p.stem for p in ROUTER_DIR.glob("*.py") if p.stem != "__init__"]
+                        + [p.parent.name for p in ROUTER_DIR.glob("*/__init__.py")])  # 根目錄模組＋子套件
 
 
 # ---------- 現有文件 ----------
@@ -294,8 +294,8 @@ def test_t10_exception_table_matches_importlinter():
 
 
 def test_t11_every_router_module_has_a_layer():
-    assert len(ROUTER_MODULES) > 20
-    assert check_router_layers(ROUTER_MODULES, _config()) == []
+    assert {"pipeline", "intent", "text"} <= set(ROUTER_ENTRIES)
+    assert check_router_layers(ROUTER_ENTRIES, _config()) == []
 
 
 # ---------- 正例與反例 ----------
@@ -414,5 +414,5 @@ def test_t10_counterexamples():
 
 
 def test_t11_counterexample():
-    assert check_router_layers([*ROUTER_MODULES, "new_module"], _config()) == [
-        "mac_ai.router.new_module 不在 C2 的 layers 或 C3 的 source_modules"]
+    assert check_router_layers([*ROUTER_ENTRIES, "new_module", "new_pkg"], _config()) == [
+        "mac_ai.router.new_module 不在 C2 的 layers", "mac_ai.router.new_pkg 不在 C2 的 layers"]
