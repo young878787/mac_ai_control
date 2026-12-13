@@ -6,7 +6,7 @@
 
 RAW_DIR 放在 repo 外面（例如 /tmp 底下）：原始回應每個約 300 KB，不入版控。
 請求格式與正式程式相同（直接呼叫 youtube_client 的 _innertube），所以 fixture 反映的就是產品實際會收到的回應。
-抓完要重跑 pytest（尤其是 tests/runtime/test_youtube_search.py 的 REAL 表與 tests/unit/test_youtube_client.py）：
+抓完要重跑 pytest（尤其是 tests/runtime/music/test_youtube_search.py 的 REAL 表與 tests/unit/web/test_youtube_client.py）：
 真實內容變了，某些決策（挑到哪支影片）可能跟著變，要先看過再改測試裡的預期值。
 新增搜尋字：加進 SLUGS（需要一般搜尋版再加進 WEB_SLUGS），然後 fetch、shrink。"""
 import argparse
@@ -27,7 +27,7 @@ FIXTURE_DIR = ROOT / "tests" / "fixtures" / "youtube"
 FETCH_TIMEOUT_S = 8.0
 FETCH_PAUSE_S = 0.35  # 兩次請求之間的間隔，不要連珠砲
 
-# 搜尋字 → slug（fixture 檔名 web_{slug}.json／ytm_{slug}.json；tests/support/youtube.py 的 QUERY 也是這張表）
+# 搜尋字 → slug（fixture 檔名 web_{slug}.json／ytm_{slug}.json；tests/support/fakes/youtube.py 的 QUERY 也是這張表）
 SLUGS: Dict[str, str] = {
     "晴天": "qingtian", "周杰倫的晴天": "jay_qingtian", "晴天 周杰倫": "qingtian_jay", "稻香": "daoxiang", "Shape of You": "shape_of_you",
     "告白氣球": "gaobai", "到香": "typo_daoxiang", "告白汽球": "typo_gaobai", "周杰論的晴天": "typo_jay_qingtian", "周杰倫": "jay_only",

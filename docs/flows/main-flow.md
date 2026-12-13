@@ -292,7 +292,7 @@ sequenceDiagram
     UiBus->>Back: parse_ui_message → CommandRouter.on_ui_message → 指令佇列
 ```
 
-- 合約（訊息型別、`expand` 原因、`narration` 場景、`task` 狀態）在 `desktop/shared/contract.js`，後端是來源，`tests/unit/test_ui_contract.py` 比對兩邊。
+- 合約（訊息型別、`expand` 原因、`narration` 場景、`task` 狀態）在 `desktop/shared/contract.js`，後端是來源，`tests/unit/repo/test_ui_contract.py` 比對兩邊。
 - 聊天室主動展開沒人理會時，由主程序每 0.5 秒的 `cw.tick()` 收回；`task` 事件在聊天室顯示任務狀態列，終態保留一段時間後移除。
 - 主程序把每則事件的收到時間與畫面套用時間寫進 `ui.jsonl`（`telemetry.js`），用 `run_id` 與後端的 latency／commands 紀錄對應。
 

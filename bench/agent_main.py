@@ -1,7 +1,7 @@
 """主測試 M-live／M-live-nocloud（計畫 docs/plans/active/v1_0_chat_agent.md §10.0；合併原 R3）。
 真的本機 mlx_vlm.server＋真的雲端（Agent 與 Chat），整條路由與真的 TaskRunner（真執行緒、真時鐘），在 dry-run 測試環境裡跑三案例：
 工具只記錄不執行、前景 App 用案例的 front 欄位（不讀真的 Mac）、web_answer 被記錄器接走（不連真的搜尋）、資料庫與記憶在暫存，不寫正式 data/。
-案例與 M-off 共用 tests/support/agent_main_cases.py。會產生費用（三案例一輪約 30 次雲端呼叫）。
+案例與 M-off 共用 tests/support/corpus/agent_main_cases.py。會產生費用（三案例一輪約 30 次雲端呼叫）。
 
     python bench/agent_main.py                 # 三案例各一次
     python bench/agent_main.py --repeat 2      # 各兩次（M2）
@@ -37,7 +37,7 @@ from mac_ai.router.macos import context  # noqa: E402
 from mac_ai.router.text import lexicon  # noqa: E402
 from mac_ai.router.web import search_client  # noqa: E402
 from mac_ai.router.llm.tools import TOOLS_SCHEMA, validate_tool_call  # noqa: E402
-from support.agent_main_cases import CASES, HARD, MODEL, Turn  # noqa: E402
+from support.corpus.agent_main_cases import CASES, HARD, MODEL, Turn  # noqa: E402
 from support.dry_run import dry_run  # noqa: E402
 
 WAIT_S = 90.0  # 單一觸發條件最多等這麼久

@@ -116,7 +116,7 @@ main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
 | 6 | `config` | 設定與常數 | 無 |
 
 - 規則寫在 `.importlinter`（import-linter，C1～C5：後端分層、router 套件分層、`local_tools`／`exec` 內部順序（C3a、C3b）、熱路徑不碰 IO、網路 client 只做網路與解析），本機與 CI 都會擋；函式內的 import 也算。
-- **新模組先決定層**；`router/` 的新模組放進對應的子套件；新的根目錄模組或子套件要加進 C2（`tests/unit/test_docs_flows.py` 會檢查）。例外與結構債見 [module-deps.md](docs/flows/module-deps.md)；新增或放寬契約、例外要先問使用者。
+- **新模組先決定層**；`router/` 的新模組放進對應的子套件；新的根目錄模組或子套件要加進 C2（`tests/unit/repo/test_docs_flows.py` 會檢查）。例外與結構債見 [module-deps.md](docs/flows/module-deps.md)；新增或放寬契約、例外要先問使用者。
 
 ## 桌面前端（`desktop/`）分層
 

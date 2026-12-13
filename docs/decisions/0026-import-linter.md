@@ -22,7 +22,7 @@
    | C4 | 熱路徑不碰 IO | forbidden | `fast_path`、`query_intent`、`domain`、`normalize`、`lexicon`、`stt.completeness`、`stt.endpoint`、`wake` 不得 import 5 個網路 client、`native`、`mac_ai.db`、`subprocess`、`sqlite3`、`socket`、`http` |
    | C5 | 網路 client 只做網路與解析 | forbidden | 5 個網路 client 不得 import `mac_ai.db`、`sqlite3`、`subprocess` |
 
-2. **現有違規列為例外**（`ignore_imports`，每條上一行寫原因），不改 Python 程式碼。現有 5 條（C1 1、C3 1、C4 3、C5 2 次）：`db.rebuild → router.music_prefs`、`catalog → actions`（函式內）、`fast_path → actions`、`fast_path → local_actions`、`youtube_client → music_prefs`。`fast_path` 的兩條是**棘輪**：不准再惡化，本次不重構。原因與還清條件記在 [module-deps.md](../flows/module-deps.md)，兩邊由 `tests/unit/test_docs_flows.py`（T10）檢查一致。
+2. **現有違規列為例外**（`ignore_imports`，每條上一行寫原因），不改 Python 程式碼。現有 5 條（C1 1、C3 1、C4 3、C5 2 次）：`db.rebuild → router.music_prefs`、`catalog → actions`（函式內）、`fast_path → actions`、`fast_path → local_actions`、`youtube_client → music_prefs`。`fast_path` 的兩條是**棘輪**：不准再惡化，本次不重構。原因與還清條件記在 [module-deps.md](../flows/module-deps.md)，兩邊由 `tests/unit/repo/test_docs_flows.py`（T10）檢查一致。
 3. **新增 router 模組必須加進 C2 或 C3**，否則不受約束（T11 檢查）。
 4. **分工**（補充 0025 第 1 條）：
    - import-linter：**模組依賴圖**（包含間接依賴與函式內的 import）。
@@ -34,7 +34,7 @@
 ## 後果
 
 - 本機 commit 前與 CI（`.github/workflows/lint.yml` 的 `import-linter` job）都會擋。
-- 例外的邊被忽略之後，沿著那條邊新增的依賴（例如 `actions` 裡新增的 import）不會被 C4 抓到。C4 是「不准再惡化」的棘輪，不是完整保證；熱路徑仍要靠行為測試（例如 `tests/unit/test_domain.py`）。
+- 例外的邊被忽略之後，沿著那條邊新增的依賴（例如 `actions` 裡新增的 import）不會被 C4 抓到。C4 是「不准再惡化」的棘輪，不是完整保證；熱路徑仍要靠行為測試（例如 `tests/unit/intent/test_domain.py`）。
 - 一個 import 可能同時違反好幾份契約（例如 `router.tools` import `assistant` 會經 `stt.completeness → fast_path` 同時打破 C1、C2、C3、C5），錯誤訊息會列出完整的 import 鏈。
 - 已知結構債（`fast_path` 頂層 import 執行層、`local_actions` 是最大的樞紐、`catalog` 的循環）只記錄在 module-deps.md，要處理得另開計畫。
 - 第 2 條的例外清單、`fast_path` 的結構債與 `catalog` 的循環已由 [0029](0029-deps-converge.md) 收斂。

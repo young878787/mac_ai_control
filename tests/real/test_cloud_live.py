@@ -21,7 +21,7 @@ from mac_ai.router.llm import cloud_client
 from mac_ai.router.web import search_client
 from mac_ai.router.intent.fast_path import FastPathMatcher
 from mac_ai.router.text.normalize import normalize_utterance
-from support.route_corpus import CORPUS
+from support.corpus.route_corpus import CORPUS
 
 pytestmark = pytest.mark.cloud
 CLAIM = re.compile(r"已(?:經)?(?:為你|幫你|替你|為您|幫您)?(?:鎖定|睡眠|關閉|關掉|開啟|打開|調整|調到|調暗|調亮|靜音|切換)")

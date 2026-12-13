@@ -1,6 +1,6 @@
 # flows 目錄：流程圖與結構圖的寫法規範
 
-`docs/flows/` 放「程式怎麼跑」（流程檔）與「模組怎麼依賴」（結構檔）。決策見 [0027](../decisions/0027-flow-docs.md)；文件分工見 [0016](../decisions/0016-docs-structure.md)。規範中能機械判斷的部分由 `tests/unit/test_docs_flows.py` 檢查（T1～T11，見最後一節），跟著 `pytest -m unit` 一起跑。
+`docs/flows/` 放「程式怎麼跑」（流程檔）與「模組怎麼依賴」（結構檔）。決策見 [0027](../decisions/0027-flow-docs.md)；文件分工見 [0016](../decisions/0016-docs-structure.md)。規範中能機械判斷的部分由 `tests/unit/repo/test_docs_flows.py` 檢查（T1～T11，見最後一節），跟著 `pytest -m unit` 一起跑。
 
 ## 檔案
 
@@ -81,7 +81,7 @@
 - 數值寫常數名，括號附目前的值，例如 `WAKE_SESSION_S`（60 秒）。這條只套用在新寫或改到的文字，舊文字改到時才換。
 - 寫成 `模組.名稱`（例如 `actions.run_tool`）的識別字必須真的存在於該模組的頂層，改名時一起改文件。
 
-## 6. 自動檢查（`tests/unit/test_docs_flows.py`）
+## 6. 自動檢查（`tests/unit/repo/test_docs_flows.py`）
 
 | # | 檢查 | 範圍 |
 |---|---|---|

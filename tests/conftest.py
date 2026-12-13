@@ -17,7 +17,7 @@ from mac_ai.router.llm import cloud_client
 from mac_ai.router.macos import context, native
 from mac_ai.router.text import lexicon, normalize
 from support.clock import Clock
-from support.cloud import KEY
+from support.fakes.cloud import KEY
 
 
 @pytest.fixture(autouse=True)
@@ -341,8 +341,11 @@ LAYERS = ("unit", "flow", "runtime")  # tests/ 下的分層目錄；real/ 另有
 
 
 def pytest_collection_modifyitems(items):
-    """依所在目錄自動加上層級 marker：pytest -m unit（快速回饋）、-m "unit or flow"…"""
+    """依所在目錄自動加上層級 marker：pytest -m unit（快速回饋）、-m "unit or flow"…
+    層級看 tests/ 底下的第一層目錄，所以 tests/unit/intent/ 這種子資料夾也算 unit"""
+    tests_dir = Path(__file__).resolve().parent
     for item in items:
-        layer = item.path.parent.name
+        parts = item.path.resolve().relative_to(tests_dir).parts if item.path.resolve().is_relative_to(tests_dir) else ()
+        layer = parts[0] if len(parts) > 1 else ""
         if layer in LAYERS:
             item.add_marker(getattr(pytest.mark, layer))

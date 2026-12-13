@@ -58,5 +58,5 @@
 - 新依賴：`alembic`（連帶 SQLAlchemy、Mako），只在 `ensure_schema` 載入；依賴列在 README 安裝行。
 - 「暫停」「下一首」在前景不是媒體 App 時，原本回報「目前的 App 不支援」，現在會控制 Safari 的背景音樂。
 - InnerTube 是非官方介面，YouTube 改版或擋請求時會失效；退回搜尋頁與離線 fixture 測試（`tests/fixtures/youtube/`）是對策。是否符合 YouTube 服務條款沒有逐條查證，目前用法是個人、本機、低頻率（有快取）。
-- 改 `youtube_client` 的接受規則或挑 MV 條件時，要先在 `tests/unit/test_youtube_client.py` 補真實 fixture 或衍生案例。
+- 改 `youtube_client` 的接受規則或挑 MV 條件時，要先在 `tests/unit/web/test_youtube_client.py` 補真實 fixture 或衍生案例。
 - 實機量測 R1～R5 已執行（見計畫書 §9）；人工驗收 H1～H4 由使用者判定通過、沒有實際執行；H5（STT 實機辨識歌名）尚未進行。計畫已於 2026-11-21 結案移到 `docs/plans/completed/`。

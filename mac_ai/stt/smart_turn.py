@@ -2,7 +2,7 @@
 
 輸入 16 kHz mono int16 PCM（整輪，超過 8 秒只取最後 8 秒，不足則在前面補零），輸出「這一輪已經講完」的機率。
 特徵是 Whisper 的 log-mel（80 bins、8 秒＝800 幀），用 numpy 實作，不需要 transformers；與
-`WhisperFeatureExtractor(chunk_length=8)` 的對照測試在 tests/unit/test_smart_turn.py。"""
+`WhisperFeatureExtractor(chunk_length=8)` 的對照測試在 tests/unit/stt/test_smart_turn.py。"""
 import time
 from collections import deque
 from functools import lru_cache

@@ -15,7 +15,7 @@ WATCH = "https://www.youtube.com/watch?v=l6a5D6yxqEU&list=RDl6a5D6yxqEU"
 SAFARI_PID = 777
 # 點歌（tabs、mclock）：fixture「晴天」與時鐘起點
 Y_QUERY = "晴天"
-Y_ID = "DYptgVvkVLQ"  # fixture「晴天」挑中的官方 MV（tests/runtime/test_youtube_search.py 的 REAL）
+Y_ID = "DYptgVvkVLQ"  # fixture「晴天」挑中的官方 MV（tests/runtime/music/test_youtube_search.py 的 REAL）
 Y_URL = f"https://www.youtube.com/watch?v={Y_ID}&list=RD{Y_ID}"
 T0 = 1_800_000_000.0
 DAY = 86400.0

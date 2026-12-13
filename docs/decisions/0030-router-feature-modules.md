@@ -6,7 +6,7 @@
 
 ## 背景
 
-`local_actions.py`（973 行）超過 [0028](0028-file-line-limit.md) 的 800 行上限。它和 `actions.py`（643 行）是按「LLM 看不看得到」分的，但可見性已經由 `TOOLS_SCHEMA`、`CLOUD_ONLY_TOOLS` 和 `validate_tool_call` 決定，和程式在哪個檔無關。結果兩個檔各混了好幾種功能。測試檔 `tests/flow/test_route_music.py`（1226 行）也超標，而且它測的正是這些功能。
+`local_actions.py`（973 行）超過 [0028](0028-file-line-limit.md) 的 800 行上限。它和 `actions.py`（643 行）是按「LLM 看不看得到」分的，但可見性已經由 `TOOLS_SCHEMA`、`CLOUD_ONLY_TOOLS` 和 `validate_tool_call` 決定，和程式在哪個檔無關。結果兩個檔各混了好幾種功能。測試檔 `tests/flow/music/test_route_music.py`（1226 行）也超標，而且它測的正是這些功能。
 
 ## 決定
 

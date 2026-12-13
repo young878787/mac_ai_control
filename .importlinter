@@ -25,7 +25,7 @@ ignore_imports =
 name = C2 router 套件分層
 type = layers
 containers = mac_ai.router
-# 子套件包含底下所有模組；新的根目錄模組或子套件一定要加進這裡（tests/unit/test_docs_flows.py T11 檢查）
+# 子套件包含底下所有模組；新的根目錄模組或子套件一定要加進這裡（tests/unit/repo/test_docs_flows.py T11 檢查）
 layers =
     pipeline
     task_runner

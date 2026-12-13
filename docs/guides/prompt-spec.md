@@ -228,7 +228,7 @@ user（附截圖）：
 - [ ] 本機 `SYSTEM_PROMPT`、`TOOLS_SCHEMA` 一個字都沒動。
 - [ ] 數量上限有程式檢查，不只靠模型自律。
 - [ ] 有檢查 `finish_reason`，`length` 不採用。
-- [ ] 離線測試通過：`pytest tests/unit/test_tools.py tests/unit/test_llm_client.py tests/unit/test_cloud_client.py tests/flow/test_route_slow.py tests/flow/test_route_cloud.py`，加上 `uvx --from ast-grep-cli@0.51.2 ast-grep scan`。
+- [ ] 離線測試通過：`pytest tests/unit/llm/test_tools.py tests/unit/llm/test_llm_client.py tests/unit/llm/test_cloud_client.py tests/flow/slow/test_route_slow.py tests/flow/slow/test_route_cloud.py`，加上 `uvx --from ast-grep-cli@0.51.2 ast-grep scan`。
 - [ ] 真模型跑過：本機 `pytest -m live -s`；雲端 `pytest -m cloud -s`（會產生費用）。做 A/B 比較時開 `config.CLOUD_NO_CACHE`。
 
 測試通過不代表模型答得對，輸出內容要另外看過。指令見 [testing.md](testing.md)。
