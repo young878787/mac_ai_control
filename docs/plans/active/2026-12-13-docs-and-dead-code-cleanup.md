@@ -41,16 +41,16 @@
 | D5 | [coding-style.md:59-60](../../guides/coding-style.md#L59-L60) 準 21 | `fast_path.answer_mode` 決定、窄規則 `_r_weather` | 規則在 `query_intent.answer_mode_of` 與 `query_intent._weather`；沒有 `_r_weather` |
 | D6 | [coding-style.md:67](../../guides/coding-style.md#L67) 準 22 | 雲端只回文字、而原句是會變的事實時，改執行 `web_answer` | 改由兩處負責：`cloud_lanes` 的 answer 線，以及 `agent_fallback` 補 `web_answer` |
 | D7 | [coding-style.md:81](../../guides/coding-style.md#L81) 常見修改「調雲端提示詞」 | 只動 `CLOUD_SYSTEM_PROMPT` | 背景規劃用 `AGENT_SYSTEM_PROMPT`（bench `agent_main.py`）；角色口吻用 `CHAT_SYSTEM_PROMPT`（bench `chat_prompt.py`，`web_answer.py` 也受影響） |
-| D8 | [testing.md:31](../../guides/testing.md#L31)、[:212](../../guides/testing.md#L212) | 基線是 2026-11-27 的 3412 passed；寫「5 個 skipped」 | 2026-12-13 是 4170 passed、6 skipped。第 6 個 skip 的原因實作時查清楚再寫 |
+| D8 | [testing.md:31](../../guides/testing.md#L31)、[:213](../../guides/testing.md#L213) | 基線是 2026-11-27 的 3412 passed；寫「5 個 skipped」 | 2026-12-13 是 4170 passed、6 skipped。第 6 個 skip 的原因實作時查清楚再寫 |
 | D9 | [testing.md:57](../../guides/testing.md#L57) | `answer_mode()`、`_r_weather`、`slow_path.execute_chat_only` | 改成現行名稱：`answer_mode_of`、`query_intent._weather`、`slow_path.chat_lane` |
 | D10 | main-flow.md E 章 | 工具名寫 `web_search` | 是 `web_search_or_open_url` |
-| D11 | main-flow.md E 章 | `chat.js` | 視窗在 `desktop/main/chat-window.js`；紀錄在 `renderer/chat/chat-app.js`、`domain/chat-log.js` |
+| D11 | main-flow.md E 章 | `chat.js` | 視窗在 `desktop/main/windows/chat-window.js`；紀錄在 `renderer/chat/chat-app.js`、`domain/chat-log.js` |
 | D12 | main-flow.md G 章的圖 | 節點寫「`_r_weather` 命中」 | 是 `classify_query` 判成天氣（`query_intent._weather`） |
 | D13 | main-flow.md 總覽圖 | Slow 直接連到 `run_tool` | 0039 起 Slow 也可能 `launch_agent` 交給背景任務；總覽圖補這條邊，以及否定守門的分支 |
 | D14 | slow-path.md D 章 | 「見 `task_runner` 與計畫 §3～§5」 | 改連 agent-tasks.md 的 L、M 章 |
-| D15 | [ARCHITECTURE.md:57](../../../ARCHITECTURE.md#L57) `cloud_client` 列 | 「XML 提示詞 `CLOUD_SYSTEM_PROMPT`」 | 改成三個提示詞（`AGENT_SYSTEM_PROMPT`、`CHAT_SYSTEM_PROMPT`、`CLOUD_VISION_SYSTEM_PROMPT`），加上 `agent_tools`／`agent_schemas` |
+| D15 | [ARCHITECTURE.md:66](../../../ARCHITECTURE.md#L66) `cloud_client` 列 | 「XML 提示詞 `CLOUD_SYSTEM_PROMPT`」 | 改成三個提示詞（`AGENT_SYSTEM_PROMPT`、`CHAT_SYSTEM_PROMPT`、`CLOUD_VISION_SYSTEM_PROMPT`），加上 `agent_tools`／`agent_schemas` |
 | D16 | [README.md:280-285](../../../README.md#L280-L285) 長尾回答表 | 「其他問句：雲端決定要不要上網查」 | 改成 0039 的說法：本機判斷不了才升級；會變的事實走 answer 線，其他交給背景 Agent |
-| D17 | [prompt-spec.md:12](../../guides/prompt-spec.md#L12)、[testing.md:94](../../guides/testing.md#L94) | 提示詞表有 `CLOUD_SYSTEM_PROMPT`；R4 寫「不動 `CLOUD_SYSTEM_PROMPT`」 | P3 刪掉後同步 |
+| D17 | [prompt-spec.md:12](../../guides/prompt-spec.md#L12)、[testing.md:95](../../guides/testing.md#L95) | 提示詞表有 `CLOUD_SYSTEM_PROMPT`；R4 寫「不動 `CLOUD_SYSTEM_PROMPT`」 | P3 刪掉後同步 |
 
 ### 2.3 新增流程圖（Q3 已同意）
 
@@ -67,11 +67,11 @@ main-flow 新增 **N. 桌面端事件流**：一張 `sequenceDiagram`，畫 `ui_
 
 | # | 位置 | 說明 |
 |---|---|---|
-| C1 | [native.py:125](../../../mac_ai/router/native.py#L125) `trusted()` | 產品程式沒有呼叫，連同 [dry_run.py:30](../../../tests/support/dry_run.py#L30) 替身表裡那一筆一起刪 |
-| C2 | [agent.py:179](../../../mac_ai/router/agent.py#L179)、[:216](../../../mac_ai/router/agent.py#L216) `ThinAgentFSM.plans` | 只寫不讀 |
-| C3 | [catalog.py:49](../../../mac_ai/router/catalog.py#L49)、[:54](../../../mac_ai/router/catalog.py#L54) `AppCatalog.scans` | 只寫不讀 |
-| C4 | [youtube_client.py:91](../../../mac_ai/router/youtube_client.py#L91)、[:414](../../../mac_ai/router/youtube_client.py#L414) `SearchResult.elapsed_s` | 只寫不讀 |
-| C5 | [agent.py:18](../../../mac_ai/router/agent.py#L18) `ToolSpec.readonly` | 來由：v1.0 計畫 §2.1 的登記表規格寫了 `{readonly, resources, display_ok, …}`，但實作沒有接上。<br/>現況：設成 True 的只有 `read_screen`、`web_answer`，和 `yield_to_replan` 完全重疊；「會改變狀態」的判斷一直用 `slow_path.STATE_TOOLS`（等於它的反面）。<br/>處理：刪欄位，11 個 `ToolSpec(...)` 去掉第一個參數 |
+| C1 | [native.py:125](../../../mac_ai/router/macos/native.py#L125) `trusted()` | 產品程式沒有呼叫，連同 [dry_run.py:35](../../../tests/support/dry_run.py#L35) 替身表裡那一筆一起刪 |
+| C2 | [agent.py:180](../../../mac_ai/router/background/agent.py#L180)、[:217](../../../mac_ai/router/background/agent.py#L217) `ThinAgentFSM.plans` | 只寫不讀 |
+| C3 | [catalog.py:49](../../../mac_ai/router/intent/catalog.py#L49)、[:54](../../../mac_ai/router/intent/catalog.py#L54) `AppCatalog.scans` | 只寫不讀 |
+| C4 | [youtube_client.py:91](../../../mac_ai/router/web/youtube_client.py#L91)、[:414](../../../mac_ai/router/web/youtube_client.py#L414) `SearchResult.elapsed_s` | 只寫不讀 |
+| C5 | [agent.py:19](../../../mac_ai/router/background/agent.py#L19) `ToolSpec.readonly` | 來由：v1.0 計畫 §2.1 的登記表規格寫了 `{readonly, resources, display_ok, …}`，但實作沒有接上。<br/>現況：設成 True 的只有 `read_screen`、`web_answer`，和 `yield_to_replan` 完全重疊；「會改變狀態」的判斷一直用 `slow_path.STATE_TOOLS`（等於它的反面）。<br/>處理：刪欄位，11 個 `ToolSpec(...)` 去掉第一個參數 |
 | C10 | `bench/agent_probe.py` | v1.0 R0 的一次性量測（使用者 2026-12-13 定：刪） |
 
 ### 3.2 保留
@@ -92,10 +92,10 @@ main-flow 新增 **N. 桌面端事件流**：一張 `sequenceDiagram`，畫 `ui_
 
 | 位置 | 內容 |
 |---|---|
-| [pipeline.py:59](../../../mac_ai/router/pipeline.py#L59)、[:67](../../../mac_ai/router/pipeline.py#L67) `_recover_slow_segment` | 狀態對應＋「⚠️ AI 服務無法使用（…），這句沒有處理：「…」」 |
+| [pipeline.py:63](../../../mac_ai/router/pipeline.py#L63)、[:71](../../../mac_ai/router/pipeline.py#L71) `_recover_slow_segment` | 狀態對應＋「⚠️ AI 服務無法使用（…），這句沒有處理：「…」」 |
 | [pipeline.py:96-99](../../../mac_ai/router/pipeline.py#L96-L99) `_escalate_to_llm` 的 slow 分支 | 同一句訊息、同一個狀態對應 |
 | [pipeline.py:113-116](../../../mac_ai/router/pipeline.py#L113-L116) `_escalate_to_llm` 的本機 0 筆分支 | 同一個狀態對應（訊息不同，是「找不到」） |
-| [screen_tools.py:135](../../../mac_ai/router/screen_tools.py#L135) 本機 VL | 同一個狀態對應（訊息不同，是「AI 無法辨識畫面」） |
+| [screen_tools.py:135](../../../mac_ai/router/exec/screen_tools.py#L135) 本機 VL | 同一個狀態對應（訊息不同，是「AI 無法辨識畫面」） |
 
 收斂方式（不新增模組）：
 - `llm_client.error_status(e)`：`LLMUnavailable` 對應 `llm_unavailable`，其他對應 `llm_error`。狀態字串的對應只在這裡定義一次（`assistant._FAILED_STEP_STATUS` 讀的就是這兩個值）；4 處都改呼叫它。
@@ -157,13 +157,13 @@ main-flow 新增 **N. 桌面端事件流**：一張 `sequenceDiagram`，畫 `ui_
 
 | # | 項目 | 指令 | 通過標準 | 失敗時 |
 |---|---|---|---|---|
-| A1 | 文件規範與索引 | `pytest tests/unit/test_docs_flows.py tests/unit/test_docs_index.py` | 0 failed | 修文件，不改測試 |
+| A1 | 文件規範與索引 | `pytest tests/unit/repo/test_docs_flows.py tests/unit/repo/test_docs_index.py` | 0 failed | 修文件，不改測試 |
 | A2 | 離線全部＋靜態檢查 | `pytest`、`uvx ruff@0.17.6 check .`、`uvx --from ast-grep-cli@0.51.2 ast-grep scan`、`uvx --from import-linter==2.16 --with grimp==3.19 lint-imports`、`python3 scripts/check_file_lines.py`；改到 desktop 時加 `cd desktop && node --test && npm run typecheck && npm run lint` | `pytest` 只允許已知的 xasr teardown 1 error，0 failed；P1～P3 passed 數維持 4170（只增不減，除非刪測試並說明）；lint 全部 0 違規 | 停下回報，不 commit |
 | A3 | 刪除沒有殘留 | 依序檢查：<br/>• `git grep -nw -e trusted -e scans -- mac_ai tests/support`<br/>• `git grep -n 'readonly' -- mac_ai`<br/>• `git grep -n agent_probe -- ':!docs/plans/completed'`<br/>• `git grep -n '\.plans' -- mac_ai`<br/>• `elapsed_s` 只剩 tasks／companion 看板與 bench | 沒有指向被刪對象的引用 | 補刪 |
 | A4 | 死碼再掃 | 重跑 §1 的 vulture 與引用腳本 | C1～C5 不再出現，沒有新增項目 | 回報 |
-| A5 | 回答提示詞離線 | `pytest tests/unit/test_web_answer_prompt.py tests/unit/test_cloud_client.py tests/flow/test_route_web_answer.py` | 0 failed；回答那次的 request：不帶 `tools`、system 逐字等於 `CHAT_SYSTEM_PROMPT`；`is_no_answer` 正反例都過；`git grep CLOUD_SYSTEM_PROMPT -- mac_ai tests bench docs/guides ARCHITECTURE.md README.md` 0 筆 | 修程式 |
+| A5 | 回答提示詞離線 | `pytest tests/unit/llm/test_web_answer_prompt.py tests/unit/llm/test_cloud_client.py tests/flow/answer/test_route_web_answer.py` | 0 failed；回答那次的 request：不帶 `tools`、system 逐字等於 `CHAT_SYSTEM_PROMPT`；`is_no_answer` 正反例都過；`git grep CLOUD_SYSTEM_PROMPT -- mac_ai tests bench docs/guides ARCHITECTURE.md README.md` 0 筆 | 修程式 |
 | A6 | 文件識別字 | 重跑文件識別字腳本 | 只剩外部名詞（`SFSpeechRecognizer`、`win_amd64`、`run_name`、`run_path`）與規範範例（`FastPath`、`WeatherApi`、`set_brightness`） | 修文件 |
-| A7 | 錯誤處理收斂 | `git grep -n 'llm_unavailable" if' -- mac_ai`；`pytest tests/flow/test_route_slow.py tests/flow/test_route_find.py tests/flow/test_route_screen.py tests/flow/test_route_web_answer.py` | 狀態對應只剩 `llm_client.error_status` 一處；測試 0 failed（訊息與狀態逐字不變） | 修程式 |
+| A7 | 錯誤處理收斂 | `git grep -n 'llm_unavailable" if' -- mac_ai`；`pytest tests/flow/slow/test_route_slow.py tests/flow/answer/test_route_find.py tests/flow/front/test_route_screen.py tests/flow/answer/test_route_web_answer.py` | 狀態對應只剩 `llm_client.error_status` 一處；測試 0 failed（訊息與狀態逐字不變） | 修程式 |
 
 ### 5.2 真實環境（會產生費用，跑前先告知）
 
