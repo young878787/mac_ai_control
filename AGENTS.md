@@ -35,7 +35,7 @@ cd desktop && node --test && npm run typecheck
 uvx ruff@0.17.6 check . && (cd desktop && npm run lint)   # lint，CI（.github/workflows/lint.yml）也跑
 uvx --from ast-grep-cli@0.51.2 ast-grep test && uvx --from ast-grep-cli@0.51.2 ast-grep scan   # 專案規則，在 repo 根目錄跑
 uvx --from import-linter==2.16 --with grimp==3.19 lint-imports   # 依賴契約，在 repo 根目錄跑
-python3 scripts/check_file_lines.py   # 程式檔行數上限 800，在 repo 根目錄跑
+python3 scripts/check_file_lines.py   # 程式檔行數上限 800、單一資料夾程式檔上限 9，在 repo 根目錄跑
 python main.py --text 打開小算盤   # 不起服務直接跑一句
 ```
 
@@ -61,6 +61,7 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 16. 後端依賴只能往下：`.importlinter` 的 C1～C5（分層、router 套件分層與 `local_tools`／`exec` 內部順序、熱路徑不碰 IO、網路 client 不碰資料庫與子程序，函式內 import 也算）。新模組先決定放哪個子套件（層），router 新的根目錄模組或子套件加進 C2；新增 `ignore_imports` 或放寬契約先問使用者，依賴消失就刪例外並同步 `module-deps.md`。（0026）〔擋：`contract:C1`～`contract:C5`（C3 分成 C3a、C3b）〕
 17. 程式檔（含測試）不超過 800 行（`scripts/check_file_lines.py`）。超過時依職責拆到既有模組；需要新模組先向使用者提計畫，確認後再拆；不得調高上限或加排除。（0028）〔擋：`script:scripts/check_file_lines.py`〕
 18. 桌面角色的前端（`renderer/`、`domain/`、`dev/`）不寫死模型：模型裡的名稱只從解析後的 rig 拿，模型差異寫在 `desktop/rig/`（契約或 profile），不出現特定模型的名字。（0033、0034）〔擋：`eslint:model-agnostic`、`test:desktop/test/lint/model-agnostic.test.js`〕
+19. 單一資料夾直接底下的程式檔（含測試）不超過 9 個（`scripts/check_file_lines.py`；子資料夾、`__init__.py`、`conftest.py`、`mac_ai/db/migrations/versions/` 不算）。超過時依用途分到子資料夾；新增 `mac_ai/` 子套件先向使用者提計畫（屬於哪一層、名稱、`.importlinter` 位置），確認後再拆；不得調高上限或加排除。（0041）〔擋：`script:scripts/check_file_lines.py`、`test:tests/unit/repo/test_check_file_lines.py`〕
 
 ## 不要碰
 

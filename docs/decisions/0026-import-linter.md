@@ -1,6 +1,6 @@
 # 0026 import-linter：Python 模組依賴契約
 
-- 狀態：採用
+- 狀態：採用（C2、C3 被 [0041](0041-dir-file-limit.md) 修改：router 分成子套件，C2 改成套件分層，C3 改成 C3a、C3b 兩個子套件內部的順序）
 - 日期：2026-11-26
 - 來源：[計畫書](../plans/completed/2026-11-26-import-linter-flows.md) §2、§3；使用者 2026-11-26 的決定
 

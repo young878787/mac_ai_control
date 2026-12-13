@@ -1,6 +1,6 @@
 # 0030 router 的執行器依功能分模組
 
-- 狀態：採用
+- 狀態：採用（模組位置被 [0041](0041-dir-file-limit.md) 修改：`local_actions` 與 `*_tools` 搬進 `router/local_tools/`、`router/exec/`）
 - 日期：2026-11-26
 - 來源：[盤點計畫](../plans/completed/2026-11-26-router-split-inventory.md) §10、§11；使用者 2026-11-26 確認 E1～E6，並要求「依照現有分類拆分」
 

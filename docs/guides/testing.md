@@ -20,7 +20,7 @@ cd desktop && npm run lint                # ESLint＋自訂規則（eslint-rules
 uvx --from ast-grep-cli@0.51.2 ast-grep test   # Python 專案規則（rules/）的 valid／invalid 案例；改了規則才需要，CI 每次都跑
 uvx --from ast-grep-cli@0.51.2 ast-grep scan   # 專案規則掃描（repo 根目錄執行；規則與依據見 ADR 0025）
 uvx --from import-linter==2.16 --with grimp==3.19 lint-imports   # 模組依賴契約 C1～C5（repo 根目錄執行，讀 .importlinter；見 ADR 0026）
-python3 scripts/check_file_lines.py   # 程式檔（含測試）行數上限 800（repo 根目錄執行；見 ADR 0028）
+python3 scripts/check_file_lines.py   # 程式檔（含測試）行數上限 800、單一資料夾程式檔上限 9（repo 根目錄執行；見 ADR 0028、0041）
 python main.py --text 打開小算盤           # 不啟動服務、不檢查喚醒詞，直接跑一句（改路由後的最快實測方式；點歌句會真的搜尋並開 Safari，並寫專案的 data/music.sqlite3）
 python main.py [--no-stt] [--ui] [--device N]
 python build_vocab.py                     # 改 vocab/lexicon.json 後重產 stt_hints／userdict（main.py 啟動時也會自動跑）
@@ -71,6 +71,7 @@ Fast Path 與正規化的改動，flow 層的整條路由都會跑到，所以 L
 | `ui_bus.py`、UI 協定 | `tests/unit/repo/test_ui_contract.py tests/runtime/test_ui_bus.py`＋`node --test test/lint/ipc-channels.test.js test/app/protocol.test.js` | `ui_demo.py --chat-test` |
 | `services.py`、`main.py`、`config.py` 的 `STT_ENGINE`／`XASR_*` | `tests/runtime/test_services.py tests/runtime/test_main.py`（含引擎選擇、非 macOS 拒絕 macos、monkeypatch `sys.platform='win32'` 的預設引擎） | `python main.py --stt-engine xasr` 能起、`/health` 回 `engine: xasr`、Ctrl+C 收乾淨（需 `AI_models/x-asr-zh-tw-native-itn/`） |
 | `scripts/acceptance.py` | `tests/unit/repo/test_acceptance.py` | — |
+| `scripts/check_file_lines.py` | `tests/unit/repo/test_check_file_lines.py`＋`python3 scripts/check_file_lines.py` | — |
 | `docs/flows/`、`.importlinter`、新增或改名 `mac_ai/` 的模組與函式 | `tests/unit/repo/test_docs_flows.py`（流程圖規範、文件識別字、例外表與 router 模組分層）＋`lint-imports` | GitHub 或 VS Code 預覽 Mermaid 能渲染 |
 | `AGENTS.md`、`docs/decisions/`（含索引 `README.md`）、`docs/guides/` | `tests/unit/repo/test_docs_index.py`（索引與 ADR 一致、〔擋：…〕與強制方式引用存在、文件裡的 repo 路徑與連結存在） | — |
 | `desktop/` 任一檔 | `cd desktop && node --test test/<同名或相關>.test.js` | 見下一節 |
@@ -199,7 +200,7 @@ STT 語音實機沒有自動測試，M1～M3、W2 只能由你操作確認。Win
 ## 測試規範
 
 - **測試分層**（`tests/`，依目錄自動加 marker）：`unit/`（單一模組、全假物件）→ `flow/`（`process_voice_command` 整條路由）→ `runtime/`（真的執行緒、socket、子程序、osacompile）→ `real/`（live／cloud／app 實測，預設不跑）。新測試放在能測到它的最低一層；同一主題集中在一個檔案，不要另開檔。
-- **共用假物件放 `tests/support/`，不要在測試檔裡再寫一份**：`llm.py`（`tc()` 組 tool_call、`FakeLLM` 依序／plan＋chat／依原句回覆並記錄 calls／plans／chats／texts、`forbid_llm`、`llm_always`）、`expect.py`（預期指令 `APP`／`VOL`／`SEARCH`… 與 `fast_matches`）、`clock.py`（假時鐘，conftest 的 `clock` fixture）、`typo_corpus.py`／`route_corpus.py`（語料）、`stt.py`／`endpoint.py`／`screen.py`（假 STT server、端點模擬器、螢幕環境）、`real.py`（被 conftest 換掉前的真函式）、`cloud.py`（測試用金鑰）與 `cloud_script.py`（假雲端劇本 `Script`：依 system 分流 Agent 與 Chat 的回覆）、`tasks.py`（`ManualRunner`：不起執行緒、由測試逐步推進的 `TaskRunner`）、`agent_main_cases.py`（Agent 主測試三案例，M-off 與 `bench/agent_main.py` 共用；改案例要先列給使用者確認）、`music.py`／`weather.py`／`web.py`／`youtube.py`（各功能的假環境與 fixture，見上方對照表）、`dry_run.py`（dry-run 測試環境：模型與路由是真的，工具換成記錄器、`subprocess`／`proc._run`／`native` 一律擋下，資料庫與紀錄檔用暫存資料夾；`bench/companion_chat.py` 用它跑真模型，測試 `tests/unit/exec/test_dry_run.py`）。conftest 的 `sh` 用 `sh.fail(指令)` 讓指定指令失敗。
+- **共用假物件放 `tests/support/`，不要在測試檔裡再寫一份**（假的外部依賴在 `fakes/`，語料在 `corpus/`，其餘在根目錄）：`fakes/llm.py`（`tc()` 組 tool_call、`FakeLLM` 依序／plan＋chat／依原句回覆並記錄 calls／plans／chats／texts、`forbid_llm`、`llm_always`）、`expect.py`（預期指令 `APP`／`VOL`／`SEARCH`… 與 `fast_matches`）、`clock.py`（假時鐘，conftest 的 `clock` fixture）、`corpus/typo_corpus.py`／`corpus/route_corpus.py`（語料）、`stt.py`／`endpoint.py`／`fakes/screen.py`（假 STT server、端點模擬器、螢幕環境）、`real.py`（被 conftest 換掉前的真函式）、`fakes/cloud.py`（測試用金鑰）與 `fakes/cloud_script.py`（假雲端劇本 `Script`：依 system 分流 Agent 與 Chat 的回覆）、`tasks.py`（`ManualRunner`：不起執行緒、由測試逐步推進的 `TaskRunner`）、`corpus/agent_main_cases.py`（Agent 主測試三案例，M-off 與 `bench/agent_main.py` 共用；改案例要先列給使用者確認）、`music.py`／`fakes/weather.py`／`fakes/web.py`／`fakes/youtube.py`（各功能的假環境與 fixture，見上方對照表）、`dry_run.py`（dry-run 測試環境：模型與路由是真的，工具換成記錄器、`subprocess`／`proc._run`／`native` 一律擋下，資料庫與紀錄檔用暫存資料夾；`bench/companion_chat.py` 用它跑真模型，測試 `tests/unit/exec/test_dry_run.py`）。conftest 的 `sh` 用 `sh.fail(指令)` 讓指定指令失敗。
 - 離線測試是預設且必須通過；`tests/conftest.py` 已經：重設 LLM 熔斷、**讓 `urllib.request.urlopen` 預設拋錯**（不會誤打本機 server）、把已安裝 App 清單固定為空、把 `normalize`／`latency`／`commands` 三種 log 導到暫存目錄（測試不得寫進專案的 `logs/`）。
 - 需要的假環境用現成 fixture：`sh`（記錄 `subprocess.run`）、`find_env`（假家目錄＋假 `mdfind`）、`installed_apps`、`projects`、`front`（假的前景 App 與網站；預設是「讀不到」）。**測試不得依賴這台電腦裝了哪些 App，也不得真的執行 `open`／`osascript`／`mdfind`。**
 - 時間相關邏輯（喚醒會話、選擇清單 TTL、端點偵測）用注入的時鐘測，不要 `sleep`。
