@@ -280,11 +280,11 @@ python main.py --stt-engine xasr  # 語音辨識改用備用引擎 X-ASR（見�
 | 說法 | 結果 |
 |---|---|
 | 周杰倫是誰／查一下周杰倫是誰／搜尋周杰倫是誰／台積電股價／全聯營業到幾點／最近有什麼新聞 | Fast Path 直接判斷，不經規劃：搜尋後由雲端依摘錄回答 1～2 句，結尾問「要打開來源嗎？」 |
-| 其他問句（Python 是什麼…） | 雲端決定要不要上網查；雲端只用文字回答會變的事實時，改成上網查證 |
+| 其他問句（Python 是什麼…） | 本機 AI 判斷不了才上雲端：會變的事實直接上網查證後回答；其他由前景聊天回話，需要動手或查資料的交給背景小幫手（[0037](docs/decisions/0037-three-tier-routing.md)、[0039](docs/decisions/0039-chat-agent-dual-track.md)） |
 | 好／要／打開來源（回答後 60 秒內，整句只有這樣） | 開第一筆來源網頁 |
 | 在 Google 搜尋周杰倫是誰／上網查台積電股價／幫我上網看一下… | 明說要看畫面，照舊開網頁 |
 
-搜尋、雲端或摘錄裡沒有答案時，退回開 Google 搜尋頁並回 ⚠️，不謊稱查到。只有 `AI_API_KEY`、沒有 `BRAVE_API_KEY` 時，會變的事實開 Google 搜尋頁並回 ⚠️（終端機提醒缺 `BRAVE_API_KEY`）；兩把都沒有時跟以前一樣（查／搜尋開頭的開 Google，其他交給本機 AI）。搜尋摘錄只放在記憶體：不寫紀錄、不存資料庫（Brave 條款）。決策見 [0022](docs/decisions/0022-web-answer.md)、[0023](docs/decisions/0023-query-routing.md)。
+搜尋、雲端或摘錄裡沒有答案時，退回開 Google 搜尋頁並回 ⚠️，不謊稱查到。只有 `AI_API_KEY`、沒有 `BRAVE_API_KEY` 時，會變的事實開 Google 搜尋頁並回 ⚠️（終端機提醒缺 `BRAVE_API_KEY`）；沒有 `AI_API_KEY` 時（不論有沒有 `BRAVE_API_KEY`）跟以前一樣（查／搜尋開頭的開 Google，其他交給本機 AI）。搜尋摘錄只放在記憶體：不寫紀錄、不存資料庫（Brave 條款）。決策見 [0022](docs/decisions/0022-web-answer.md)、[0023](docs/decisions/0023-query-routing.md)。
 
 ## 桌面角色
 
@@ -436,14 +436,12 @@ GitHub Actions（`.github/workflows/lint.yml`）在 push 與 PR 時跑上面這�
 | `mac_ai/services.py` | 背景服務的啟動、就緒檢查與關閉 |
 | `mac_ai/wake.py` | 喚醒詞閘門與會話 |
 | `mac_ai/ui_bus.py` | 桌面角色的事件匯流排（本機 WebSocket） |
-| `mac_ai/router/` | 路由與執行。流程：`normalize.py` 正規化 → `pipeline.py` 切句並依序走 `fast_path.py`（只比對、不執行）或 `slow_path.py`（本機 LLM 先，需要時才上雲端；`cloud_client.py`、`llm_client.py`、`memory.py`）→ `actions.py` 分派工具 |
-| 〃 工具 | 依功能分在 `system_tools.py`、`browser_tools.py`、`front_tools.py`、`screen_tools.py`、`find_tools.py`、`music_tools.py`、`answer_tools.py`、`chat_tools.py`；本機工具由 `local_actions.py` 登錄，`exec_context.py` 是同一句共用的執行狀態 |
-| 〃 判斷與資料 | 找東西的範圍判斷 `domain.py`＋`action_plan.py`、查詢分類 `query_intent.py`、App／專案目錄 `catalog.py`、選擇清單 `choices.py`、前景讀取 `context.py`、底層操作 `native.py`；外部服務 `youtube_client.py`、`weather_client.py`、`search_client.py`（來源追問 `sources.py`）；偏好 `music_prefs.py`、`weather_prefs.py`、`search_prefs.py`、`profile_store.py`（居住地） |
+| `mac_ai/router/` | 路由、規劃、執行與背景任務：正規化 → 切句 → Fast Path 比對（只比對、不執行）→ 執行；沒命中的交給 Slow Path（本機 LLM 先，需要時才上雲端，動作交給背景 Agent）。各模組的職責見 [ARCHITECTURE.md](ARCHITECTURE.md)「模組職責」，依賴與分層見 [docs/flows/module-deps.md](docs/flows/module-deps.md) |
 | `mac_ai/db/` | 偏好資料庫（`data/music.sqlite3`，點歌、天氣常問縣市、常搜名詞共用）的建立、備份與升級（Alembic migration）、從事件重算詞表（`rebuild.py`） |
-| `mac_ai/stt/` | 麥克風收音（`mic.py`）、STT WebSocket 用戶端（`client.py`）、神經網路 VAD（`vad.py`）、端點偵測（`endpoint.py`、`completeness.py`）、計時紀錄（`latency_log.py`）；備用辨識引擎的伺服器（`xasr_server.py`）與熱詞編碼（`xasr_hotwords.py`） |
+| `mac_ai/stt/` | 麥克風收音（`mic.py`）、STT WebSocket 用戶端（`client.py`）、神經網路 VAD（`vad.py`）、端點偵測（`endpoint.py`、`completeness.py`、選用的 `smart_turn.py`）、計時紀錄（`latency_log.py`）；備用辨識引擎的伺服器（`xasr_server.py`）與熱詞編碼（`xasr_hotwords.py`） |
 | `desktop/` | 桌面角色（Electron），依行程與層次分目錄：`main/`（視窗、匯流排連線、IPC）、`preload/`、`domain/`（角色狀態機、注意力導演、聊天室紀錄、幀率閘門，純邏輯）、`rig/`（模型資料）、`shared/`（與後端的合約）、`renderer/`（`engine/` 渲染、`animation/` 程序動畫、`role/` 與 `chat/` 畫面）、`dev/`（量測）；分層規則見 [ARCHITECTURE.md](ARCHITECTURE.md) |
 | `scripts/` | 端點偵測的測試語料產生、bench、真人錄音；桌面角色的示範（`ui_demo.py`）與量測（`ui_perf.py`、`ui_motion.py`）；自動驗收的量化與比較（`acceptance.py`）；紀錄檢視（`log_view.py`）；行數檢查（`check_file_lines.py`）；YouTube 測試資料重抓（`capture_youtube_fixtures.py`） |
-| `bench/` | 測試語料（`synth/` 可重新產生、不入版控，`human/manifest.csv` 是真人錄音清單）與延遲量測腳本（`routing_latency.py`、`web_answer.py`、`web_answer_latency.py`） |
+| `bench/` | 測試語料（`synth/` 可重新產生、不入版控，`human/manifest.csv` 是真人錄音清單）與實測腳本：延遲（`routing_latency.py`、`web_answer_latency.py`）、長尾回答（`web_answer.py`）、背景 Agent 與前景 Chat（`agent_main.py`、`chat_prompt.py`、`companion_chat.py`）；用法見 [docs/guides/testing.md](docs/guides/testing.md) |
 | `vocab/lexicon.json` | 喚醒詞、App 名稱、指令詞、常見誤辨識對照（單一來源） |
 | `vocab/stt_hints.txt` | 由 `build_vocab.py` 產生，餵給語音辨識當提示詞 |
 | `rules/`、`rule-tests/`、`sgconfig.yml` | ast-grep 專案規則與其測試案例 |

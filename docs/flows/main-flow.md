@@ -16,7 +16,7 @@ flowchart TD
     Worker -- "dict" --> Choice["process_choice → pick_choice"]
     ProcessVoice --> Norm["normalize_utterance"] --> Split["split_clauses"] --> Match{"逐子句<br/>FastPathMatcher.match"}
     Match -- "命中" --> Fast["fast 步驟 → pipeline._run_match → run_tool"]
-    Match -- "未命中" --> Slow["slow 段 → execute_slow_path_llm<br/>本機 LLM 先，needs_cloud 才上雲端"]
+    Match -- "未命中" --> Slow["slow 段 → execute_slow_path_llm<br/>本機 LLM 先，needs_cloud 才上雲端<br/>動作交給背景 Agent（agent-tasks.md）"]
     Fast -- "find_file 0 筆且沒有本機證據" --> Escalate["轉交：瀏覽器在前景 → context_search<br/>否則 Slow Path local_miss"]
     Fast --> Run["actions.run_tool → _dispatch"]
     Slow --> Run
@@ -80,7 +80,8 @@ flowchart TD
     Blocked -- "沒有" --> Rest["繼續比對：問句守門 → 其他 _r_* 規則"]
     Blocked -- "有" --> ToSlow["match 回 None → 併進 slow 段"]
     ToSlow --> Guard{"intent_guard（見 slow-path.md D）"}
-    Guard -- "reference：被擋的都是用時間詞指稱對象的請求" --> AgentRef[["有雲端且有 runner：launch_agent（opening）<br/>跳過本機 LLM"]]
+    Guard -- "reference 且有雲端＋runner：被擋的都是用時間詞指稱對象的請求" --> AgentRef[["launch_agent（opening）<br/>跳過本機 LLM"]]
+    Guard -- "reference 但沒有雲端或 runner" --> G1
     Guard -- "no_action" --> G1["💬 G1：有雲端只聊天，沒有雲端回 NO_ACTION_REPLY<br/>不呼叫本機 LLM、不執行工具"]
 ```
 
@@ -96,6 +97,7 @@ flowchart TD
    - → `_r_front`（「播放」「暫停」「下一首」這類整句說法先比對）→ `_r_music_feedback`（換一首、我喜歡這首）→ `_r_music`（點歌，比對**原句**，不是 canonicalize 後的）→ `_r_tab` → `_r_project` → `_r_volume`（絕對值與相對的 `volume_step`）→ `_r_mute` → `_r_brightness` → `_r_dark` → `_r_lock`
    - → `_r_find`（`classify_query(stage="find")`）→ `_r_pick` → `_r_site` → `_r_app` → `_r_front_degree`（第一個命中的規則勝出）
    - 例外：有進行中的任務（`runner.tm.active()`，`origin="chat"` 的要排出步驟後才算）、整句只有一個子句、而且 `query_intent.task_intent` 認得是好了沒／算了 → 不跑 `match()`，成一個 task 步驟（任務控制，見下面 4）。
+   - 例外：長尾回答後的待決來源在每句開頭 `sources.STORE.take()` 取走。這句只有一個子句、而且 `sources.is_yes` 認得是肯定回答 → 不跑 `match()`，直接 `open_source`（見 H）。
    - 例外：天氣冷啟動的待答在每句開頭 `weather_followup.STORE.take()` 取走。這句只有一個子句、而且 `parse_city_reply` 認得是縣市回答 → 不跑 `match()`，直接 `get_weather`（見 G）。
    - 命中 → `("fast", [子句], Match)`，各自成一步；未命中 → 併進前一個 slow 段（連續的才合併），否則新開 slow 段。
 4. 建立 `ExecContext`（整句共用、不跨語句），依說話順序跑每一段：
@@ -104,7 +106,7 @@ flowchart TD
        - 前景是瀏覽器 → `context_search`（不問模型）
        - 否則 → `execute_slow_path_llm(local_miss=…)`（本機 LLM 先，需要時才上雲端，見 D）；LLMError → `local_miss_reply`
      - `remember_home`（「我住 X」，已在背景記下居住地）→ `ctx.escalate`（kind chat）→ `slow_path.chat_lane`：同一步只聊天，不帶工具（見 G）
-     - `web_answer` 兩把金鑰都沒有 → `ctx.escalate`（kind slow）→ `_escalate_to_llm` 用 `match(answer=False)` 重比：命中就走舊路線（開網頁、找檔案），沒命中交給本機 Slow Path
+     - `web_answer` 沒有雲端（不論有沒有搜尋金鑰）→ `ctx.escalate`（kind slow）→ `_escalate_to_llm` 用 `match(answer=False)` 重比：命中就走舊路線（開網頁、找檔案），沒命中交給本機 Slow Path
    - **task** → `pipeline._task_control`：status → `chat_lane("status", board)`（Chat 照看板實際狀態說，失敗回 `TASK_STATUS_REPLY`）；cancel → `TaskManager.cancel(最新的進行中任務)`（下一次 tick 前生效，做完的不復原）→ `chat_lane("cancelled")`（失敗回 `TASK_CANCEL_REPLY`）。不呼叫 Agent、不執行任何電腦操作。
    - **slow** → `execute_slow_path_llm`（送原句，不是 canonicalize 後的）：本機 LLM 先規劃並執行，`needs_cloud` 成立才上雲端，雲端不能再用這一句前面 Fast 步驟與本機用過的工具；沒有雲端時回錯誤，不改用本機模型聊天（見 D，[0037](../decisions/0037-three-tier-routing.md)）
      - LLMError → `_recover_slow_segment`：`match(candidates=True)` 有候選才執行，否則回「AI 無法使用」
@@ -120,15 +122,16 @@ flowchart TD
 `actions.run_tool` → `_dispatch`（記 `exec_ms`、`ctx.results`、`ctx.calls`）
 
 - `control_mac_app` 開瀏覽器或編輯器 → 記下 `last_browser`／`last_editor`，成功時重置前景快取；失敗 → `ctx.failed`。
-- `web_search`／`browser_tab`／`open_project`／`read_screen`：前置失敗就 ⏭️ 略過；對象依序是明說 → 同句剛開 → 前景 → 預設。
-- `LOCAL_TOOLS`（`open_folder`、`find_file`、`federated_search`、`pick_choice`、`context_search`、`front_action`、`play_media`、`music_replace`、`music_feedback`、`music_top`、`get_weather`、`remember_home`、`volume_step`、`keep_awake`）→ 依功能在 `find_tools`、`front_tools`、`music_tools`、`answer_tools`、`system_tools`（由 `local_actions` 登錄）。
+- `web_search_or_open_url`／`browser_tab`／`open_project`／`read_screen`：前置失敗就 ⏭️ 略過；對象依序是明說 → 同句剛開 → 前景 → 預設。
+- `LOCAL_TOOLS`（`open_folder`、`find_file`、`federated_search`、`pick_choice`、`context_search`、`front_action`、`play_media`、`music_replace`、`music_feedback`、`music_top`、`get_weather`、`remember_home`、`web_answer`、`open_source`、`volume_step`、`keep_awake`）→ 依功能在 `find_tools`、`front_tools`、`music_tools`、`answer_tools`、`system_tools`（由 `local_actions` 登錄）。
 - `front_action` → `native.py`（視窗、選單、按鈕、App 指令；最後才送按鍵，送前重讀前景 pid）。
 - `read_screen` → `screencapture`；由雲端規劃（雲端路線）且 `CLOUD_VISION_ENABLED` 時，看圖走雲端；本機規劃或補救的 `read_screen` 用本機 VL。
 
 結果 → result 事件 →（`--ui`）`ui_bus` WebSocket :8766 → `desktop/main/`（`bus.js` 是唯一持有連線與 token 的地方）：
 
 - 角色視窗：Electron＋Live2D＋泡泡；有 expand 時，泡泡只顯示「詳細內容在對話視窗」。
-- `chat.js`：紀錄只放記憶體，重開清空 → 聊天室視窗。這是獨立視窗，平常隱藏；隱藏時不推紀錄，展開前才補送。有 expand 時 `showInactive` 展開，無互動 20 秒收回。
+- 聊天室：紀錄與開關邏輯在 `desktop/domain/chat-log.js`（只放記憶體，重開清空），視窗在 `desktop/main/chat-window.js`，畫面在 `desktop/renderer/chat/chat-app.js`。這是獨立視窗，平常隱藏；隱藏時不推紀錄，展開前才補送。有 expand 時 `showInactive` 展開，無互動 20 秒（`AUTO_CLOSE_MS`）收回。
+- 背景任務的 `task`／`narration` 事件也走同一條匯流排（見 [agent-tasks.md](agent-tasks.md) M）。
 
 ## F. 點歌與播放控制
 
@@ -174,7 +177,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    WeatherHit["Fast Path：_r_weather 命中（answer_mode＝answer）"] --> HasCity{"句子有縣市？"}
+    WeatherHit["Fast Path：classify_query 判成天氣<br/>query_intent._weather，answer_mode_of＝answer"] --> HasCity{"句子有縣市？"}
     HasCity -- "有" --> Record["記一筆 weather_queries<br/>帶 set_home 時也寫 profile.home_city"]
     HasCity -- "沒有" --> Home{"profile.home_city"}
     Home -- "有" --> HasKey
@@ -212,14 +215,14 @@ flowchart TD
     FastHit["Fast Path：會變的事實、查／找＋問句"] --> Brave
     Question["Fast Path 沒命中、守門沒擋的問句<br/>本機 LLM 判斷不了才升級"] --> Lanes{"cloud_lanes"}
     Lanes -- "本機只選 chat_reply、原句是會變的事實（answer 線）" --> Brave
-    Lanes -- "其他" --> AgentPlan[["背景 Agent 規劃（工具含 web_answer）"]]
+    Lanes -- "其他" --> AgentPlan[["背景 Agent 規劃（工具含 web_answer）<br/>空計畫且是會變的事實：agent_fallback 補 web_answer"]]
     AgentPlan -- "web_answer 或開網頁類" --> Validate{"validate_calls：查與開（explicit_open）"}
     Validate -- "原句明說要開" --> OpenPage["web_search_or_open_url → 開 Google 頁"]
     Validate -- "沒明說要開" --> Brave[["Brave 搜尋，只送 query（原句有「最近／今天／今年…」時加 freshness；近期沒結果就不過濾再搜一次）"]]
     Brave -- "失敗／逾時／沒有結果" --> Fallback["⚠️ 開 Google 搜尋頁"]
     Brave -- "摘錄" --> Answer[["第二次雲端呼叫（不帶工具）：依摘錄回答 1～2 句"]]
     Answer -- "失敗／逾時／查不到／被 max_tokens 截斷" --> Fallback
-    Answer -- "答案" --> Reply["✅ ctx.replies：答案＋要打開來源嗎？"]
+    Answer -- "答案" --> Reply["✅ 答案＋要打開來源嗎？<br/>前景放 ctx.replies；背景任務由旁白直接送"]
     Reply --> Sources[("sources.STORE：第一筆網址")]
     Sources -.-> Next{"下一句"}
     Next -- "單一子句且是「好／要／打開來源」，60 秒內" --> OpenSource["open_source：開第一筆來源（不呼叫任何模型）"]
@@ -242,7 +245,7 @@ flowchart TD
     Classify -- "會變的事實、查／找＋問句" --> Keys{"web_answer：金鑰"}
     Keys -- "兩把都有" --> BraveAnswer[["Brave＋雲端回答（H）"]]
     Keys -- "只有雲端" --> GooglePage["⚠️ 開 Google 搜尋頁<br/>web_fallback=no_search_key"]
-    Keys -- "都沒有" --> Escalate["_escalate_to_llm：match(answer=False) 舊路線或本機 AI"]
+    Keys -- "沒有雲端" --> Escalate["_escalate_to_llm：match(answer=False) 舊路線或本機 AI"]
     Classify -- "查／找＋名詞、沒有證據" --> Federated{"federated_search"}
     Federated -- "前景是詞庫網站／同句剛開瀏覽器" --> ContextSearch["context_search"]
     Federated -- "U8 偏本機且路徑還在" --> Reveal["Finder 顯示記錄的路徑"]
@@ -261,3 +264,35 @@ flowchart TD
 階段：STT 執行緒編號、`command_worker` 執行緒寫入。
 
 語音指令的 latency 與 commands 紀錄以 `utt_id` 對應：`SttClient` 編號 → `SpokenCommand` 帶進佇列 → `command_worker` 寫入。改這條鏈時要保持。
+
+## N. 桌面端事件流
+
+階段：`ui-bus` 執行緒（後端）、桌面行程（Electron 主程序與兩個畫面行程）。決策見 [0012](../decisions/0012-chat-window-expand.md)、[0014](../decisions/0014-desktop-layers.md)。
+
+`--ui` 時，後端事件經 `ui_bus` 送到 `desktop/main/bus.js`（唯一持有 token 與連線的地方），主程序再用 IPC 轉給角色視窗與聊天室；使用者打字或點選反方向送回後端。
+
+```mermaid
+sequenceDiagram
+    participant Back as 後端（command_worker／agent-N／旁白執行緒）
+    participant UiBus as ui_bus :8766
+    participant Main as desktop/main（bus.js、index.js）
+    participant ChatWin as chat-window.js＋domain/chat-log.js
+    participant Role as 角色視窗（renderer/role）
+    participant ChatView as 聊天室畫面（renderer/chat）
+    UiBus->>Main: hello（連線後第一則，帶 paused）
+    Back->>UiBus: publish(partial／executing／result／task／narration…)
+    UiBus->>Main: WebSocket（每個連線有上限的佇列，滿了丟最舊的）
+    Main->>Role: IPC bus（泡泡、動作；有 expand 時泡泡只提示看聊天室）
+    Main->>ChatWin: handleBus → chat-log.handle
+    ChatWin->>ChatView: 有 expand：showInactive＋chat-show（不搶焦點）
+    ChatWin->>ChatView: chat-state（只在顯示時推；隱藏時展開前才補送）
+    ChatView->>Main: chat:send（只認自己的 webContents、長度檢查）
+    Role->>Main: send（command／choose／wake／pause／quit）
+    Main->>UiBus: bus.send（只送 UI_MESSAGE_TYPES 白名單）
+    UiBus->>Back: parse_ui_message → CommandRouter.on_ui_message → 指令佇列
+```
+
+- 合約（訊息型別、`expand` 原因、`narration` 場景、`task` 狀態）在 `desktop/shared/contract.js`，後端是來源，`tests/unit/test_ui_contract.py` 比對兩邊。
+- 聊天室主動展開沒人理會時，由主程序每 0.5 秒的 `cw.tick()` 收回；`task` 事件在聊天室顯示任務狀態列，終態保留一段時間後移除。
+- 主程序把每則事件的收到時間與畫面套用時間寫進 `ui.jsonl`（`telemetry.js`），用 `run_id` 與後端的 latency／commands 紀錄對應。
+

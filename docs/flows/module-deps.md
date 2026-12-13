@@ -146,3 +146,5 @@ flowchart TD
 
 - **`LOCAL_TOOLS` 靠 import 副作用登錄**：`local_actions` 載入時登錄，會呼叫 `run_tool` 的 `pipeline`、`slow_path` 都在頂層 import 它（`tests/runtime/test_import_footprint.py` 檢查）。
 - **跨模組用私有名稱**：`find_tools`、`front_tools` 用 `actions._dispatch`（沿用「瀏覽器失敗就略過」與 `mark_page`），`front_tools` 用 `music_tools` 的 `_background_control`、`_control_op`、`_record_control`，各模組用 `prefs_db._now`、`_rng`、`_db_call`。搬移時沒有改名（[0030](../decisions/0030-router-feature-modules.md)）。
+- **`slow_path` 職責過多**（681 行，上限 800）：本機規劃、`validate_calls`（本機與 Agent 兩種模式，以有沒有傳 `schemas` 切換）、雲端分線、前景 Chat（`chat_lane`、`narration_text`）與背景 Agent 實作（`agent_plan`、`agent_preflight`、`agent_fallback`、`agent_execute`）都在這裡；`task_runner` 只為了 Agent 實作而依賴它。拆分要新增模組，另開計畫（2026-12-13 盤點）。
+- **工具轉交 pipeline 靠字典協定**：工具設 `ctx.escalate`（`kind`＝`chat`／`slow`，沒有 `kind` 是本機 0 筆），由 `pipeline._escalate_to_llm` 依字串分派（2026-12-13 盤點）。

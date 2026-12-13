@@ -6,12 +6,12 @@
 
 | 檔案 | 類別 | 內容 | 章節字母 |
 |---|---|---|---|
-| [main-flow.md](main-flow.md) | 流程檔 | 輸入 → 路由 → 執行 → 回報，以及點歌、天氣、長尾回答、查詢路由 | A、B、C、E、F、G、H、I、J |
+| [main-flow.md](main-flow.md) | 流程檔 | 輸入 → 路由 → 執行 → 回報，以及點歌、天氣、長尾回答、查詢路由、桌面端事件流 | A、B、C、E、F、G、H、I、J、N |
 | [slow-path.md](slow-path.md) | 流程檔 | LLM 規劃、只聊天的一步、`validate_calls` 順序 | D、K |
 | [agent-tasks.md](agent-tasks.md) | 流程檔 | 背景任務：Agent 規劃與執行、Hook 閉環、旁白 | L、M |
 | [module-deps.md](module-deps.md) | 結構檔 | `mac_ai/` 的分層、編排流向、例外與結構債（規則以 `.importlinter` 為準） | — |
 
-下一個可用的章節字母是 **N**。新增檔案或章節時同步更新這張表。
+下一個可用的章節字母是 **O**。新增檔案或章節時同步更新這張表。
 
 ## 1. 何時要畫圖
 
