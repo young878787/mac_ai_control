@@ -1,6 +1,6 @@
 """桌面角色介面的效能量測：Electron 全部程序的 CPU／記憶體，以及各階段的幀間隔與停格。
 
-    python scripts/ui_perf.py [--seconds 60]
+    python scripts/ui/ui_perf.py [--seconds 60]
 
 CPU 用 `ps -o cputime` 每秒取樣一次（CPU 時間差 ÷ 牆鐘時間；macOS 的 %cpu 是整個生命週期平均，不能取樣），
 取樣值是「單核 %」，報每個階段的平均與每秒峰值，並換算成整台電腦（÷ 核心數）；**CPU 的通過判定用整台電腦 %**。
@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from mac_ai import config  # noqa: E402
 from mac_ai.services import check_ui_ready, stop_all, ui_service  # noqa: E402

@@ -10,7 +10,7 @@
 
 ## 決定
 
-1. 視覺與演出的通過條件，只看下列腳本的 PASS／FAIL 與結束碼：`node --test`（含 `motion-sim.test.js`）、`scripts/ui_demo.py --capture` 與各個 `--*-test`、`scripts/ui_motion.py`、`scripts/ui_perf.py`。
+1. 視覺與演出的通過條件，只看下列腳本的 PASS／FAIL 與結束碼：`node --test`（含 `motion-sim.test.js`）、`scripts/ui/ui_demo.py --capture` 與各個 `--*-test`、`scripts/ui/ui_motion.py`、`scripts/ui/ui_perf.py`。
 2. `--capture` 的 PNG 只用來除錯，不作為通過條件。
 3. 平常只跑 `motion-sim.test.js` 模擬；實機 `ui_motion.py` 只在改到幀迴圈、更新頻率或時序時跑。R2「閒置 10 分鐘」、R3「聆聽 10 輪」的標準不縮短。
 4. 門檻仍在 `desktop/dev/motion-metrics.js`，不得為了過關放寬（沿用 0015）。

@@ -1,6 +1,6 @@
 """桌面角色動作軌跡量測（擬人化計畫書 R2／R3）：記錄出場時頭、眼的參數，算「無機械感」與「聆聽專注」的指標。
 
-    python scripts/ui_motion.py [--minutes 10] [--rounds 10] [--skip-idle] [--skip-listen]
+    python scripts/ui/ui_motion.py [--minutes 10] [--rounds 10] [--skip-idle] [--skip-listen]
 
 **量測期間盡量不要動滑鼠**（游標會影響視線）。閒置：每次移動後 3 秒不算，排除的時間超過 10% 判無效；聆聽：游標動過就判無效。
 階段：
@@ -18,7 +18,7 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from mac_ai import config  # noqa: E402
 from mac_ai.services import ServiceError, check_ui_ready, stop_all, ui_service  # noqa: E402

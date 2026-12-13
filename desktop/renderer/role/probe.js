@@ -1,4 +1,4 @@
-// 除錯介面 window.__ui（只讀探針）：給 main/debug.js 的 debug_capture、scripts/ui_demo.py、ui_perf.py、ui_motion.py 讀。
+// 除錯介面 window.__ui（只讀探針）：給 main/debug.js 的 debug_capture、scripts/ui/ui_demo.py、ui_perf.py、ui_motion.py 讀。
 // DOM 選擇器留在這裡，主程序不用知道 id。除錯介面回報模型裡的名稱（不是語意名稱），ui_demo／ui_motion 的比對才不用改。
 // 動作軌跡（量測用，見 dev/motion-metrics.js）：motionTrace('start') 之後每個計算幀記錄頭、眼參數，bus 訊息與游標移動一併記下；沒開始就不記錄。
 /** @type {(id: string) => any} */

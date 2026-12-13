@@ -519,7 +519,7 @@ def test_vscode_open_project_uses_front_editor_then_close_test_window(vscode, sa
 
 # ---------- 桌面角色在前景（取代 U4）----------
 def test_desktop_character_in_front_is_never_operated(say):
-    proc = subprocess.Popen([sys.executable, str(config.ROOT / "scripts" / "ui_demo.py"), "--hold"],
+    proc = subprocess.Popen([sys.executable, str(config.ROOT / "scripts" / "ui" / "ui_demo.py"), "--hold"],
                             cwd=config.ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
         def electron_pid():

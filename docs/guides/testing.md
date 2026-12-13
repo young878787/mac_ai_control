@@ -24,8 +24,8 @@ python3 scripts/check_file_lines.py   # 程式檔（含測試）行數上限 800
 python main.py --text 打開小算盤           # 不啟動服務、不檢查喚醒詞，直接跑一句（改路由後的最快實測方式；點歌句會真的搜尋並開 Safari，並寫專案的 data/music.sqlite3）
 python main.py [--no-stt] [--ui] [--device N]
 python build_vocab.py                     # 改 vocab/lexicon.json 後重產 stt_hints／userdict（main.py 啟動時也會自動跑）
-python scripts/ui_demo.py [--hold|--choices-test|--chat-test [N]]   # 不用麥克風預覽桌面角色；--chat-test 驗聊天室（會短暫出現視窗）
-python scripts/ui_motion.py [--skip-idle|--skip-listen]   # 桌面角色動作軌跡指標（擬人化 R2 閒置 10 分鐘／R3 聆聽 10 輪；量測期間不要動滑鼠）
+python scripts/ui/ui_demo.py [--hold|--choices-test|--chat-test [N]]   # 不用麥克風預覽桌面角色；--chat-test 驗聊天室（會短暫出現視窗）
+python scripts/ui/ui_motion.py [--skip-idle|--skip-listen]   # 桌面角色動作軌跡指標（擬人化 R2 閒置 10 分鐘／R3 聆聽 10 輪；量測期間不要動滑鼠）
 ```
 
 基線：`pytest` 必須 **0 failed**（測試數會隨功能增加，不要硬記數字；最近一次實測 2026-12-13：4170 passed、6 skipped、138 deselected，約 42 秒）；`node --test` 0 fail（同日 348 pass）。已知問題：`tests/runtime/test_xasr_server.py::test_unknown_http_path_is_404` 的 teardown 逾時 1 error，2026-11-25 起出現，2026-11-27 在改動前的程式上也每次重現，與當次改動無關；出現時把改動前後各跑一次這個檔確認。歷次數字看 git 歷史。新增行為要新增測試。
@@ -98,7 +98,7 @@ Fast Path 與正規化的改動，flow 層的整條路由都會跑到，所以 L
 
 | # | 項目 | 做法 | 通過標準 |
 |---|---|---|---|
-| H1 | 泡泡長度 | `python scripts/ui_demo.py --chat-test` 或實機各說 5 句 | 天氣 1 句、長尾 1～2 句加追問；你判定不臃腫 |
+| H1 | 泡泡長度 | `python scripts/ui/ui_demo.py --chat-test` 或實機各說 5 句 | 天氣 1 句、長尾 1～2 句加追問；你判定不臃腫 |
 | H2 | 追問開來源 | 實機長尾問一句再說「好」 | 開的是對的來源頁 |
 
 ### 點歌
@@ -188,9 +188,9 @@ STT 語音實機沒有自動測試，M1～M3、W2 只能由你操作確認。Win
 
 | 改到 | 平常（L1） | 只在這些情況跑實機（L3） |
 |---|---|---|
-| 演出常數、注意力導演（`renderer/animation/`、`domain/attention.js`） | `node --test`（`motion-sim.test.js` 用 `dev/motion-metrics.js` 同一份指標模擬 T2／T3） | `python scripts/ui_demo.py --capture <dir>`（逐張比對動作、表情、手勢、情境）；改到幀迴圈、更新頻率或時序時才跑 `python scripts/ui_motion.py`（閒置 10 分鐘＋聆聽 10 輪，標準不縮短） |
+| 演出常數、注意力導演（`renderer/animation/`、`domain/attention.js`） | `node --test`（`motion-sim.test.js` 用 `dev/motion-metrics.js` 同一份指標模擬 T2／T3） | `python scripts/ui/ui_demo.py --capture <dir>`（逐張比對動作、表情、手勢、情境）；改到幀迴圈、更新頻率或時序時才跑 `python scripts/ui/ui_motion.py`（閒置 10 分鐘＋聆聽 10 輪，標準不縮短） |
 | 模型、契約（`rig/contract.js`）、rig profile、語意名稱 | `node --test`（`rig.test.js`、`model-agnostic.test.js`） | `ui_demo.py --capture <dir>` |
-| 渲染迴圈、幀率、緩衝 | `node --test`（`frame-rate`／`render-buffers`／`physics-clock`） | `python scripts/ui_perf.py`（CPU、RSS、幀間隔） |
+| 渲染迴圈、幀率、緩衝 | `node --test`（`frame-rate`／`render-buffers`／`physics-clock`） | `python scripts/ui/ui_perf.py`（CPU、RSS、幀間隔） |
 | 聊天室、輸入框、選擇清單 | `node --test`（`chat`／`ipc-channels`） | `ui_demo.py --chat-test`／`--focus-test N`／`--choices-test`／`--interact-test` |
 
 - `--capture` 產生的 PNG 只拿來除錯（FAIL 時看哪裡不對），不作為通過條件。

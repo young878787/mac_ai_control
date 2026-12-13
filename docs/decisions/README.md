@@ -20,12 +20,12 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0010](0010-cloud-key-handling.md) | 雲端設定放 .env，金鑰只在 cloud_client 讀 | 採用 | 雲端 | — | `rule:secret-read-scope`、`rule:no-environ-write` |
 | [0011](0011-cloud-tools-and-site-open.md) | 雲端專用工具 front_action／site_search；開網站「只放寬」 | 採用 | 雲端 | 0022 | `test:tests/flow/test_route_cloud.py` |
 | [0012](0012-chat-window-expand.md) | 聊天室是獨立視窗，主動展開不搶焦點 | 採用 | 桌面 | — | `eslint:no-window-show`、`test:tests/flow/test_route_expand.py` |
-| [0013](0013-fullrig03-cpu-budget.md) | fullrig03 定版模型；CPU 5% 指整台電腦；Electron 路線甲 | 採用 | 桌面 | 0032 | `script:scripts/ui_perf.py` |
+| [0013](0013-fullrig03-cpu-budget.md) | fullrig03 定版模型；CPU 5% 指整台電腦；Electron 路線甲 | 採用 | 桌面 | 0032 | `script:scripts/ui/ui_perf.py` |
 | [0014](0014-desktop-layers.md) | 桌面前端分層，依賴只能往下 | 採用 | 桌面 | 0033 | `test:desktop/test/layers.test.js` |
 | [0015](0015-humanize-procedural.md) | 擬人化：程序層接管頭身眼眉，用指標判定「無機械感」 | 採用 | 桌面 | 0018 | `test:desktop/test/motion-metrics.test.js`、`test:desktop/test/motion-sim.test.js` |
 | [0016](0016-docs-structure.md) | 文件結構：指示牌、架構、ADR、流程、計畫、指南 | 採用 | 文件 | 0031 | `test:tests/unit/test_docs_index.py` |
 | [0017](0017-renderer-typecheck.md) | 畫面程序的型別檢查：PIXI 用真實型別，其餘宣告為 any | 採用 | 桌面 | — | `npm:typecheck` |
-| [0018](0018-visual-checks-quantitative.md) | 視覺驗收以量化指標判定，人眼不是通過條件 | 採用 | 桌面 | — | `script:scripts/ui_demo.py`、`script:scripts/ui_motion.py` |
+| [0018](0018-visual-checks-quantitative.md) | 視覺驗收以量化指標判定，人眼不是通過條件 | 採用 | 桌面 | — | `script:scripts/ui/ui_demo.py`、`script:scripts/ui/ui_motion.py` |
 | [0019](0019-music-play.md) | 點歌與播放控制：Fast Path 規則、InnerTube 搜尋、本機 SQLite、媒體鍵 | 採用 | 點歌 | 0024 | `test:tests/flow/test_route_music.py`、`test:tests/unit/test_native.py` |
 | [0020](0020-stt-engine-xasr.md) | 語音辨識引擎可切換：macos-stt 或 X-ASR（Windows 專用的備用引擎） | 採用 | 語音 | — | `test:tests/runtime/test_xasr_server.py`、`test:tests/real/test_stt_protocol_live.py` |
 | [0021](0021-weather-answer.md) | 天氣直接回答：開網頁或回答由規則決定、氣象署→Open-Meteo 備援、常問縣市 | 採用 | 回答 | 0023、0024 | `test:tests/flow/test_route_weather.py`、`rule:secret-read-scope` |

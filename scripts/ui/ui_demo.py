@@ -1,13 +1,13 @@
 """桌面角色介面的示範與開發工具：不啟動 STT／LLM，依序播放每個狀態的假事件。
 
-    python scripts/ui_demo.py                  啟動 Electron 並播放一輪（播完結束）
-    python scripts/ui_demo.py --hold           播完後保持執行，可手動操作（打字、點擊、右鍵），Ctrl+C 結束
-    python scripts/ui_demo.py --capture DIR    每個狀態把視窗存成 DIR/<名稱>.png＋.json，並逐張比對演出（動作、表情、手勢）印出 PASS／FAIL
-    python scripts/ui_demo.py --no-launch      只開事件匯流排，Electron 自己用 npm start 啟動（會印出需要的環境變數）
-    python scripts/ui_demo.py --focus-test N   輸入框開關 N 次，確認每次前景 App 都沒被搶走（取代人工的 E5 前半段）
-    python scripts/ui_demo.py --interact-test  注入點擊與打字，確認 UI 會把 wake／command 送回後端（走完整條 Electron → 後端的路）
-    python scripts/ui_demo.py --choices-test   推送搜尋結果清單，確認畫面顯示、點選會送出 choose、後端通知關閉時清單消失
-    python scripts/ui_demo.py --chat-test [N]  聊天室：快捷泡泡、主動展開 N 次（預設 10）前景 App 不變、內容完整、自動收回與互動後不收、輸入送出
+    python scripts/ui/ui_demo.py                  啟動 Electron 並播放一輪（播完結束）
+    python scripts/ui/ui_demo.py --hold           播完後保持執行，可手動操作（打字、點擊、右鍵），Ctrl+C 結束
+    python scripts/ui/ui_demo.py --capture DIR    每個狀態把視窗存成 DIR/<名稱>.png＋.json，並逐張比對演出（動作、表情、手勢）印出 PASS／FAIL
+    python scripts/ui/ui_demo.py --no-launch      只開事件匯流排，Electron 自己用 npm start 啟動（會印出需要的環境變數）
+    python scripts/ui/ui_demo.py --focus-test N   輸入框開關 N 次，確認每次前景 App 都沒被搶走（取代人工的 E5 前半段）
+    python scripts/ui/ui_demo.py --interact-test  注入點擊與打字，確認 UI 會把 wake／command 送回後端（走完整條 Electron → 後端的路）
+    python scripts/ui/ui_demo.py --choices-test   推送搜尋結果清單，確認畫面顯示、點選會送出 choose、後端通知關閉時清單消失
+    python scripts/ui/ui_demo.py --chat-test [N]  聊天室：快捷泡泡、主動展開 N 次（預設 10）前景 App 不變、內容完整、自動收回與互動後不收、輸入送出
 """
 import argparse
 import json
@@ -18,7 +18,7 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from mac_ai import config  # noqa: E402
 from mac_ai.services import ServiceError, check_ui_ready, stop_all, ui_service  # noqa: E402
