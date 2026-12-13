@@ -4,7 +4,7 @@ import re
 import pytest
 
 from mac_ai import config
-from mac_ai.router import companion
+from mac_ai.router.chat import companion
 from mac_ai.router.llm.cloud_client import agent_schemas
 
 pytestmark = pytest.mark.unit

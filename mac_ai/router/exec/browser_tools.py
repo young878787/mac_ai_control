@@ -2,7 +2,7 @@
 import urllib.parse
 from typing import Optional, Tuple
 
-from mac_ai.router.exec_context import EXTERNAL_TIMEOUT_S, POLL_TIMEOUT_S
+from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S, POLL_TIMEOUT_S
 from mac_ai.router.macos.proc import _run
 
 

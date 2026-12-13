@@ -4,7 +4,9 @@ import sys
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import actions, memory, prefs_db, system_tools
+from mac_ai.router.chat import memory
+from mac_ai.router.exec import actions, exec_context, system_tools
+from mac_ai.router.state import prefs_db
 from mac_ai.router.macos import native, proc
 from support.dry_run import dry_run
 from support.llm import FakeLLM, tc
@@ -55,7 +57,7 @@ def test_safety_net_blocks_a_path_that_bypasses_the_recorder(monkeypatch, native
         res = system_tools.control_mac_app("Safari")  # 直接呼叫工具本體（不經 run_tool）
         native.post_key(121)
         ctx = r.ExecContext()
-        front = r.exec_context.front_context(ctx)
+        front = exec_context.front_context(ctx)
         popen_refused = False
         try:
             subprocess.Popen(["open", "-a", "Safari"])

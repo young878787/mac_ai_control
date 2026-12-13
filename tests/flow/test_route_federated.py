@@ -9,7 +9,8 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai.assistant import command_record
-from mac_ai.router import memory, prefs_db
+from mac_ai.router.chat import memory
+from mac_ai.router.state import prefs_db
 from support.expect import URL
 from support.llm import forbid_llm
 from support.web import KEY as BRAVE_KEY

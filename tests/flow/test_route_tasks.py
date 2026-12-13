@@ -3,7 +3,8 @@
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import companion, memory, pipeline, slow_path
+from mac_ai.router import pipeline, slow_path
+from mac_ai.router.chat import companion, memory
 from mac_ai.router.llm.cloud_client import CloudError
 from support.cloud_script import Script
 from support.llm import FakeLLM, tc

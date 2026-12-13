@@ -22,7 +22,9 @@ from typing import Callable, Iterator, List, Optional, Tuple
 from unittest import mock
 
 from mac_ai import config, db
-from mac_ai.router import actions, memory, prefs_db
+from mac_ai.router.chat import memory
+from mac_ai.router.exec import actions
+from mac_ai.router.state import prefs_db
 from mac_ai.router.intent import catalog
 from mac_ai.router.macos import native, proc
 from mac_ai.router.text import normalize

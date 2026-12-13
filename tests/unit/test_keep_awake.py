@@ -4,8 +4,8 @@ import subprocess
 
 import pytest
 
-from mac_ai.router import system_tools
-from mac_ai.router.system_tools import keep_awake
+from mac_ai.router.exec import system_tools
+from mac_ai.router.exec.system_tools import keep_awake
 
 REAL_SPAWN = system_tools._spawn_caffeinate  # 收集時還沒被 conftest 的 awake_spawns 換掉
 

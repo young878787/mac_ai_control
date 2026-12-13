@@ -6,7 +6,9 @@ import time
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import agent, memory, task_runner
+from mac_ai.router import task_runner
+from mac_ai.router.background import agent
+from mac_ai.router.chat import memory
 from mac_ai.router.task_runner import TaskRunner
 from support.tasks import ManualRunner
 

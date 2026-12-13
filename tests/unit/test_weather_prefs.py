@@ -2,7 +2,7 @@
 import pytest
 
 from mac_ai import config
-from mac_ai.router import weather_prefs as wp
+from mac_ai.router.state import weather_prefs as wp
 
 DAY = 86400.0
 NOW = 1_000_000_000.0

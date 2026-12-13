@@ -24,7 +24,7 @@ from mac_ai import config  # noqa: E402
 from mac_ai.router import slow_path  # noqa: E402
 from mac_ai.router.llm import cloud_client  # noqa: E402
 from mac_ai.router.web import search_client  # noqa: E402
-from mac_ai.router.answer_tools import today_taipei  # noqa: E402
+from mac_ai.router.local_tools.answer_tools import today_taipei  # noqa: E402
 
 READY_TOOLS = {"set_system_volume", "adjust_screen_brightness", "control_mac_app", "front_action", "web_search_or_open_url", "dark_mode"}
 

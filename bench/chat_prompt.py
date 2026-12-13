@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from mac_ai import config  # noqa: E402
-from mac_ai.router import companion, slow_path  # noqa: E402
+from mac_ai.router import slow_path  # noqa: E402
+from mac_ai.router.chat import companion  # noqa: E402
 from mac_ai.router.llm import cloud_client  # noqa: E402
 from mac_ai.router.text import hant  # noqa: E402
 

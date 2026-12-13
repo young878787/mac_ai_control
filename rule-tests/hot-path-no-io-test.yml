@@ -4,7 +4,7 @@ valid:
     import re
     from mac_ai.router.intent.domain import Intent
   - |
-    from mac_ai.router.actions import ExecContext, run_tool
+    from mac_ai.router.exec.actions import ExecContext, run_tool
     def run(self, ctx):
         return [run_tool(n, a, ctx) for n, a in self.actions]
   - |

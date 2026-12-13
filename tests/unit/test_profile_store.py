@@ -1,7 +1,7 @@
 """profile_store：常駐資料的讀寫（計畫 2026-11-24-weather-city-and-answer-timeout.md §3.1、A5）。暫存資料庫（conftest 複製的 head 空庫）、注入 now。"""
 import pytest
 
-from mac_ai.router import profile_store as ps
+from mac_ai.router.state import profile_store as ps
 
 NOW = 1_000_000_000.0
 

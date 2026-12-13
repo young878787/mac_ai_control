@@ -42,7 +42,7 @@ flowchart TD
 | 3 | `wake` | `router.lexicon` |
 | 4 | `router.*` | 見下一節 |
 | 5 | `db` | — |
-| 5 | `db.rebuild` | `db`、`router.music_prefs`（例外） |
+| 5 | `db.rebuild` | `db`、`router.state.music_prefs`（例外） |
 | 6 | `config` | — |
 
 ## router 編排流向（C2、C3）
@@ -139,7 +139,7 @@ flowchart TD
 
 | 依賴 | 契約 | 原因 | 何時刪除 |
 |---|---|---|---|
-| `mac_ai.db.rebuild -> mac_ai.router.music_prefs` | C1 | 重算 `terms` 的維護 CLI（`python -m mac_ai.db.rebuild`）重用 `music_prefs` 的計分邏輯 | 計分邏輯不在 `router` 時 |
+| `mac_ai.db.rebuild -> mac_ai.router.state.music_prefs` | C1 | 重算 `terms` 的維護 CLI（`python -m mac_ai.db.rebuild`）重用 `music_prefs` 的計分邏輯 | 計分邏輯不在 `router` 時 |
 | `mac_ai.router.intent.catalog -> mac_ai.router.macos.proc` | C4、C5 | `_scan_installed` 用 `proc._run` 跑 `mdfind`；只在快取是空的或過期時執行（`main.py` 啟動時先掃） | 掃描函式改由組裝處注入 `catalog` 時 |
 
 ## 結構債（記錄現況，不在任何計畫內處理）

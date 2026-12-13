@@ -246,7 +246,8 @@ def test_d4_upgrade_failure_leaves_original_bytes_untouched(tmp_path, monkeypatc
     assert r.backup is not None and r.backup.exists()
     assert sorted(p.name for p in tmp_path.glob("music.sqlite3*")) == ["music.sqlite3", "music.sqlite3.bak-1"]
     # play_media 照常回 ✅（用假網路與假瀏覽器），但資料庫沒有任何改動（db.conn() 為 None 的路徑）
-    from mac_ai.router import music_tools, prefs_db
+    from mac_ai.router.local_tools import music_tools
+    from mac_ai.router.state import prefs_db
     mdb = db.MusicDb(path, ensure=lambda p: db.ensure_schema(p, script_location=loc))
     mdb.start()
     assert mdb.wait_ready(30) and mdb.conn() is None and mdb.message.startswith("⚠️")
@@ -305,7 +306,7 @@ def test_musicdb_before_start_has_no_connection(tmp_path):
 # ---------- D8：從事件重算 terms ----------
 def _live_session(conn):
     """模擬 play_media 與播放控制逐步即時更新 terms（呼叫端做的事：存影片、寫 play 事件、learn_play；like／replace／dislike 各自寫事件）"""
-    from mac_ai.router import music_prefs as mp
+    from mac_ai.router.state import music_prefs as mp
 
     def play(vid, now, source, query, title, channel, artists=None):
         mp.upsert_video(conn, vid, title, channel, None, now)
@@ -364,7 +365,7 @@ def test_d8_rebuild_equals_incremental_updates(tmp_path):
 
 def test_d8_rebuild_with_now_equals_live_maintenance(tmp_path):
     from mac_ai.db import rebuild as rb
-    from mac_ai.router import music_prefs as mp
+    from mac_ai.router.state import music_prefs as mp
     path = tmp_path / "m.sqlite3"
     assert db.ensure_schema(path).ok
     conn = db.connect(path)

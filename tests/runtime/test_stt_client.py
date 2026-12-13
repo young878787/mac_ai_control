@@ -228,7 +228,7 @@ def test_send_bundling_sends_fewer_messages_but_flush_still_follows_all_speech_a
 def test_t8_music_terms_correction_and_maintenance_do_not_touch_stt_hints(server_factory, running, tmp_path):
     """計畫 §7.1 T8：跑完拼音矯正與一次定時整理，SttClient 送出的 hints 仍和 vocab/stt_hints.txt 逐條相同、沒有被要求重連"""
     from mac_ai import db
-    from mac_ai.router import music_prefs as mp
+    from mac_ai.router.state import music_prefs as mp
 
     hints_file = config.STT_HINTS_PATH
     file_bytes = hints_file.read_bytes()

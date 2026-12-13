@@ -5,7 +5,8 @@ import re
 import typing
 
 from mac_ai import config, ui_bus
-from mac_ai.router import narrator, pipeline, tasks
+from mac_ai.router import pipeline
+from mac_ai.router.background import narrator, tasks
 
 CONTRACT = (config.ROOT / "desktop" / "shared" / "contract.js").read_text(encoding="utf-8")
 

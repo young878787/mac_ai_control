@@ -7,7 +7,7 @@ import pytest
 
 from mac_ai import db
 from mac_ai.assistant import MusicMaintenance, QueuedJob, command_worker, run_voice_loop
-from mac_ai.router import music_prefs
+from mac_ai.router.state import music_prefs
 from support.clock import Clock
 from support.stt import FakeAudio, FakeSttServer, wait_until
 

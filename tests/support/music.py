@@ -7,7 +7,7 @@ import types
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import prefs_db
+from mac_ai.router.state import prefs_db
 from support.clock import Clock
 
 # 背景控制（bg）：Safari 的行程編號與它目前分頁的網址

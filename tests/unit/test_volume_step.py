@@ -4,9 +4,10 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai.config import VOLUME_STEP
-from mac_ai.router import actions, local_actions, system_tools
-from mac_ai.router.exec_context import EXTERNAL_TIMEOUT_S
-from mac_ai.router.system_tools import volume_step
+from mac_ai.router.exec import actions, system_tools
+from mac_ai.router.local_tools import local_actions
+from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S
+from mac_ai.router.exec.system_tools import volume_step
 
 
 def settings(volume, muted=False):

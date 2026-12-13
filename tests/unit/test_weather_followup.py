@@ -2,7 +2,7 @@
 import pytest
 
 from mac_ai import config
-from mac_ai.router import weather_followup
+from mac_ai.router.state import weather_followup
 
 
 @pytest.fixture

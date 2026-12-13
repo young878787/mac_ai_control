@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from mac_ai.config import KEEP_AWAKE_MAX_MINUTES, VOLUME_STEP
-from mac_ai.router.exec_context import EXTERNAL_TIMEOUT_S
+from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S
 from mac_ai.router.text.lexicon import MAC_APP_ALIASES, project_index, resolve_project
 from mac_ai.router.macos.proc import _run
 

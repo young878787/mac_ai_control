@@ -317,7 +317,7 @@ flowchart TD
 
 階段：執行階段（`command_worker` 執行緒）。決策見 [0007](../decisions/0007-no-model-for-negation.md)。
 
-- 呼叫 `actions.run_tool`、`stt/mic.MicSource`、`memory.STORE.add`；檔名 `native.py`、`mac_ai.router.actions` 不算識別字。
+- 呼叫 `actions.run_tool`、`stt/mic.MicSource`、`memory.STORE.add`；檔名 `native.py`、`mac_ai.router.exec.actions` 不算識別字。
 
 ## Y. 另一節
 
@@ -404,8 +404,8 @@ def test_t10_counterexamples():
     fake_row = "| `mac_ai.router.text.hant -> mac_ai.router.macos.native` | C3 | 假例外 | — |\n"
     extra = real.replace("## 結構債", fake_row + "\n## 結構債", 1)
     assert extra != real and any("只在 module-deps.md" in e for e in check_exceptions(extra, _config()))
-    wrong_contract = real.replace("| `mac_ai.db.rebuild -> mac_ai.router.music_prefs` | C1 |",
-                                  "| `mac_ai.db.rebuild -> mac_ai.router.music_prefs` | C2 |", 1)
+    wrong_contract = real.replace("| `mac_ai.db.rebuild -> mac_ai.router.state.music_prefs` | C1 |",
+                                  "| `mac_ai.db.rebuild -> mac_ai.router.state.music_prefs` | C2 |", 1)
     assert wrong_contract != real and any("契約不一致" in e for e in check_exceptions(wrong_contract, _config()))
     missing_cfg = (ROOT / ".importlinter").read_text(encoding="utf-8") + (
         "\n[importlinter:contract:extra]\nname = C9 假契約\ntype = forbidden\n"

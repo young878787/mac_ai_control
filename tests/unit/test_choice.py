@@ -2,8 +2,9 @@
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import choices, find_tools as la
-from mac_ai.router.exec_context import ExecContext
+from mac_ai.router.local_tools import find_tools as la
+from mac_ai.router.state import choices
+from mac_ai.router.exec.exec_context import ExecContext
 
 
 @pytest.fixture

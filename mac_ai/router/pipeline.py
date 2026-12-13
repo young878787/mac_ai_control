@@ -4,13 +4,16 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from mac_ai import config
-from mac_ai.router import agent, memory, sources, task_runner, weather_followup
+from mac_ai.router import task_runner
+from mac_ai.router.background import agent
+from mac_ai.router.chat import memory
+from mac_ai.router.state import sources, weather_followup
 from mac_ai.router.intent import catalog
-from mac_ai.router import local_actions  # noqa: F401  匯入即登錄本機工具（LOCAL_TOOLS），本模組的 run_tool 要靠它
-from mac_ai.router.actions import run_tool
-from mac_ai.router.exec_context import ExecContext, front_app
+from mac_ai.router.local_tools import local_actions  # noqa: F401  匯入即登錄本機工具（LOCAL_TOOLS），本模組的 run_tool 要靠它
+from mac_ai.router.exec.actions import run_tool
+from mac_ai.router.exec.exec_context import ExecContext, front_app
 from mac_ai.router.intent.fast_path import FastPathMatcher, Match
-from mac_ai.router.find_tools import record_explicit_search
+from mac_ai.router.local_tools.find_tools import record_explicit_search
 from mac_ai.router.llm.llm_client import LLMError, LLMUnavailable
 from mac_ai.router.text.normalize import log_normalization, normalize_utterance, restore_misheard
 from mac_ai.router.intent.query_intent import parse_city_reply, task_intent

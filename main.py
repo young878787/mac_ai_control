@@ -17,7 +17,9 @@ from typing import List, Optional
 import build_vocab
 from mac_ai import config
 from mac_ai.assistant import MusicMaintenance, run_voice_loop
-from mac_ai.router import LEXICON, emotion_va, music_prefs, prefs_db, process_choice, process_voice_command, task_runner, warmup_llm
+from mac_ai.router import LEXICON, process_choice, process_voice_command, task_runner, warmup_llm
+from mac_ai.router.chat import emotion_va
+from mac_ai.router.state import music_prefs, prefs_db
 from mac_ai.router.intent import catalog
 from mac_ai.router.llm import cloud_client
 from mac_ai.router.text import pinyin

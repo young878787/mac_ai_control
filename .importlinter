@@ -19,7 +19,7 @@ layers =
     mac_ai.config
 ignore_imports =
     # 重算 terms 的維護 CLI（python -m mac_ai.db.rebuild）重用 music_prefs 的計分邏輯
-    mac_ai.db.rebuild -> mac_ai.router.music_prefs
+    mac_ai.db.rebuild -> mac_ai.router.state.music_prefs
 
 [importlinter:contract:c2-router-flow]
 name = C2 router 編排順序
@@ -30,66 +30,66 @@ layers =
     task_runner
     slow_path
     intent.fast_path
-    local_actions
-    find_tools
-    front_tools
-    music_tools | answer_tools
-    actions
-    screen_tools | chat_tools | system_tools
-    browser_tools
-    exec_context
+    local_tools.local_actions
+    local_tools.find_tools
+    local_tools.front_tools
+    local_tools.music_tools | local_tools.answer_tools
+    exec.actions
+    exec.screen_tools | exec.chat_tools | exec.system_tools
+    exec.browser_tools
+    exec.exec_context
 
 [importlinter:contract:c3-router-leaves]
 name = C3 底層不往上依賴編排層
 type = forbidden
 source_modules =
     mac_ai.router.intent.action_plan
-    mac_ai.router.agent
+    mac_ai.router.background.agent
     mac_ai.router.intent.catalog
-    mac_ai.router.choices
+    mac_ai.router.state.choices
     mac_ai.router.llm.cloud_client
-    mac_ai.router.companion
+    mac_ai.router.chat.companion
     mac_ai.router.macos.context
     mac_ai.router.intent.domain
-    mac_ai.router.emotion_va
+    mac_ai.router.chat.emotion_va
     mac_ai.router.text.hant
     mac_ai.router.text.lexicon
     mac_ai.router.llm.llm_client
-    mac_ai.router.memory
-    mac_ai.router.music_prefs
-    mac_ai.router.narrator
+    mac_ai.router.chat.memory
+    mac_ai.router.state.music_prefs
+    mac_ai.router.background.narrator
     mac_ai.router.macos.native
     mac_ai.router.text.normalize
     mac_ai.router.text.pinyin
-    mac_ai.router.prefs_db
+    mac_ai.router.state.prefs_db
     mac_ai.router.macos.proc
-    mac_ai.router.profile_store
+    mac_ai.router.state.profile_store
     mac_ai.router.intent.query_intent
     mac_ai.router.web.search_client
-    mac_ai.router.search_prefs
-    mac_ai.router.sources
-    mac_ai.router.tasks
+    mac_ai.router.state.search_prefs
+    mac_ai.router.state.sources
+    mac_ai.router.background.tasks
     mac_ai.router.llm.tools
     mac_ai.router.web.weather_client
-    mac_ai.router.weather_followup
-    mac_ai.router.weather_prefs
+    mac_ai.router.state.weather_followup
+    mac_ai.router.state.weather_prefs
     mac_ai.router.web.youtube_client
 forbidden_modules =
     mac_ai.router.pipeline
     mac_ai.router.task_runner
     mac_ai.router.slow_path
     mac_ai.router.intent.fast_path
-    mac_ai.router.local_actions
-    mac_ai.router.actions
-    mac_ai.router.find_tools
-    mac_ai.router.front_tools
-    mac_ai.router.music_tools
-    mac_ai.router.answer_tools
-    mac_ai.router.screen_tools
-    mac_ai.router.chat_tools
-    mac_ai.router.system_tools
-    mac_ai.router.browser_tools
-    mac_ai.router.exec_context
+    mac_ai.router.local_tools.local_actions
+    mac_ai.router.exec.actions
+    mac_ai.router.local_tools.find_tools
+    mac_ai.router.local_tools.front_tools
+    mac_ai.router.local_tools.music_tools
+    mac_ai.router.local_tools.answer_tools
+    mac_ai.router.exec.screen_tools
+    mac_ai.router.exec.chat_tools
+    mac_ai.router.exec.system_tools
+    mac_ai.router.exec.browser_tools
+    mac_ai.router.exec.exec_context
 
 [importlinter:contract:c4-hot-path]
 name = C4 熱路徑不碰 IO
@@ -111,7 +111,7 @@ forbidden_modules =
     mac_ai.router.web.weather_client
     mac_ai.router.web.youtube_client
     mac_ai.router.macos.native
-    mac_ai.router.emotion_va
+    mac_ai.router.chat.emotion_va
     mac_ai.db
     subprocess
     sqlite3

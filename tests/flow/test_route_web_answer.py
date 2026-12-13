@@ -10,7 +10,10 @@ import pytest
 import mac_ai.router as r
 from mac_ai import config
 from mac_ai.assistant import command_record
-from mac_ai.router import answer_tools, memory, prefs_db, slow_path, sources
+from mac_ai.router import slow_path
+from mac_ai.router.chat import memory
+from mac_ai.router.local_tools import answer_tools
+from mac_ai.router.state import prefs_db, sources
 from mac_ai.router.llm import cloud_client
 from support.cloud import KEY as AI_KEY
 from support.cloud_script import Script

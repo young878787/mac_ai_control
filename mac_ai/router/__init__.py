@@ -7,8 +7,8 @@ import importlib
 import importlib.util
 
 _EXPORTS = {
-    "browser_tools": ("browser_tab", "web_search_or_open_url"),
-    "exec_context": ("ExecContext",),
+    "exec.browser_tools": ("browser_tab", "web_search_or_open_url"),
+    "exec.exec_context": ("ExecContext",),
     "intent.fast_path": ("FastPathMatcher", "canonicalize_clause"),
     "text.lexicon": (
         "APP_KIND", "APP_MISHEARD", "LEXICON", "MAC_APP_ALIASES", "S2T", "TERM_MISHEARD", "build_hint_lines",
@@ -17,9 +17,9 @@ _EXPORTS = {
     "llm.llm_client": ("LLMUnavailable", "reset_llm_breaker"),
     "text.normalize": ("normalize_utterance", "to_traditional", "zh_to_int"),
     "pipeline": ("process_choice", "process_voice_command"),
-    "screen_tools": ("read_screen",),
+    "exec.screen_tools": ("read_screen",),
     "slow_path": ("execute_slow_path_llm", "plan_slow_path", "warmup_llm"),
-    "system_tools": (
+    "exec.system_tools": (
         "adjust_screen_brightness", "control_mac_app", "open_project", "set_system_volume", "system_power_action",
     ),
     "llm.tools": ("TOOLS_SCHEMA", "validate_tool_call"),

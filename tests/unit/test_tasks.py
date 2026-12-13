@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from mac_ai.router import memory
-from mac_ai.router.tasks import (BOARD_PRIORITY, MEMORY_PRIORITY, PROMISES_PRIORITY, EventBus, IllegalTransition, Promises,
+from mac_ai.router.chat import memory
+from mac_ai.router.background.tasks import (BOARD_PRIORITY, MEMORY_PRIORITY, PROMISES_PRIORITY, EventBus, IllegalTransition, Promises,
                                  TaskManager, board_hook, memory_hook, shown_step)
 from support.clock import Clock
 

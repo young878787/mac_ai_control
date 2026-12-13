@@ -2,7 +2,7 @@
 import pytest
 
 from mac_ai import config
-from mac_ai.router import sources
+from mac_ai.router.state import sources
 
 
 @pytest.fixture

@@ -5,9 +5,11 @@ import json
 import pytest
 
 from mac_ai import config
-from mac_ai.router import agent, memory, slow_path
+from mac_ai.router import slow_path
+from mac_ai.router.background import agent
+from mac_ai.router.chat import memory
 from mac_ai.router.llm import cloud_client
-from mac_ai.router.exec_context import ExecContext
+from mac_ai.router.exec.exec_context import ExecContext
 from mac_ai.router.intent.query_intent import explicit_open
 from support.llm import tc
 

@@ -3,7 +3,7 @@
 import pytest
 
 from mac_ai import config, db
-from mac_ai.router import search_prefs as sp
+from mac_ai.router.state import search_prefs as sp
 
 DAY = 86400.0
 NOW = 1_800_000_000.0

@@ -9,7 +9,7 @@ import urllib.request
 import pytest
 
 from mac_ai import config, db
-from mac_ai.router import music_prefs as mp
+from mac_ai.router.state import music_prefs as mp
 from mac_ai.router.text import pinyin
 
 DAY = 86400.0

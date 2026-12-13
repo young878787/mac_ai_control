@@ -1,8 +1,8 @@
 """旁白導演（計畫 docs/plans/active/v1_0_chat_agent.md §5；N1～N10）：假時鐘、假 speak，不起執行緒"""
 import pytest
 
-from mac_ai.router.narrator import FIXED_FAIL, FIXED_OK, Narrator, TalkerGate
-from mac_ai.router.tasks import EventBus, Promises, TaskManager
+from mac_ai.router.background.narrator import FIXED_FAIL, FIXED_OK, Narrator, TalkerGate
+from mac_ai.router.background.tasks import EventBus, Promises, TaskManager
 from support.clock import Clock
 
 pytestmark = pytest.mark.unit

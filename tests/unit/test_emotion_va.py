@@ -2,7 +2,7 @@
 import pytest
 
 from mac_ai import config
-from mac_ai.router import emotion_va
+from mac_ai.router.chat import emotion_va
 
 pytestmark = pytest.mark.unit
 

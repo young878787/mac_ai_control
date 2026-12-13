@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Callable, Dict, FrozenSet, List, Literal, Optional, Tuple
 
 from mac_ai import config
-from mac_ai.router import memory
+from mac_ai.router.chat import memory
 
 State = Literal["created", "queued", "running", "slow", "succeeded", "failed", "cancelled"]
 TERMINAL: FrozenSet[str] = frozenset({"succeeded", "failed", "cancelled"})  # EMPTY＝succeeded＋kind「empty」

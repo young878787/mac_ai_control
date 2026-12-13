@@ -15,7 +15,8 @@ from _pytest.monkeypatch import MonkeyPatch
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import memory, slow_path, task_runner
+from mac_ai.router import slow_path, task_runner
+from mac_ai.router.chat import memory
 from mac_ai.router.llm import cloud_client
 from mac_ai.router.web import search_client
 from mac_ai.router.intent.fast_path import FastPathMatcher

@@ -235,8 +235,8 @@ def _imports(path):
 
 def test_domain_layer_has_no_execution_dependencies():
     names = _imports(ROUTER_DIR / "intent" / "domain.py")
-    forbidden = {"subprocess", "os", "mac_ai.router.actions", "mac_ai.router.local_actions", "mac_ai.router.intent.catalog",
-                 "mac_ai.router.choices"}
+    forbidden = {"subprocess", "os", "mac_ai.router.exec.actions", "mac_ai.router.local_tools.local_actions", "mac_ai.router.intent.catalog",
+                 "mac_ai.router.state.choices"}
     assert not names & forbidden, names & forbidden
     calls = {ast.unparse(n.func) for n in ast.walk(ast.parse((ROUTER_DIR / "intent" / "domain.py").read_text(encoding="utf-8")))
              if isinstance(n, ast.Call)}
@@ -245,7 +245,7 @@ def test_domain_layer_has_no_execution_dependencies():
 
 def test_action_layer_does_not_read_the_utterance():
     """第二層只吃 Intent：本機工具（local_actions 與各 *_tools 模組）不 import 句子解析（parse_find、canonicalize_clause、FastPathMatcher）"""
-    files = [ROUTER_DIR / "local_actions.py", *sorted(ROUTER_DIR.rglob("*_tools.py"))]
+    files = [ROUTER_DIR / "local_tools" / "local_actions.py", *sorted(ROUTER_DIR.rglob("*_tools.py"))]
     assert len(files) >= 9
     for path in files:
         tree = ast.parse(path.read_text(encoding="utf-8"))

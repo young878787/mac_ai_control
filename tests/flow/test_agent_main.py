@@ -12,7 +12,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import companion, memory
+from mac_ai.router.chat import companion, memory
 from mac_ai.router.text.normalize import normalize_utterance as norm
 from support.agent_main_cases import CASES, pre_check
 from support.cloud_script import Script

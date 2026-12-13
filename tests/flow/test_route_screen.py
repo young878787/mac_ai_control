@@ -4,7 +4,7 @@ import subprocess
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import exec_context
+from mac_ai.router.exec import exec_context
 from mac_ai.router.llm import llm_client
 from support.expect import fast_matches
 from support.llm import llm_always, tc

@@ -8,7 +8,7 @@ import urllib.request
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import actions
+from mac_ai.router.exec import actions
 from mac_ai.router.intent.fast_path import FastPathMatcher
 from mac_ai.router.slow_path import NO_ACTION_REPLY
 from support.expect import fast_matches

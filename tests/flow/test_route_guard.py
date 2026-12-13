@@ -2,7 +2,9 @@
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import companion, slow_path
+from mac_ai.router import slow_path
+from mac_ai.router.chat import companion
+from mac_ai.router.exec import actions
 from support.llm import FakeLLM, llm_always, tc
 
 
@@ -40,7 +42,7 @@ G1_TEXTS = ["先別鎖螢幕", "昨天把音量調到50", "剛才關掉Safari了
 @pytest.mark.parametrize("text", G1_TEXTS)
 def test_negative_or_narrative_with_cloud_chats_but_runs_nothing(cloud, llm, sh, native_calls, monkeypatch, text):
     ran = []
-    monkeypatch.setattr(r.actions, "run_tool", lambda *a, **k: ran.append(a) or "✅")
+    monkeypatch.setattr(actions, "run_tool", lambda *a, **k: ran.append(a) or "✅")
     monkeypatch.setattr(slow_path, "run_tool", lambda *a, **k: ran.append(a) or "✅")
     cloud.reply = {"content": "了解～有需要再跟我說喔", "tool_calls": [
         tc("system_power_action", {"action": "sleep"}), tc("control_mac_app", {"app_name": "Safari", "action": "quit"})]}
@@ -117,7 +119,7 @@ def test_polite_request_yes_no_question_and_correction_are_unchanged(llm, sh, te
 def test_correction_with_comma_still_reads_screen(monkeypatch, llm, sh):
     llm.plan = [tc("read_screen", {})]
     called = []
-    monkeypatch.setattr(r.actions, "read_screen", lambda ctx=None: called.append(1) or "✅ 畫面內容：x")
+    monkeypatch.setattr(actions, "read_screen", lambda ctx=None: called.append(1) or "✅ 畫面內容：x")
     out = r.process_voice_command("沒有，我說的是這個畫面")
     assert called == [1] and all("guard" not in s for s in out["steps"])
 

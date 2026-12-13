@@ -10,7 +10,7 @@ import urllib.request
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import prefs_db, weather_prefs
+from mac_ai.router.state import prefs_db, weather_prefs
 from support.expect import fast_matches
 from support.llm import FakeLLM, forbid_llm
 from support.weather import CWA_TODAY, CWA_TOMORROW, KEY, METEO_TODAY, METEO_TOMORROW, NOW_EPOCH, net  # noqa: F401
@@ -253,7 +253,7 @@ def test_weather_sentences_do_not_reach_the_llm_or_cloud(monkeypatch, sh, net, a
 
 
 # ---------- 居住地、冷啟動接續、「我住 X」（計畫 2026-11-24-weather-city-and-answer-timeout.md；A5～A7、A9）----------
-from mac_ai.router import profile_store, weather_followup  # noqa: E402
+from mac_ai.router.state import profile_store, weather_followup  # noqa: E402
 from mac_ai.router.llm import cloud_client
 from support.clock import Clock  # noqa: E402
 from support.llm import tc  # noqa: E402
@@ -354,7 +354,7 @@ def test_i_live_in_x_records_in_the_background_and_chats(chat_cloud, sh, net, at
 
 def test_tools_proposed_by_the_cloud_are_never_run(chat_cloud, sh, net, at_noon, music_db, monkeypatch):
     ran = []
-    monkeypatch.setattr("mac_ai.router.actions.read_screen", lambda ctx: ran.append("read_screen") or "✅ 看過了")
+    monkeypatch.setattr("mac_ai.router.exec.actions.read_screen", lambda ctx: ran.append("read_screen") or "✅ 看過了")
     chat_cloud.reply = {"tool_calls": [tc("read_screen"), tc("chat_reply", {"text": "好喔，記住你住台北了"}),
                                        tc("control_mac_app", {"app_name": "Safari", "action": "open"})]}
     out = say("我住台北")

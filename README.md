@@ -383,7 +383,7 @@ python scripts/record_human.py                 # 錄真人測試語料（清單�
 | `logs/runtime/commands.jsonl` | 每個指令的路由與執行結果（Slow 步驟另有 `route`＝cloud／local、`cloud`＝model／status／total_ms／token 數，不含回應內容與金鑰）：語音指令帶 `utt_id`（對應 latency 同一句）與 `queue_ms`（進佇列到開始執行的等待；UI 打字、清單點選沒有這兩欄）；各步 `kind`／`status`／`ms`／`intent`／`logs`、`stages`；家目錄以 `~` 表示，不含搜尋清單。`--text` 不寫 | `assistant.py` |
 | `logs/runtime/normalize.jsonl` | STT 原文→正規化結果（只記詞庫造成的改動，用來回收誤聽詞） | `router/text/normalize.py` |
 | `logs/runtime/ui.jsonl` | 桌面角色每則訊息一行：`bus_ms`（後端→Electron）、`apply_ms`（→畫面套用） | `desktop/main/telemetry.js` |
-| `logs/runtime/tasks.jsonl` | 背景任務的每個事件一行（`task_id`、`origin`、`kind`、`state`、`step`、`tool`、`fact`；家目錄以 `~` 表示）；只寫不讀，稽核與除錯用。`t` 是單調時鐘秒數，**沒有** `ts_iso`／`run_id` | `router/tasks.py`（`board_hook`） |
+| `logs/runtime/tasks.jsonl` | 背景任務的每個事件一行（`task_id`、`origin`、`kind`、`state`、`step`、`tool`、`fact`；家目錄以 `~` 表示）；只寫不讀，稽核與除錯用。`t` 是單調時鐘秒數，**沒有** `ts_iso`／`run_id` | `router/background/tasks.py`（`board_hook`） |
 | `logs/services/*.log` | 子服務（`mlx_vlm`／`stt`／`ui`）的 stdout，每次啟動覆寫 | `services.py` |
 | `logs/bench/*.jsonl` | `stt_bench.py run` 的輸出，檔名＝`日期_語料_模式[_標籤][_only-類別][_參數]`；最後一行 `meta` 記錄實際生效參數與 git commit | `scripts/stt_bench.py` |
 | `logs/_legacy/` | 整理前的舊格式紀錄（唯讀備查，程式不會寫） | — |

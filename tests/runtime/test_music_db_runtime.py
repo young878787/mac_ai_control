@@ -7,7 +7,8 @@ import threading
 from pathlib import Path
 
 from mac_ai import db
-from mac_ai.router import music_tools, prefs_db
+from mac_ai.router.local_tools import music_tools
+from mac_ai.router.state import prefs_db
 from support.youtube import FIX, net, set_real  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,7 +21,7 @@ def test_d6_runtime_modules_do_not_load_alembic(tmp_path):
     assert db.ensure_schema(path).ok
     code = (
         "import sys, random\n"
-        "import mac_ai.router.intent.fast_path, mac_ai.router.local_actions, mac_ai.router.music_prefs as mp, mac_ai.router.text.pinyin as py, mac_ai.db.rebuild as rb\n"
+        "import mac_ai.router.intent.fast_path, mac_ai.router.local_tools.local_actions, mac_ai.router.state.music_prefs as mp, mac_ai.router.text.pinyin as py, mac_ai.db.rebuild as rb\n"
         "from mac_ai import db\n"
         f"c = db.connect({str(path)!r})\n"
         "py.warm()\n"
@@ -56,7 +57,8 @@ def test_d6_fake_play_media_does_not_load_alembic(tmp_path):
         "subprocess.run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, '', '')\n"
         "import mac_ai.router.intent.fast_path\n"
         "from mac_ai import db\n"
-        "from mac_ai.router import music_tools as la, prefs_db\n"
+        "from mac_ai.router.local_tools import music_tools as la\n"
+        "from mac_ai.router.state import prefs_db\n"
         f"prefs_db.MUSIC_DB = db.MusicDb({str(path)!r}, ensure=lambda p: db.EnsureResult(True))\n"
         "prefs_db.MUSIC_DB.start(); assert prefs_db.MUSIC_DB.wait_ready(10)\n"
         "out = la.play_media('晴天')\n"

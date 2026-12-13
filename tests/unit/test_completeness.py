@@ -78,7 +78,7 @@ def test_stt_misheard_variants_still_count_as_commands():
 
 
 def test_classify_never_runs_actions(monkeypatch):
-    from mac_ai.router import actions
+    from mac_ai.router.exec import actions
 
     def boom(*a, **k):
         raise AssertionError("分類不該執行動作")

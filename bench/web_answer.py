@@ -15,7 +15,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from mac_ai.router import memory, pipeline, sources  # noqa: E402
+from mac_ai.router import pipeline  # noqa: E402
+from mac_ai.router.chat import memory  # noqa: E402
+from mac_ai.router.state import sources  # noqa: E402
 from mac_ai.router.llm import cloud_client
 from mac_ai.router.web import search_client
 
@@ -57,7 +59,7 @@ def main() -> int:
         return msg
 
     search_client.search, cloud_client.chat = search, chat
-    import mac_ai.router.answer_tools as la  # 執行時才取 search_client.search，所以上面的替換有效
+    import mac_ai.router.local_tools.answer_tools as la  # 執行時才取 search_client.search，所以上面的替換有效
     assert la.search_client is search_client
 
     rows, n = [], 0

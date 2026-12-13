@@ -11,14 +11,14 @@ from typing import List, Optional, Tuple
 
 from mac_ai import config
 from mac_ai.config import FILE_SEARCH_TIMEOUT_S, FIND_RESULTS_MAX
-from mac_ai.router import choices, prefs_db, search_prefs
+from mac_ai.router.state import choices, prefs_db, search_prefs
 from mac_ai.router.web import search_client
-from mac_ai.router.actions import _dispatch
-from mac_ai.router.browser_tools import google_search_url
-from mac_ai.router.exec_context import EXTERNAL_TIMEOUT_S, _FAIL_PREFIXES, ExecContext, front_app, front_site, mark_page
-from mac_ai.router.front_tools import context_search
+from mac_ai.router.exec.actions import _dispatch
+from mac_ai.router.exec.browser_tools import google_search_url
+from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S, _FAIL_PREFIXES, ExecContext, front_app, front_site, mark_page
+from mac_ai.router.local_tools.front_tools import context_search
 from mac_ai.router.text.lexicon import LEXICON
-from mac_ai.router.prefs_db import _db_call
+from mac_ai.router.state.prefs_db import _db_call
 from mac_ai.router.macos.proc import _run
 
 _FOLDERS = {f["key"]: f for f in LEXICON["known_folders"]}

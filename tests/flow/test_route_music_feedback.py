@@ -7,7 +7,8 @@ import subprocess
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import music_prefs, music_tools, prefs_db
+from mac_ai.router.local_tools import music_tools
+from mac_ai.router.state import music_prefs, prefs_db
 from support.llm import forbid_llm
 from support.music import DAY, T0, Y_ID, Y_QUERY, _control, _events, _rows, _step
 from support.music import bg, mclock, tabs  # noqa: F401  fixture

@@ -4,7 +4,9 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import answer_tools, companion, emotion_va, memory, pipeline, slow_path
+from mac_ai.router import pipeline, slow_path
+from mac_ai.router.chat import companion, emotion_va, memory
+from mac_ai.router.local_tools import answer_tools
 from mac_ai.router.llm import cloud_client
 from mac_ai.router.llm.cloud_client import CloudError
 from support.cloud_script import Script

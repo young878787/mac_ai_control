@@ -4,7 +4,7 @@ import subprocess
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import browser_tools
+from mac_ai.router.exec import browser_tools
 from support.expect import APP, CHROME, SAFARI, fast_matches
 from support.llm import forbid_llm, llm_always, tc
 

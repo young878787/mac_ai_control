@@ -4,9 +4,9 @@ import re
 import pytest
 
 from mac_ai.router.llm import cloud_client
-from mac_ai.router.agent import (AGENT_TOOL_SPECS, Breaker, Plan, Preflight, ThinAgentFSM, describe, safety_veto,
+from mac_ai.router.background.agent import (AGENT_TOOL_SPECS, Breaker, Plan, Preflight, ThinAgentFSM, describe, safety_veto,
                                  visible_tools)
-from mac_ai.router.tasks import EventBus, TaskManager
+from mac_ai.router.background.tasks import EventBus, TaskManager
 from support.clock import Clock
 
 pytestmark = pytest.mark.unit

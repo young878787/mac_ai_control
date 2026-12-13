@@ -12,7 +12,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config, db
-from mac_ai.router import emotion_va, memory
+from mac_ai.router.chat import emotion_va, memory
 from mac_ai.router.llm import cloud_client
 from mac_ai.router.macos import context, native
 from mac_ai.router.text import lexicon, normalize
@@ -89,7 +89,7 @@ def cloud(monkeypatch, tmp_path):
 def _isolate_catalog(monkeypatch):
     """離線測試不能依賴這台電腦裝了哪些 App，也不能真的跑 mdfind：已安裝 App 清單固定為空（只剩詞庫），
     選擇清單每個測試各自獨立。需要已安裝 App 的測試用 installed_apps fixture 加。"""
-    from mac_ai.router import choices, sources, weather_followup
+    from mac_ai.router.state import choices, sources, weather_followup
     from mac_ai.router.intent import catalog
     monkeypatch.setattr(catalog, "_scan_installed", lambda: {})
     monkeypatch.setattr(catalog, "DEFAULT", catalog.Catalog())
@@ -137,7 +137,7 @@ def _copy_template_ensure(path: Path) -> db.EnsureResult:
 def _isolate_music_db(monkeypatch, tmp_path):
     """點歌偏好資料庫一律指到暫存目錄，絕對不寫專案的 data/。預設『還沒啟動』（conn() 是 None：照常播放、不寫紀錄）；
     需要資料庫的測試用 music_db fixture 啟動它。亂數固定種子；時間（prefs_db._now）由需要的測試自己 monkeypatch"""
-    from mac_ai.router import prefs_db
+    from mac_ai.router.state import prefs_db
     path = tmp_path / "data" / "music.sqlite3"
     monkeypatch.setattr(prefs_db, "MUSIC_DB", db.MusicDb(path, ensure=_copy_template_ensure))
     monkeypatch.setattr(prefs_db, "_rng", random.Random(0))
@@ -148,7 +148,7 @@ def _isolate_music_db(monkeypatch, tmp_path):
 @pytest.fixture
 def music_db():
     """啟動並等準備好的點歌資料庫（暫存目錄、schema 是複製來的空 head 庫）。回傳 prefs_db.MUSIC_DB；conn() 給呼叫端執行緒自己的連線"""
-    from mac_ai.router import prefs_db
+    from mac_ai.router.state import prefs_db
     prefs_db.MUSIC_DB.start()
     assert prefs_db.MUSIC_DB.wait_ready(30) and prefs_db.MUSIC_DB.ready
     return prefs_db.MUSIC_DB
@@ -161,7 +161,7 @@ FAKE_PID = 4242
 def awake_spawns(request, monkeypatch):
     """離線測試不得真的起 caffeinate：system_tools._spawn_caffeinate 換成記錄器（記秒數），回傳假的程序。
     假程序的 poll() 回 None（還在跑）、terminate() 會記下來；真實 App 測試（-m app）不套用"""
-    from mac_ai.router import system_tools
+    from mac_ai.router.exec import system_tools
     monkeypatch.setattr(system_tools, "_awake", None)
     if request.node.get_closest_marker("app") is not None:
         yield None

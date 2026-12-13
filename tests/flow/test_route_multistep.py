@@ -12,7 +12,8 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router import browser_tools, exec_context, screen_tools, slow_path, system_tools
+from mac_ai.router import slow_path
+from mac_ai.router.exec import browser_tools, exec_context, screen_tools, system_tools
 from mac_ai.router.llm import llm_client
 from mac_ai.router.macos import proc
 from mac_ai.router.text import lexicon

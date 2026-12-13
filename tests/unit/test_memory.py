@@ -1,6 +1,6 @@
 """對話記憶（ADR 0037）：25 輪上限、程式執行期間不過期、「它」的對象只看 60 秒內的輪。純記憶體、假時鐘"""
 from mac_ai import config
-from mac_ai.router import memory
+from mac_ai.router.chat import memory
 from support.clock import Clock
 
 SAFARI = [("control_mac_app", {"app_name": "Safari", "action": "open"}, True)]

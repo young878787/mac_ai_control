@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
 from mac_ai import config
-from mac_ai.router.tasks import Task, TaskEvent
+from mac_ai.router.background.tasks import Task, TaskEvent
 
 FIXED_OK = "✅ 背景完成"
 FIXED_FAIL = "❌ 背景沒完成"

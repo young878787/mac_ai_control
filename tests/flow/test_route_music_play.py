@@ -8,7 +8,8 @@ import urllib.error
 import pytest
 
 from mac_ai import config
-from mac_ai.router import music_prefs, music_tools
+from mac_ai.router.local_tools import music_tools
+from mac_ai.router.state import music_prefs
 from support.llm import forbid_llm
 from support.music import DAY, T0, Y_ID, Y_QUERY, Y_URL, _events, _rows, _step
 from support.music import mclock, tabs  # noqa: F401  fixture

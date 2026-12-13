@@ -22,7 +22,7 @@ from mac_ai import config  # noqa: E402
 from mac_ai.router.llm import cloud_client  # noqa: E402
 from mac_ai.router.web import search_client
 from mac_ai.router.intent.fast_path import FastPathMatcher  # noqa: E402
-from mac_ai.router.answer_tools import today_taipei  # noqa: E402
+from mac_ai.router.local_tools.answer_tools import today_taipei  # noqa: E402
 
 # 計畫 §7 的 6 題（2026-11-24 log 的原句）。查詢字 None＝用現在的 Fast Path 算（與正式流程相同）；D 當天走雲端規劃，用 log 裡模型給的查詢字
 QUESTIONS = [

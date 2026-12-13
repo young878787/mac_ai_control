@@ -11,10 +11,10 @@ ROOT = Path(__file__).resolve().parents[2]
 HEAVY = (
     "mac_ai.router.llm.llm_client", "mac_ai.router.llm.cloud_client", "mac_ai.router.web.search_client",
     "mac_ai.router.web.weather_client", "mac_ai.router.web.youtube_client",
-    "mac_ai.router.actions", "mac_ai.router.local_actions", "mac_ai.router.pipeline", "mac_ai.router.slow_path",
-    "mac_ai.router.exec_context", "mac_ai.router.browser_tools", "mac_ai.router.system_tools", "mac_ai.router.screen_tools",
-    "mac_ai.router.chat_tools", "mac_ai.router.prefs_db", "mac_ai.router.music_tools", "mac_ai.router.answer_tools",
-    "mac_ai.router.front_tools", "mac_ai.router.find_tools",
+    "mac_ai.router.exec.actions", "mac_ai.router.local_tools.local_actions", "mac_ai.router.pipeline", "mac_ai.router.slow_path",
+    "mac_ai.router.exec.exec_context", "mac_ai.router.exec.browser_tools", "mac_ai.router.exec.system_tools", "mac_ai.router.exec.screen_tools",
+    "mac_ai.router.exec.chat_tools", "mac_ai.router.state.prefs_db", "mac_ai.router.local_tools.music_tools", "mac_ai.router.local_tools.answer_tools",
+    "mac_ai.router.local_tools.front_tools", "mac_ai.router.local_tools.find_tools",
     "mac_ai.db", "sqlite3", "subprocess",
 )
 LOCAL_TOOL_NAMES = {
@@ -57,7 +57,7 @@ def test_importing_executor_entry_registers_every_local_tool(entry):
     """LOCAL_TOOLS 靠 local_actions 載入時登錄；會呼叫 run_tool 的入口模組單獨 import 時也要帶到它"""
     code = (
         f"import {entry}\n"
-        "from mac_ai.router.actions import LOCAL_TOOLS\n"
+        "from mac_ai.router.exec.actions import LOCAL_TOOLS\n"
         "print(','.join(sorted(LOCAL_TOOLS)))\n"
     )
     assert set(_run_python(code).split(",")) == LOCAL_TOOL_NAMES

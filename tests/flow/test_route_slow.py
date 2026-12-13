@@ -3,6 +3,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai.router import slow_path
+from mac_ai.router.exec import actions
 from mac_ai.router.llm import llm_client
 from support.llm import FakeLLM, forbid_llm, llm_always, tc
 
@@ -115,7 +116,7 @@ def test_pipeline_returns_timing(monkeypatch, sh):
 
 # ---------- 沒有雲端：本機不聊天（ADR 0037）----------
 def test_chat_reply_calls_no_model(monkeypatch):
-    from mac_ai.router.chat_tools import NEED_CLOUD_REPLY, chat_reply
+    from mac_ai.router.exec.chat_tools import NEED_CLOUD_REPLY, chat_reply
     forbid_llm(monkeypatch, "chat_reply 不得呼叫模型")
     assert chat_reply() == NEED_CLOUD_REPLY and not NEED_CLOUD_REPLY.startswith(("❌", "⚠️", "⏭️"))
 
@@ -147,7 +148,7 @@ def test_no_cloud_with_failed_local_action_reports_the_failure(monkeypatch, sh):
 
 def test_no_cloud_read_screen_still_works(monkeypatch, sh):
     FakeLLM(plan=[tc("read_screen")], chat="不該出現").install(monkeypatch)
-    monkeypatch.setattr(r.actions, "read_screen", lambda ctx=None: "✅ 畫面內容：x")
+    monkeypatch.setattr(actions, "read_screen", lambda ctx=None: "✅ 畫面內容：x")
     out = r.process_voice_command("幫我看一下這畫面是什麼")
     (step,) = out["steps"]
     assert step["status"] == "ok" and "needs_cloud" not in step and out["replies"] == []

@@ -5,7 +5,7 @@ import re
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import front_tools, music_tools
+from mac_ai.router.local_tools import front_tools, music_tools
 from mac_ai.router.macos import context
 from mac_ai.router.intent.fast_path import FastPathMatcher
 from support.expect import fast_matches

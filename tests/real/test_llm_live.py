@@ -197,7 +197,7 @@ def test_correction_sentence_never_opens_search_page(sh, utterance):
 ])
 def test_look_at_screen_requests_read_the_screen_never_chat(monkeypatch, sh, utterance):
     """實測：LLM 回『請提供截圖』、chat call 還編出畫面內容。這類請求一律要真的讀畫面，且不得走 chat call"""
-    from mac_ai.router import actions
+    from mac_ai.router.exec import actions
     seen = []
     monkeypatch.setattr(actions, "read_screen", lambda ctx=None: (seen.append(1), "✅ 畫面內容（整個螢幕）：假")[1])
     out = r.process_voice_command(utterance)
