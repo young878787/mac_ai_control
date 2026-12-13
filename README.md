@@ -23,7 +23,7 @@
 
 - **語音辨識**交給 [macos-stt](#感謝)，它會呼叫 Apple 內建的 `SFSpeechRecognizer`，不需下載模型。也可以改用本機的 X-ASR（備用引擎，比較不準，Windows 的預設），見[備用辨識引擎](#備用辨識引擎x-asrwindows-預設)。
 - **語言模型**使用 `mlx_vlm.server` 載入的本地模型（預設 `AI_models/LFM3-VL-2B-MLX-4bit`）。
-- **雲端模型**（選用）：Slow Path 先由本機 LLM 選工具，本機判斷不了（選了聊天、沒選工具、選的全被拒絕、本機壞了）而且有金鑰時才問雲端（OpenAI 相容的 LiteLLM proxy）；同一句本機已用過的工具雲端不再執行。否定／敘述句有雲端時只聊天、不執行任何動作。沒有雲端或雲端失敗時不改用本機模型聊天，回「⚠️ 沒有雲端 AI，這句沒有處理」。雲端與本機用同一套驗證，雲端也不能繞過否定／敘述句守門；雲端另外多兩個工具：對目前視窗執行常用功能（「再往下」）與站內搜尋；有 `BRAVE_API_KEY` 時再多一個上網查證回答（見「長尾問題直接回答」）。
+- **雲端模型**（選用）：Slow Path 先由本機 LLM 選工具，本機判斷不了（選了聊天、沒選工具、選的全被拒絕、本機壞了）而且有金鑰時才問雲端（OpenAI 相容的 LiteLLM proxy）。雲端分兩個角色：前景聊天只負責回話、不帶工具；要動手的事交給背景小幫手規劃並一步一步執行，做沒做到由程式依執行結果回報，不能謊稱已完成。同一句本機已用過的工具雲端不再執行。否定／敘述句有雲端時只聊天、不執行任何動作（唯一例外：用時間詞指稱對象的請求，例如「把剛剛關掉的 Safari 打開」，有雲端時交給背景小幫手）。沒有雲端或雲端失敗時不改用本機模型聊天，回「⚠️ 沒有雲端 AI，這句沒有處理」。背景小幫手與本機用同一套驗證，也不能繞過否定／敘述句守門；它另外多兩個工具：對目前視窗執行常用功能（「再往下」）與站內搜尋；有 `BRAVE_API_KEY` 時再多一個上網查證回答（見「長尾問題直接回答」）。
 - 模型不可用時，Fast Path 仍能執行常見指令。
 
 ## 需要搭配 macos-stt
@@ -147,7 +147,13 @@ cp .env.example .env && chmod 600 .env    # 然後編輯 .env，填入 AI_API_KE
 | `CWA_API_KEY` | 選用：中央氣象署開放資料授權碼（免費）。**有填＝天氣先查氣象署，失敗改查 Open-Meteo；留空＝只用免金鑰的 Open-Meteo** |
 
 - `.env` 不入版控，程式只讀不寫；金鑰不會放進環境變數，也不會傳給 `mlx_vlm`、STT、Electron 子程序，紀錄與錯誤訊息都不含金鑰。
-- 會送到雲端的內容：Slow Path 的原句、前景 App 名稱、最近 25 輪對話摘要（程式執行期間一直保留，含執行過的工具）；說「看畫面並翻譯／解釋／除錯」這類由雲端規劃的看畫面，會把縮小的**螢幕截圖**送到雲端（`config.CLOUD_VISION_ENABLED` 可關閉）。「找我的 X」本機 0 筆後的轉交，有雲端金鑰時也會送原句與「本機沒有名為 X 的檔案」到雲端。Fast Path 的其他指令、本機 LLM 自己做完的句子不送雲端；否定／敘述句（G1）有雲端時會送原句聊天（不執行任何動作）。長尾問題直接回答（兩把金鑰都有時，包括 Fast Path 直接判斷的會變的事實）另外會：把搜尋關鍵字（只有關鍵字，不含原句）送到 Brave、把原句與搜尋結果的標題與摘要（不含網址）送到雲端。沒說範圍的「搜尋 X」有 `BRAVE_API_KEY` 時會把 X 送到 Brave。
+- 會送到雲端的內容（只有升級到雲端的句子；Fast Path 的其他指令、本機 LLM 自己做完的句子不送）：
+  - 前景聊天：這一句、最近 6 輪聊天（你說的話與它採用的回話）、10 分鐘內最多 5 筆電腦操作的事實句（例如「使用者說…時，它打開了 Chrome」）、背景任務的進度；本機情緒模型的數值不送，只送由它換成的一句白話直覺。否定／敘述句（G1）有雲端時也是送到這裡聊天（不執行任何動作）。
+  - 背景小幫手：原句、名稱對照、前景 App 名稱（是瀏覽器而且這一句讀過網址時加上網域）、10 分鐘內的操作紀錄與前一句聊天時你說的話、這一句本機已用過的工具、今天日期。
+  - 說「看畫面並翻譯／解釋／除錯」這類由雲端規劃的看畫面，會把縮小的**螢幕截圖**送到雲端（`config.CLOUD_VISION_ENABLED` 可關閉）。
+  - 「找我的 X」本機 0 筆後的轉交：原句與「本機沒有名為 X 的檔案」。
+  - 長尾問題直接回答（兩把金鑰都有時，包括 Fast Path 直接判斷的會變的事實）：搜尋關鍵字（只有關鍵字，不含原句）送到 Brave；原句與搜尋結果的標題與摘要（不含網址）送到雲端。沒說範圍的「搜尋 X」有 `BRAVE_API_KEY` 時會把 X 送到 Brave。
+  - 最近 25 輪的對話記憶只留在本機，用來判斷「它／剛剛那個」指的是什麼，不送雲端。
 - `config.CLOUD_ENABLED = False` 可整個關閉雲端。啟動時會印一行雲端狀態。
 
 ### 4-1. 準備語音活動偵測模型（Silero VAD）
@@ -347,7 +353,7 @@ ls node_modules/electron/dist >/dev/null 2>&1 || node node_modules/electron/inst
 | `expand` | 條件 |
 |---|---|
 | `screen` | 看畫面（截圖、讀螢幕）成功 |
-| `chat` | 模型寫了回覆（本機 chat call，或雲端文字被採用） |
+| `chat` | 雲端寫的回覆被採用（前景聊天、長尾回答） |
 | `complex` | 一句話執行了 2 個以上動作（`chat_reply` 不算），或回覆超過 20 字（`config.EXPAND_MIN_ACTIONS`／`EXPAND_REPLY_CHARS`） |
 
 主動展開後，滑鼠沒移上去、也沒點進去，20 秒後自動收回；有互動就一直開著，直到按 ✕ 或 Esc。沒有 `expand` 的指令（開 App、調音量…）不會打擾。
@@ -377,11 +383,12 @@ python scripts/record_human.py                 # 錄真人測試語料（清單�
 | `logs/runtime/commands.jsonl` | 每個指令的路由與執行結果（Slow 步驟另有 `route`＝cloud／local、`cloud`＝model／status／total_ms／token 數，不含回應內容與金鑰）：語音指令帶 `utt_id`（對應 latency 同一句）與 `queue_ms`（進佇列到開始執行的等待；UI 打字、清單點選沒有這兩欄）；各步 `kind`／`status`／`ms`／`intent`／`logs`、`stages`；家目錄以 `~` 表示，不含搜尋清單。`--text` 不寫 | `assistant.py` |
 | `logs/runtime/normalize.jsonl` | STT 原文→正規化結果（只記詞庫造成的改動，用來回收誤聽詞） | `router/normalize.py` |
 | `logs/runtime/ui.jsonl` | 桌面角色每則訊息一行：`bus_ms`（後端→Electron）、`apply_ms`（→畫面套用） | `desktop/main/telemetry.js` |
+| `logs/runtime/tasks.jsonl` | 背景任務的每個事件一行（`task_id`、`origin`、`kind`、`state`、`step`、`tool`、`fact`；家目錄以 `~` 表示）；只寫不讀，稽核與除錯用。`t` 是單調時鐘秒數，**沒有** `ts_iso`／`run_id` | `router/tasks.py`（`board_hook`） |
 | `logs/services/*.log` | 子服務（`mlx_vlm`／`stt`／`ui`）的 stdout，每次啟動覆寫 | `services.py` |
 | `logs/bench/*.jsonl` | `stt_bench.py run` 的輸出，檔名＝`日期_語料_模式[_標籤][_only-類別][_參數]`；最後一行 `meta` 記錄實際生效參數與 git commit | `scripts/stt_bench.py` |
 | `logs/_legacy/` | 整理前的舊格式紀錄（唯讀備查，程式不會寫） | — |
 
-`runtime/` 的每一行都有 `ts_iso`（本地時間）與 `run_id`（哪一次啟動，格式 `YYYYMMDD-HHMMSS`），三種紀錄可用 `run_id` 對起來，同一次啟動內 latency 與 commands 再用 `utt_id` 一句對一句；浮點數寫入時已四捨五入（`*_ms` 取 1 位）。`ui.jsonl` 另有 `conn`（第幾次連上匯流排）。
+`runtime/` 的每一行（`tasks.jsonl` 除外）都有 `ts_iso`（本地時間）與 `run_id`（哪一次啟動，格式 `YYYYMMDD-HHMMSS`），三種紀錄可用 `run_id` 對起來，同一次啟動內 latency 與 commands 再用 `utt_id` 一句對一句；浮點數寫入時已四捨五入（`*_ms` 取 1 位）。`ui.jsonl` 另有 `conn`（第幾次連上匯流排）。
 
 原始 JSONL 一行很長，要快速看請用檢視指令（唯讀）：
 
@@ -394,37 +401,15 @@ python scripts/stt_bench.py list             # bench 一覽
 ## 測試
 
 ```bash
-pytest              # 離線測試（預設，含錯字語料 tests/flow/test_typo.py）
-pytest -m unit      # 只跑單元層（約 1.4 秒，改程式時的快速回饋）；另有 -m flow（整條路由）、-m runtime（真執行緒／socket）
-pytest -m live      # 需要 mlx_vlm.server 已啟動並載入模型
-python bench/web_answer.py --show   # 連真的 Brave 與雲端跑 20 題長尾問題（延遲、選工具、回答與摘錄是否一致；需要兩把金鑰，會產生費用）
-pytest -m cloud -s  # 連真的雲端模型（需 .env 金鑰，約 200 次請求會產生費用）：規劃正確率／延遲、否定句、誠實、看圖、代名詞動作
-pytest -m app -v    # 真實 App 驗收：在 Safari、Finder、Terminal、VS Code 上實際執行並讀回狀態（會佔用螢幕約 2 分鐘）
-cd desktop && node --test   # 桌面角色的狀態機、聊天室紀錄、路徑白名單、分層規則與 IPC 頻道測試
-cd desktop && npm run typecheck   # 桌面前端的型別檢查（JSDoc＋checkJs，不開 strict）
-python scripts/acceptance.py run [--app] [--live] [--cloud]   # 跑測試並把數字存到 logs/bench/acceptance_*.json
-python scripts/acceptance.py report                 # 和上一次比較，變差（新增失敗、矯正率下降、延遲 +20% 且 +20 ms；雲端：各類規劃正確率或代名詞正確數下降、規劃 p50 +30% 且 +300 ms）時結束碼 1
-python scripts/acceptance.py list                   # 歷次結果
+pytest                      # 離線測試（預設，commit 前必須 0 failed）
+cd desktop && node --test   # 桌面角色
 ```
 
-真實 App 驗收只操作測試自己開的視窗，結束時關掉；第一次跑會要求「自動化」「輔助使用」「螢幕錄製」授權，缺授權的項目會 skip 並寫明原因。跑的時候不要動鍵盤滑鼠。
-
-改什麼該跑哪些測試，見 [docs/guides/testing.md](docs/guides/testing.md)。
+其他層級（`-m unit`／`flow`／`runtime`，以及需要本機模型、雲端金鑰或會佔用螢幕的 `-m live`／`cloud`／`app`）、改什麼該跑哪些測試、會產生費用的實測與目前的基線，都以 [docs/guides/testing.md](docs/guides/testing.md) 為準。真實 App 驗收（`pytest -m app`）會實際操作 Safari、Finder、Terminal、VS Code 約 2 分鐘，跑的時候不要動鍵盤滑鼠。
 
 ### 靜態檢查與 CI
 
-除了 `desktop/` 的指令，都在 repo 根目錄執行（`uvx` 需要 [uv](https://docs.astral.sh/uv/)）：
-
-```bash
-uvx ruff@0.17.6 check .                                          # Python lint（ruff.toml）
-uvx --from ast-grep-cli@0.51.2 ast-grep test                     # 專案規則本身的 valid／invalid 案例
-uvx --from ast-grep-cli@0.51.2 ast-grep scan                     # Python 專案規則（rules/）
-uvx --from import-linter==2.16 --with grimp==3.19 lint-imports   # 模組依賴契約（.importlinter）
-python3 scripts/check_file_lines.py                              # 程式檔（含測試）不超過 800 行
-cd desktop && npm run lint                                       # ESLint＋自訂規則（desktop/eslint-rules/）
-```
-
-GitHub Actions（`.github/workflows/lint.yml`）在 push 與 PR 時跑上面這些，加上 `npm run typecheck` 與 `node --test`。**CI 不跑 pytest**（依賴 `mlx` 等 Apple 限定套件），所以 CI 綠燈不代表 pytest 通過。分工與理由見 [0025](docs/decisions/0025-static-checks.md)、[0026](docs/decisions/0026-import-linter.md)、[0028](docs/decisions/0028-file-line-limit.md)。
+靜態檢查（Ruff、ast-grep 專案規則、import-linter 依賴契約、程式檔行數上限、ESLint）的指令見 [testing.md](docs/guides/testing.md)「指令與基線」（`uvx` 需要 [uv](https://docs.astral.sh/uv/)）。GitHub Actions（`.github/workflows/lint.yml`）在 push 與 PR 時跑這些檢查，加上 `npm run typecheck` 與 `node --test`。**CI 不跑 pytest**（依賴 `mlx` 等 Apple 限定套件），所以 CI 綠燈不代表 pytest 通過。分工與理由見 [0025](docs/decisions/0025-static-checks.md)、[0026](docs/decisions/0026-import-linter.md)、[0028](docs/decisions/0028-file-line-limit.md)。
 
 ## 專案結構
 

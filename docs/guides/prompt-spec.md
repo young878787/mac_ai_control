@@ -9,11 +9,11 @@
 | 常數 | 做什麼 | 現在的寫法 | 能不能照本文件改 |
 |---|---|---|---|
 | `slow_path.SYSTEM_PROMPT`＋`tools.TOOLS_SCHEMA` | 本機 LLM 規劃 | 散文、第二人稱 | **不得**。逐字穩定（紅線 2）；實測改成 Markdown 或第三人稱，正確率 68/80 → 60/80 |
-| `cloud_client.CLOUD_SYSTEM_PROMPT` | 雲端規劃與回話 | XML、第三人稱 | 不因本文件改寫 |
+| `cloud_client.CLOUD_SYSTEM_PROMPT` | 長尾回答依摘錄回答那次的 system（`web_answer_messages`；0039 之後雲端規劃與回話改用下面兩個） | XML、第三人稱 | 不因本文件改寫 |
 | `cloud_client.CLOUD_VISION_SYSTEM_PROMPT` | 雲端看圖 | XML | 不因本文件改寫 |
 | `screen_tools.SCREEN_SYSTEM_PROMPT` | 本機看圖 | Markdown | 不因本文件改寫（§7 拿它當範例） |
-| `AGENT_SYSTEM_PROMPT`（尚未實作） | 背景規劃器 | Markdown、第三人稱 | 照本文件，全文見 §6.1 |
-| `CHAT_SYSTEM_PROMPT`（尚未實作） | 前景 Chat | 角色敘事 | 看 [chat-prompt.md](chat-prompt.md) |
+| `cloud_client.AGENT_SYSTEM_PROMPT` | 背景規劃器 | Markdown、第三人稱 | 照本文件，全文見 §6.1（測試鎖住逐字一致） |
+| `cloud_client.CHAT_SYSTEM_PROMPT` | 前景 Chat 與旁白 | 角色敘事 | 看 [chat-prompt.md](chat-prompt.md) |
 
 本文件適用於**新增的**指令型提示詞。改任何既有提示詞都要先問使用者，改完要有實測數字。
 
@@ -33,14 +33,14 @@ user 訊息的樣子（`slow_path.build_user_message` 的實際輸出）：
 ## 名稱對照
 - 檔案總管→Finder
 
-## 目前視窗
+## 前景 App
 Google Chrome
 ```
 
 - system 必須逐字固定，動態資訊只放 user 訊息（放 system 時前綴快取失效，prefill 從約 0.2 秒變約 2 秒）。
 - 原句必須放最前面、不改字。
 - 附加資訊用 `##` 標題分段，沒有資料就整段省略。
-- 段落標題的用字會影響結果，改名要實測（用「已知詞庫」時，「幫我開檔案總管」被規劃成 `open_project`，改成「名稱對照」才正常）。
+- 段落標題的用字會影響結果，改名要實測（用「已知詞庫」時，「幫我開檔案總管」被規劃成 `open_project`，改成「名稱對照」才正常；前景段落用「目前視窗」時，「早安啊」這類閒聊常被規劃成 `read_screen`，改成「前景 App」後 2026-12-12 實測誤選 40/180 → 15/180）。
 - 附加資訊只陳述事實，不指示模型怎麼做（寫「本機沒有名為「X」的檔案。」就好；加上「否則請搜尋」會變成一律上網）。
 - 網路抓來的內容必須跳脫後用 XML 標籤包住，並寫明只當資料用（做法見 `cloud_client.web_answer_messages`）。
 - 金鑰不得放進訊息；最近對話不放完整路徑、網址、截圖。
@@ -120,7 +120,7 @@ _fn(
 
 ## 6. 黃金範例 A：工具型任務（背景規劃器）
 
-設計見[計畫 §3](../plans/completed/2026-12-10-humanlike-chat.md)；實作在 `cloud_client.AGENT_SYSTEM_PROMPT`（[0039](../decisions/0039-chat-agent-dual-track.md)）。
+設計見[計畫 §3](../plans/completed/v1_0_chat_agent.md)；實作在 `cloud_client.AGENT_SYSTEM_PROMPT`（[0039](../decisions/0039-chat-agent-dual-track.md)）。
 
 ### 6.1 System 提示詞（整段逐字使用）
 

@@ -1,7 +1,7 @@
 # 文件與流程圖統一、死碼與過時路線盤點清理
 
 - 日期：2026-12-13
-- 狀態：**實作中**：決定全部確認（2026-12-13，含 Q7：看圖一起統一）
+- 狀態：**實作中**：決定全部確認（2026-12-13，含 Q7：看圖一起統一）。P1 已完成（a5640b5）；使用者 2026-12-13 再要求「統一收斂現有文件，不動程式」，做 P1b（§4）；P2～P5 待使用者指示
 - 分支：`feat/v1-chat-agent`（使用者 2026-12-13 指定：繼續在這條分支整理）
 - 範圍：
   - 文件：`ARCHITECTURE.md`、`README.md`、`docs/flows/`、`docs/guides/`。
@@ -145,6 +145,7 @@ main-flow 新增 **N. 桌面端事件流**：一張 `sequenceDiagram`，畫 `ui_
 | 步 | 內容 | 驗證 |
 |---|---|---|
 | P1 | 文件：D1～D16、README「專案結構」、coding-style 改連 flows、結構債補 K1／K2、main-flow 加 N 章 | A1、A2、A6、H1 |
+| P1b | 文件收斂第二輪（只改文件，不動程式；使用者 2026-12-13）：內容見 §8 | A1、A2、A6 |
 | P2 | 刪除 C1～C5、C10；同步 `dry_run.py` 與提到它們的文件 | A2、A3、A4 |
 | P3 | §3.3 LLM 錯誤處理收斂 | A2、A7 |
 | P4 | §3.4 回答與看圖提示詞併進 Chat 角色、`is_no_answer`、ADR 0040、D17 | A2、A5、R1、R2 |
@@ -197,3 +198,27 @@ main-flow 新增 **N. 桌面端事件流**：一張 `sequenceDiagram`，畫 `ui_
 
 - Q1～Q6：見各節（使用者 2026-12-13）。
 - **Q7（已答：一起統一）**：`CLOUD_VISION_SYSTEM_PROMPT`（雲端看截圖回答，例如「這頁在說什麼」）用的也是「可愛熱情」人格，結果同樣直接念給使用者聽。要不要一起改成 `CHAT_SYSTEM_PROMPT`＋看圖規則放 user 訊息？改的話 `_PERSONA` 整段刪掉，驗收多一項 R2（雲端看圖實測，會產生費用）。
+
+## 8. P1b 文件收斂第二輪（2026-12-13）
+
+P1 之後重新逐份對照程式核對（只讀程式，不改）。文件識別字腳本只剩外部名詞；以下是語意過時、漏寫與重複的處理：
+
+| # | 位置 | 問題 | 處理 |
+|---|---|---|---|
+| E1 | ARCHITECTURE 模組職責 | P1 把 README 逐檔清單改成連到這裡，但這張表沒有 `pipeline.py`、`lexicon.py`、`ui_bus.py` | 補三列 |
+| E2 | ARCHITECTURE `memory` 列、coding-style 準 17 | 寫 25 輪對話記憶「給雲端 user 訊息」；現在只給「它」的對象守門，雲端讀的是 Chat 對話軌道、工具歷程軌道（Agent 經 `render_agent`） | 改成三條記憶各自給誰 |
+| E3 | README「雲端模型」、4-0「會送到雲端的內容」 | 仍是 0039 之前的說法（雲端直接帶工具、送最近 25 輪摘要） | 改成前景聊天／背景小幫手兩個角色，逐項列實際送出的內容（對照 `companion.build_user_message`、`slow_path.agent_user_message`） |
+| E4 | README 聊天室 `expand` 表 | `chat` 寫「本機 chat call」；0037 起本機不聊天 | 改成雲端回覆被採用（前景聊天、長尾回答） |
+| E5 | README「Logs」 | 漏 `logs/runtime/tasks.jsonl`；「每一行都有 `run_id`」對它不成立 | 補一列並註明例外 |
+| E6 | README「測試」「靜態檢查與 CI」 | 指令與 testing.md 重複，已經漂移（`-m unit` 寫 1.4 秒、testing.md 寫 1.5 秒） | README 只留兩個最常用指令與 CI 說明，其餘連到 testing.md（§2.1 的唯一來源） |
+| E7 | testing.md 對照表、測試規範 | 漏 `test_route_negation.py`、`test_keep_awake.py`、`test_route_keep_awake.py`；共用假物件漏 `cloud.py`、`cloud_script.py`、`tasks.py`、`agent_main_cases.py`、`music.py` 等 | 補進對照表與清單 |
+| E8 | coding-style 快 12 | 雲端分線的五條線名稱與 slow-path D 重複 | 改連 slow-path D（§2.1） |
+| E9 | coding-style 快 13、prompt-spec §2 範例 | 本機規劃的前景段落標題 709651b 已改成「前景 App」，文件還寫「目前視窗」 | 改名，prompt-spec 補上這次實測當作段落用字的例子 |
+| E10 | prompt-spec §1 | `AGENT_SYSTEM_PROMPT`、`CHAT_SYSTEM_PROMPT` 寫「尚未實作」；`CLOUD_SYSTEM_PROMPT` 寫「雲端規劃與回話」 | 改成現況（`CLOUD_SYSTEM_PROMPT` 只剩依摘錄回答那次；P4 刪掉時再同步，D17） |
+| E11 | prompt-spec §6、chat-prompt §4 | 設計連到 v0.3 計畫；`bench/chat_prompt.py` 寫「實作後才有」 | 改連定案的 v1.0 計畫；去掉「實作後才有」 |
+
+**發現但不在本輪改（屬程式或提示詞，要另外決定）**：
+
+- `AGENT_SYSTEM_PROMPT` 的「輸入說明」寫「目前視窗」，但 Agent 的 user 訊息沿用 `build_user_message`，段落標題已是「前景 App」，兩邊對不上。改提示詞要先問使用者並實測（prompt-spec §1），不在本輪。
+- 程式註解過時：`config.MEMORY_TURNS` 寫「給雲端參考」、`pipeline.py` 寫「雲端的最近對話」、10 個模組（`config`、`agent`、`cloud_client`、`tasks`、`task_runner`、`memory`、`companion`、`narrator`、`emotion_va`、`query_intent`）的註解寫 `docs/plans/active/v1_0_chat_agent.md`（已移到 `completed/`，0016 要求引用新路徑）。依「不動程式」不改，可併入 P2。
+
