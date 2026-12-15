@@ -17,7 +17,7 @@ Apple Silicon Mac 上的語音助手：麥克風 → macos-stt（Windows 改用�
 | 「快」「準」守則全文（**現行規則以此為準**）、常見修改怎麼做、不要碰的東西 | `docs/guides/coding-style.md` |
 | 測試指令、基線、分層與 fixture、L3 實測程序 | `docs/guides/testing.md` |
 | 寫提示詞：人性化（Chat 角色、旁白）；非人性化（工具調用、指令語法） | `docs/guides/chat-prompt.md`、`docs/guides/prompt-spec.md` |
-| Lint 設定與 ESLint 自訂規則、CI | `ruff.toml`、`desktop/eslint.config.js`、`desktop/eslint-rules/`（測試 `desktop/test/eslint-rules.test.js`）、`.github/workflows/lint.yml`；分工見 ADR 0025 |
+| Lint 設定與 ESLint 自訂規則、CI | `ruff.toml`、`desktop/eslint.config.js`、`desktop/eslint-rules/`（測試 `desktop/test/lint/eslint-rules.test.js`）、`.github/workflows/lint.yml`；分工見 ADR 0025 |
 | Python 專案規則（紅線的語法檢查） | `sgconfig.yml`、`rules/`（測試 `rule-tests/`） |
 | Python 模組依賴（分層、例外、結構債） | `.importlinter`、`docs/flows/module-deps.md`（0026） |
 | 計畫：進行中 `docs/plans/active/`，結案 `docs/plans/completed/`（不刪） | 新計畫用 `YYYY-MM-DD-slug.md`；結構規則見 ADR 0016 |
@@ -35,7 +35,7 @@ cd desktop && node --test && npm run typecheck
 uvx ruff@0.17.6 check . && (cd desktop && npm run lint)   # lint，CI（.github/workflows/lint.yml）也跑
 uvx --from ast-grep-cli@0.51.2 ast-grep test && uvx --from ast-grep-cli@0.51.2 ast-grep scan   # 專案規則，在 repo 根目錄跑
 uvx --from import-linter==2.16 --with grimp==3.19 lint-imports   # 依賴契約，在 repo 根目錄跑
-python3 scripts/check_file_lines.py   # 程式檔行數上限 800，在 repo 根目錄跑
+python3 scripts/check_file_lines.py   # 程式檔行數上限 800、單一資料夾程式檔上限 9，在 repo 根目錄跑
 python main.py --text 打開小算盤   # 不起服務直接跑一句
 ```
 
@@ -44,23 +44,24 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 ## 紅線（細節見 coding-style.md，理由見 ADR；〔擋：…〕是違反時會擋下的檢查）
 
 1. 常見指令先加 Fast Path 規則（`fast_path.py` 的 `_r_*`），不加 LLM 工具。Fast Path、`match()`、`classify_query`、`completeness` 不碰網路、LLM、子程序，也不讀前景。（0001、0003）〔擋：`rule:hot-path-no-io`、`contract:C4`〕
-2. `SYSTEM_PROMPT`＋`TOOLS_SCHEMA` 逐字穩定、不增大；動態資訊只放 user 訊息；LLM 呼叫只走 `llm_client._llm`。（0002）〔擋：`rule:prompt-prefix-immutable`、`rule:urlopen-only-in-clients`、`test:tests/unit/test_tools.py`〕
+2. `SYSTEM_PROMPT`＋`TOOLS_SCHEMA` 逐字穩定、不增大；動態資訊只放 user 訊息；LLM 呼叫只走 `llm_client._llm`。（0002）〔擋：`rule:prompt-prefix-immutable`、`rule:urlopen-only-in-clients`、`test:tests/unit/llm/test_tools.py`〕
 3. 改 Fast Path 規則會連動端點偵測：要跑 `test_completeness.py`、`test_endpoint.py`。（0003）
-4. 安全守門在最前面：否定、敘述、提問不走 Fast；否定或敘述交給 Slow 後不執行任何工具、不呼叫本機 LLM；有雲端時只做不帶工具的聊天（`claims_done` 擋完成宣稱），沒有雲端回固定句（G1）。放寬守門前先列誤觸發案例。（0007、0037；天氣、會變的事實、查／找＋問句只豁免提問這一關，見 0021、0023；「可以／能不能／可不可以／能＋幫我／把…＋嗎」去掉頭尾後整句命中其他規則才算，見 0036）〔擋：`test:tests/unit/test_guard.py`、`test:tests/flow/test_route_guard.py`、`test:tests/flow/test_route_fast_coverage.py`〕
-5. `validate_tool_call` 是唯一的信任邊界；LLM 編出來的名稱不能直接 `open -a`。本機工具對 LLM 保持看不到（雲端只有 `front_action`、`site_search` 兩個例外，有 `BRAVE_API_KEY` 時多 `web_answer`）。（0011、0022）〔擋：`test:tests/unit/test_tools.py`〕
-6. 找檔案預設只在 Finder 顯示，危險檔一律只顯示，範圍限家目錄。（0005）〔擋：`test:tests/unit/test_find.py`〕
-7. 對象順序固定：明說 → 同句剛開 → 前景 → 預設；讀不到就退回預設，不猜。（0006）〔擋：`test:tests/flow/test_route_context.py`〕
-8. 常用功能走 `front_action`→`native.py`；送按鍵只允許 ⌘ 組合鍵與翻頁鍵，媒體鍵只允許 play／next／previous；不任意打字、不放結束程式或刪除類。（0008、0019）〔擋：`test:tests/unit/test_native.py`、`test:tests/unit/test_context.py`〕
-9. 雲端只用在 Slow Path：本機 LLM 先規劃，`needs_cloud` 成立才上雲端（與長尾回答的第二次不帶工具的呼叫）；同一句 fastpath 用過的工具雲端不能再用；沒有雲端或失敗不退回本機聊天，回錯誤；不能繞過任何守門，不能謊稱已執行。（0009、0022、0037）〔擋：`test:tests/flow/test_route_cloud.py`〕
+4. 安全守門在最前面：否定、敘述、提問不走 Fast；否定或敘述交給 Slow 後不執行任何工具、不呼叫本機 LLM；有雲端時只做不帶工具的聊天（`claims_done` 擋完成宣稱），沒有雲端回固定句（G1）。否定由規則看範圍判斷（`negation_blocked`：假觸發詞、「了＋請求詞」結束範圍），不交給模型；唯一例外是用時間詞指稱對象的請求（「把剛剛關掉的 Safari 打開」），有雲端時跳過本機、交給 Agent。放寬守門前先列誤觸發案例。（0007、0037、0038；天氣、會變的事實、查／找＋問句只豁免提問這一關，見 0021、0023；「可以／能不能／可不可以／能＋幫我／把…＋嗎」去掉頭尾後整句命中其他規則才算，見 0036）〔擋：`test:tests/unit/intent/test_guard.py`、`test:tests/flow/fast/test_route_guard.py`、`test:tests/flow/fast/test_route_fast_coverage.py`、`test:tests/flow/fast/test_route_negation.py`〕
+5. `validate_tool_call` 是唯一的信任邊界；LLM 編出來的名稱不能直接 `open -a`。本機工具對 LLM 保持看不到（雲端只有 `front_action`、`site_search` 兩個例外，有 `BRAVE_API_KEY` 時多 `web_answer`）。（0011、0022）〔擋：`test:tests/unit/llm/test_tools.py`〕
+6. 找檔案預設只在 Finder 顯示，危險檔一律只顯示，範圍限家目錄。（0005）〔擋：`test:tests/unit/exec/test_find.py`〕
+7. 對象順序固定：明說 → 同句剛開 → 前景 → 預設；讀不到就退回預設，不猜。（0006）〔擋：`test:tests/flow/front/test_route_context.py`〕
+8. 常用功能走 `front_action`→`native.py`；送按鍵只允許 ⌘ 組合鍵與翻頁鍵，媒體鍵只允許 play／next／previous；不任意打字、不放結束程式或刪除類。（0008、0019）〔擋：`test:tests/unit/exec/test_native.py`、`test:tests/unit/exec/test_context.py`〕
+9. 雲端只用在 Slow Path：本機 LLM 先規劃，`needs_cloud` 成立才上雲端（與長尾回答的第二次不帶工具的呼叫）；升級後由 `cloud_lanes` 分線，動作交給背景 Agent、前景只由 Chat 不帶工具回話；同一句 fastpath 用過的工具雲端不能再用；沒有雲端或失敗不退回本機聊天，回錯誤；不能繞過任何守門，不能謊稱已執行（完成與否只由 Hook 依工具結果決定）。（0009、0022、0037、0039）〔擋：`test:tests/flow/slow/test_route_cloud.py`〕
 10. 金鑰只在 `cloud_client`（`AI_API_KEY`）、`search_client`（`BRAVE_API_KEY`）、`get_weather`（`CWA_API_KEY`）讀，不進 `os.environ`、log 或錯誤訊息；搜尋摘錄與結果的標題、網址不寫 log、資料庫與對話記憶。（0010、0021、0022）〔擋：`rule:secret-read-scope`、`rule:no-environ-write`〕
 11. 結果字串前綴 ✅／❌／⚠️／⏭️ 決定 status，不要把失敗寫成 ✅。送 LLM 的永遠是原句。
-12. 外部指令一律設逾時；`command_worker` 是單執行緒，不加長時間阻塞。效能主張要附實測數字。〔擋：`rule:subprocess-needs-timeout`、`rule:no-sleep-in-router`〕
-13. 桌面：依賴只能往下（`layers.test.js`）；匯流排只綁 127.0.0.1＋token＋不收 Origin；聊天室主動展開只用 `showInactive()`。ESLint 自訂規則擋 `.show()`、非 127.0.0.1 網址、`webPreferences` 缺安全設定、非常值的 IPC 頻道。（0012、0014）〔擋：`test:desktop/test/layers.test.js`、`eslint:no-window-show`、`eslint:bus-loopback-only`、`eslint:secure-web-preferences`、`eslint:ipc-channel-literal`〕
-14. 擬人化的指標門檻在 `desktop/dev/motion-metrics.js`，不得為了過關放寬。（0015）〔擋：`test:desktop/test/motion-metrics.test.js`〕
-15. 辨識引擎的切換點是 WS 協定：`xasr_server` 與 macos-stt 行為要一致，`SttClient`、端點偵測、`EP_*` 不為單一引擎改；CPU 門檻用整機百分比；Windows 只在 macOS 上模擬過，不可說成實機驗證。（0020）〔擋：`test:tests/runtime/test_xasr_server.py`〕
-16. 後端依賴只能往下：`.importlinter` 的 C1～C5（分層、router 編排順序、熱路徑不碰 IO、網路 client 不碰資料庫與子程序，函式內 import 也算）。新模組先決定層，新的 `router/` 模組加進 C2 或 C3；新增 `ignore_imports` 或放寬契約先問使用者，依賴消失就刪例外並同步 `module-deps.md`。（0026）〔擋：`contract:C1`～`contract:C5`〕
+12. 外部指令一律設逾時；`command_worker` 是單執行緒，不加長時間阻塞；背景任務在 `task_runner` 的 `agent-N` 執行緒，資源鎖只在任務之間互斥，前景句子優先（`foreground()` 讓位）。（0039）效能主張要附實測數字。〔擋：`rule:subprocess-needs-timeout`、`rule:no-sleep-in-router`〕
+13. 桌面：依賴只能往下（`layers.test.js`）；匯流排只綁 127.0.0.1＋token＋不收 Origin；聊天室主動展開只用 `showInactive()`。ESLint 自訂規則擋 `.show()`、非 127.0.0.1 網址、`webPreferences` 缺安全設定、非常值的 IPC 頻道。（0012、0014）〔擋：`test:desktop/test/lint/layers.test.js`、`eslint:no-window-show`、`eslint:bus-loopback-only`、`eslint:secure-web-preferences`、`eslint:ipc-channel-literal`〕
+14. 擬人化的指標門檻在 `desktop/dev/motion-metrics.js`，不得為了過關放寬。（0015）〔擋：`test:desktop/test/motion/motion-metrics.test.js`〕
+15. 辨識引擎的切換點是 WS 協定：`xasr_server` 與 macos-stt 行為要一致，`SttClient`、端點偵測、`EP_*` 不為單一引擎改；CPU 門檻用整機百分比；Windows 只在 macOS 上模擬過，不可說成實機驗證。（0020）〔擋：`test:tests/runtime/stt/test_xasr_server.py`〕
+16. 後端依賴只能往下：`.importlinter` 的 C1～C5（分層、router 套件分層與 `local_tools`／`exec` 內部順序、熱路徑不碰 IO、網路 client 不碰資料庫與子程序，函式內 import 也算）。新模組先決定放哪個子套件（層），router 新的根目錄模組或子套件加進 C2；新增 `ignore_imports` 或放寬契約先問使用者，依賴消失就刪例外並同步 `module-deps.md`。（0026）〔擋：`contract:C1`～`contract:C5`（C3 分成 C3a、C3b）〕
 17. 程式檔（含測試）不超過 800 行（`scripts/check_file_lines.py`）。超過時依職責拆到既有模組；需要新模組先向使用者提計畫，確認後再拆；不得調高上限或加排除。（0028）〔擋：`script:scripts/check_file_lines.py`〕
-18. 桌面角色的前端（`renderer/`、`domain/`、`dev/`）不寫死模型：模型裡的名稱只從解析後的 rig 拿，模型差異寫在 `desktop/rig/`（契約或 profile），不出現特定模型的名字。（0033、0034）〔擋：`eslint:model-agnostic`、`test:desktop/test/model-agnostic.test.js`〕
+18. 桌面角色的前端（`renderer/`、`domain/`、`dev/`）不寫死模型：模型裡的名稱只從解析後的 rig 拿，模型差異寫在 `desktop/rig/`（契約或 profile），不出現特定模型的名字。（0033、0034）〔擋：`eslint:model-agnostic`、`test:desktop/test/lint/model-agnostic.test.js`〕
+19. 單一資料夾直接底下的程式檔（含測試）不超過 9 個（`scripts/check_file_lines.py`；子資料夾、`__init__.py`、`conftest.py`、`mac_ai/db/migrations/versions/` 不算）。超過時依用途分到子資料夾；新增 `mac_ai/` 子套件先向使用者提計畫（屬於哪一層、名稱、`.importlinter` 位置），確認後再拆；不得調高上限或加排除。（0041）〔擋：`script:scripts/check_file_lines.py`、`test:tests/unit/repo/test_check_file_lines.py`〕
 
 ## 不要碰
 
@@ -77,5 +78,5 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 - commit 前 `ruff check`、`ast-grep scan`、`lint-imports`、`check_file_lines.py`、`npm run lint` 必須 0 違規。不得為了過關放寬 `ruff.toml`／`eslint.config.js`／`rules/`／`.importlinter`（含新增 `ignore_imports`）或自訂規則；確定是誤報或確有必要的例外才加 `noqa`／`eslint-disable`／`ast-grep-ignore`，並寫原因（ast-grep 的壓制要在上一行，原因寫在相鄰的註解）。CI 只跑 lint、typecheck、`node --test`，不跑 pytest，CI 綠燈不代表 pytest 通過。
 - 不 commit、push、開 PR，除非使用者要求；commit 用 `feat:`／`fix:`／`docs:` 一行摘要，不加任何 AI 署名。
 - 回報分開寫「已實際執行確認」與「尚未驗證」。STT 語音實機沒有自動測試，不要聲稱已驗證。
-- 改到流程（函式、順序、退回鏈、守門）的 commit 要同時更新 `docs/flows/`，照 `docs/flows/README.md` 的規範；`tests/unit/test_docs_flows.py` 檢查圖的寫法、文件裡的 `模組.名稱`、例外表與 `.importlinter` 一致。（0027）
+- 改到流程（函式、順序、退回鏈、守門）的 commit 要同時更新 `docs/flows/`，照 `docs/flows/README.md` 的規範；`tests/unit/repo/test_docs_flows.py` 檢查圖的寫法、文件裡的 `模組.名稱`、例外表與 `.importlinter` 一致。（0027）
 - 計畫結案時移到 `docs/plans/completed/`，把其中仍然有效的決策寫成 ADR，並同步 `ARCHITECTURE.md` 與 flows。

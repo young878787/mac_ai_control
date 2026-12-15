@@ -14,6 +14,7 @@ BENCH_LOG_DIR = LOG_DIR / "bench"  # scripts/stt_bench.py 的輸出，一次 run
 NORMALIZE_LOG = RUNTIME_LOG_DIR / "normalize.jsonl"  # STT 原文→正規化結果（回收誤聽詞）
 COMMAND_LOG = RUNTIME_LOG_DIR / "commands.jsonl"  # 每個指令的路由與執行結果（intent、各步 status／ms）
 UI_LOG = RUNTIME_LOG_DIR / "ui.jsonl"  # 桌面角色每則訊息從收到到畫面套用的延遲
+TASK_LOG = RUNTIME_LOG_DIR / "tasks.jsonl"  # 背景任務的每個事件（只寫不讀，稽核與除錯；家目錄換成 ~）
 
 MLX_VLM_HOST = "127.0.0.1"
 MLX_VLM_PORT = 8080
@@ -26,6 +27,8 @@ VISION_TIMEOUT_S = 30.0
 WARMUP_TIMEOUT_S = 60.0  # 首次載入較慢
 BREAKER_COOLDOWN_S = 30.0  # LLM 連不上之後，這段時間內不再嘗試
 VOLUME_STEP = 10  # 「大聲一點／小聲一點」一次調整的系統音量（百分點，0～100）
+KEEP_AWAKE_DEFAULT_MINUTES = 60  # 「別讓電腦睡眠」沒說時長時保持清醒多久（使用者 2026-12-11 定）
+KEEP_AWAKE_MAX_MINUTES = 480  # 說的時長超過就用這個（8 小時）
 
 # --- 雲端模型（LiteLLM proxy，OpenAI 相容）。端點、模型、金鑰在 .env（AI_API_URL／AI_MODEL／AI_API_KEY），見 env_value
 ENV_PATH = ROOT / ".env"  # 不入版控；程式只讀不寫。範本是 .env.example
@@ -38,6 +41,30 @@ CLOUD_NO_CACHE = False  # True＝請求帶 cache:{no-cache:true} 繞過 LiteLLM 
 # 日常使用維持快取（快）；實測／A-B 比較一定要開，否則重複執行不是獨立樣本。header 的 Cache-Control 無效，要放 body
 CLOUD_VISION_ENABLED = True  # 雲端規劃的看畫面請求，截圖送雲端辨識（使用者 2026-11-15 同意）；失敗退回本機 VL
 CLOUD_IMAGE_MAX_BYTES = 250_000  # 送雲端的截圖上限：JPEG 品質 80 超過就改 60（實測整個螢幕縮到 1280、品質 80 約 311 KB）
+# --- 背景 Agent（計畫 docs/plans/active/v1_0_chat_agent.md §3）：一次規劃、照計畫執行，不說話
+AGENT_REASONING_EFFORT = "high"  # 規劃的思考深度。端點只收 xhigh／high／low／off（medium 會 HTTP 400）；R0 後使用者 2026-12-11 定 high
+AGENT_MAX_TOKENS = 4096  # 每次規劃的上限（含推理）；finish_reason=length → 這份計畫不執行
+AGENT_TOKEN_BUDGET = 8000  # 一個任務所有規劃的 completion_tokens 合計上限
+AGENT_MAX_STEPS = 6  # 一份計畫最多幾步，超過的截掉
+AGENT_MAX_REPLANS = 1  # 重新規劃最多幾次
+AGENT_REPEAT_LIMIT = 3  # 同一組 (tool, args) 連續第幾次就熔斷
+AGENT_MAX_CONCURRENT = 2  # 背景任務最多幾個同時跑（AgentPool）；第 3 個以後排隊（queued）
+AGENT_SLOW_S = 4.0  # 背景任務過了這麼久還沒結束就發一次 slow（origin=agent 從建立起算，origin=chat 從排出步驟起算）
+NARRATE_TASK_GAP_S = 8.0  # 同一個任務兩則旁白（含前景開場）至少隔幾秒；期間的進度合併（slow 也等）
+NARRATE_MERGE_S = 1.5  # 這麼近的時間內、不同任務的旁白合成一則（merged）
+NARRATE_TTL_S = 3.0  # 進度旁白（progress）等前景講完等太久就丟掉；slow、結果、失敗、unmet 不過期
+AGENT_CHAT_CONTEXT_TURNS = 2  # Agent 的 user 訊息最多帶幾句使用者原句（不帶 Chat 的回覆與旁白，計畫 §4.1）
+
+# --- 前景 Chat（計畫 §6；提示詞規範 docs/guides/chat-prompt.md）：不帶工具、只說話
+CHAT_MAX_TOKENS = 120  # 字數由提示詞軟控在 70 字；120 是避免撞到 length 的緩衝（length 一律不採用）
+CHAT_SAMPLING = {"temperature": 0.8, "min_p": 0.06, "presence_penalty": 0.4, "repetition_penalty": 1.0, "reasoning_effort": "none"}
+CHAT_HISTORY_TURNS = 6  # Chat 對話軌道（chat_turns）保留幾輪
+ACTION_HISTORY_LEN = 6  # 工具／任務歷程軌道（action_history）保留幾筆
+ACTION_HISTORY_TTL_S = 600.0  # 工具歷程多久之後不再給 Chat／Agent 看（計畫沒定值，先用 10 分鐘）
+# 角色固定心情（AI_VT_V2 的 mood_v1 欄位；四情緒 0～1、表達軸 0 撒嬌↔1 嘴硬、互動意願 0～1）。中性：不好不壞、正常鬥嘴
+COMPANION_MOOD = {"shy": 0.0, "pleased": 0.0, "genuinely_angry": 0.0, "sad_or_hurt": 0.0,
+                  "masking_positive_feeling": 0.5, "wants_continue_interaction": 0.5}
+EMOTION_MODEL_DIR = ROOT / "AI_models" / "cmu_emo_bert" / "onnx"  # 使用者句子的 V／A（BERT，ONNX INT8）；缺檔時 Chat 照常、只少一句直覺
 MEMORY_TURNS = 25  # 對話記憶保留幾輪（給雲端參考、解析「它」）；程式執行期間一直保留，「它」的對象只看 WAKE_SESSION_S 內的輪（ADR 0037）
 
 _env_file: Optional[Dict[str, str]] = None  # .env 的內容（第一次用到才讀）

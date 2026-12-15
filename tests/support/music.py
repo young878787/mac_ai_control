@@ -7,7 +7,7 @@ import types
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import prefs_db
+from mac_ai.router.state import prefs_db
 from support.clock import Clock
 
 # 背景控制（bg）：Safari 的行程編號與它目前分頁的網址
@@ -15,7 +15,7 @@ WATCH = "https://www.youtube.com/watch?v=l6a5D6yxqEU&list=RDl6a5D6yxqEU"
 SAFARI_PID = 777
 # 點歌（tabs、mclock）：fixture「晴天」與時鐘起點
 Y_QUERY = "晴天"
-Y_ID = "DYptgVvkVLQ"  # fixture「晴天」挑中的官方 MV（tests/runtime/test_youtube_search.py 的 REAL）
+Y_ID = "DYptgVvkVLQ"  # fixture「晴天」挑中的官方 MV（tests/runtime/music/test_youtube_search.py 的 REAL）
 Y_URL = f"https://www.youtube.com/watch?v={Y_ID}&list=RD{Y_ID}"
 T0 = 1_800_000_000.0
 DAY = 86400.0
@@ -27,7 +27,7 @@ def bg(monkeypatch, native_calls):
     bg.tabs＝其他視窗／背景分頁的網址（目前分頁自己一定也在『所有分頁』裡，和真實腳本的輸出一致）、
     bg.ax／bg.key＝輔助使用 API 按鈕、媒體鍵的回傳狀態、bg.label＝讀按鈕文字的結果；bg.cmds＝所有 subprocess 指令，bg.pids＝按按鈕的對象行程。
     native_calls 照 conftest 的格式記錄（button_in_window／mediakey／label）"""
-    from mac_ai.router import native
+    from mac_ai.router.macos import native
     env = types.SimpleNamespace(pid=SAFARI_PID, url=WATCH, tabs=[], ax="ok", key="ok", label=None, cmds=[], pids=[])
 
     def fake_run(cmd, **kw):

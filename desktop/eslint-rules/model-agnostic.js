@@ -1,7 +1,7 @@
 // 前端不寫死模型（ADR 0034）：模型裡的名稱只從解析後的 rig 拿（rig/check.js），換模型才不用改前端。rig/ 以外的 renderer、domain、dev 套用。
 // 擋四種：Param／Part 開頭的參數 ID 常值；契約的約定名稱常值（'Idle'、'star_eyes'…，清單從 rig/contract.js 算，和語意名稱相同的不算）；
 // rig/ 以外直接 import 個別模型的 profile（只能經 rig/index.js 的 rigFor）；程式碼裡出現特定模型的名字（rushia、fullrig、hiyori）。
-// 只看常值與識別字，不看註解；字串組出來的名稱抓不到，由 test/model-agnostic.test.js 用換名模型實際跑一次補。
+// 只看常值與識別字，不看註解；字串組出來的名稱抓不到，由 test/lint/model-agnostic.test.js 用換名模型實際跑一次補。
 // 'EyeBlink'／'LipSync' 是 Live2D model3.json Groups 的標準名稱，不屬於哪個模型，本來就不在上面任何一類。
 import { CONTRACT } from '../rig/contract.js';
 

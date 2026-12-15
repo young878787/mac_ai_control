@@ -1,7 +1,7 @@
 id: urlopen-only-in-clients
 valid:
   - |
-    from mac_ai.router.llm_client import _llm
+    from mac_ai.router.llm.llm_client import _llm
     reply = _llm(messages, timeout=10)
   - |
     url = urllib.parse.quote(q)

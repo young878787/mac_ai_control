@@ -8,11 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { UI_MESSAGE_TYPES } from '../shared/contract.js';
 import { appRoutes, resolveAppFile } from './app-protocol.js';
 import { createBus } from './bus.js';
-import { createChatWindow } from './chat-window.js';
+import { createChatWindow } from './windows/chat-window.js';
 import { createDebug } from './debug.js';
 import { setupIpc } from './ipc.js';
 import { loadSettings } from './settings.js';
-import { createRoleWindow } from './role-window.js';
+import { createRoleWindow } from './windows/role-window.js';
 import { createTelemetry } from './telemetry.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');   // desktop/

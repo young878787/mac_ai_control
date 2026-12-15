@@ -2,21 +2,24 @@
 import json
 import re
 import time
-from typing import List, Optional, Set, Tuple
-from xml.sax.saxutils import escape
-
-from mac_ai.config import PLAN_TIMEOUT_S, WARMUP_TIMEOUT_S
-from mac_ai.router import cloud_client, context, memory, search_client
-from mac_ai.router import local_actions  # noqa: F401  匯入即登錄本機工具（LOCAL_TOOLS），本模組的 run_tool 要靠它
-from mac_ai.router.actions import run_tool
-from mac_ai.router.answer_tools import today_taipei
-from mac_ai.router.cloud_client import CloudError
-from mac_ai.router.exec_context import _FAIL_PREFIXES, ExecContext, front_context
-from mac_ai.router.fast_path import _NARR_RE, _NEG_RE, FastPathMatcher, Match, answer_mode, canonicalize_clause
-from mac_ai.router.lexicon import QUERY_CUES, _OPEN, _alias_index, _alt, _compact, build_hint_lines, project_index
-from mac_ai.router.llm_client import LLMError, _llm, reset_llm_breaker
-from mac_ai.router.query_intent import verify_query
-from mac_ai.router.tools import validate_tool_call
+from typing import Dict, List, Optional, Sequence, Set, Tuple
+from mac_ai.config import (AGENT_CHAT_CONTEXT_TURNS, AGENT_MAX_TOKENS, AGENT_REASONING_EFFORT, CHAT_MAX_TOKENS, CHAT_SAMPLING, COMPANION_MOOD, PLAN_TIMEOUT_S,
+                           WARMUP_TIMEOUT_S)
+from mac_ai.router.background import agent
+from mac_ai.router.chat import companion, emotion_va, memory
+from mac_ai.router.llm import cloud_client
+from mac_ai.router.macos import context
+from mac_ai.router.web import search_client
+from mac_ai.router.local_tools import local_actions  # noqa: F401  匯入即登錄本機工具（LOCAL_TOOLS），本模組的 run_tool 要靠它
+from mac_ai.router.exec.actions import run_tool
+from mac_ai.router.local_tools.answer_tools import today_taipei
+from mac_ai.router.llm.cloud_client import CloudError
+from mac_ai.router.exec.exec_context import _FAIL_PREFIXES, ExecContext, front_context
+from mac_ai.router.intent.fast_path import FastPathMatcher, Match, canonicalize_clause, negation_blocked, time_reference
+from mac_ai.router.text.lexicon import QUERY_CUES, _OPEN, _alias_index, _alt, _compact, build_hint_lines, project_index
+from mac_ai.router.llm.llm_client import LLMError, _llm, reset_llm_breaker
+from mac_ai.router.intent.query_intent import explicit_open, has_action_cue, verify_query
+from mac_ai.router.llm.tools import validate_tool_call
 
 
 # 快取前綴：必須逐字穩定，動態資訊（詞庫提示、本機搜尋結果）一律放使用者訊息（見 build_user_message）
@@ -36,7 +39,6 @@ _SEARCH_INTENT_RE = re.compile(_alt(QUERY_CUES["search_intent"]), re.IGNORECASE)
 _URL_RE = re.compile(r"^(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[/?#]\S*)?$", re.IGNORECASE)
 
 
-_WEB_TOOLS = ("web_answer", "web_search_or_open_url", "site_search")  # 開網頁或回答由原句決定的幾個工具（validate_calls）
 
 # 『打開 YouTube』『上 YouTube』『去 GitHub』：句子明說了詞庫裡的網站、也有開啟的動詞，模型給的網址又屬於那個網站時，放行並改成網站首頁
 # （實測雲端對這類說法都回正確的網址，卻被 _search_intent_error 全部擋下：9 種說法 0 通過）。改成首頁而不用模型的網址：模型可能編出深層連結
@@ -54,6 +56,16 @@ def site_open_home(utterance: str, query: str) -> Optional[str]:
     if site is None or not site.get("home") or context.site_in(utterance) is not site:
         return None
     return site["home"]
+
+
+def _agent_url(utterance: str, url: str) -> Optional[str]:
+    """Agent 明說要開、模型給了網址：原句字面出現的照開；是原句說到的詞庫網站 → 那個網站的首頁（不開模型編的深層連結）；其他 None"""
+    q = url.strip().lower()
+    if re.sub(r"^https?://", "", q).rstrip("/") in utterance.lower():
+        return url
+    host = context.parse_host(q if "://" in q else "https://" + q)
+    site = context.site_for(host) if host else None
+    return site["home"] if site is not None and site.get("home") and context.site_in(utterance) is site else None
 
 
 def _search_intent_error(utterance: str, query: str, name: str = "web_search_or_open_url") -> Optional[str]:
@@ -74,7 +86,7 @@ _NOT_A_REQUEST_RE = re.compile(_alt(QUERY_CUES["not_a_request"]))
 
 
 def _is_look_at_screen(text: str) -> bool:
-    return bool(_LOOK_AT_SCREEN_RE.search(text)) and not any(p.search(text) for p in (_NEG_RE, _NARR_RE, _NOT_A_REQUEST_RE))
+    return bool(_LOOK_AT_SCREEN_RE.search(text)) and not negation_blocked(text) and not _NOT_A_REQUEST_RE.search(text)
 
 
 # G1（計劃書 §15）：Fast Path 守門擋下的句子交給 LLM 後，4bit 模型幾乎不理會否定（實測 30 句×3 次：
@@ -90,7 +102,6 @@ STATE_TOOLS = frozenset({"control_mac_app", "set_system_volume", "adjust_screen_
 # 否定／敘述句不送本機模型：實測（19 句×3 次）本機 chat 回覆有 7 句謊稱已執行（『昨天把音量調到50』→『音量已調整至50』、
 # 『電腦剛剛自己睡眠了』→『睡眠模式已啟動』），system 裡寫明不得聲稱已執行也沒用。沒有雲端時回固定句；有雲端時只聊天（ADR 0037）
 NO_ACTION_REPLY = "好，我沒有執行任何動作。"
-NO_ACTION_NOTE = "這句話沒有執行任何電腦操作；不要聲稱已經做了任何事"
 NO_CLOUD_REPLY = "⚠️ 沒有雲端 AI，這句沒有處理：「{}」"  # 需要雲端、這一段本機又什麼都沒做時（本機不聊天，ADR 0037）
 # G1 只聊天那一步的安全網：雲端回覆聲稱已經完成操作（『已幫你關掉睡眠』）就改回 NO_ACTION_REPLY。詞表擋不完所有說法
 _CLAIM_RE = re.compile(r"已(?:經)?(?:幫你|為你|替你)?(?:打開|關|調|設定|開啟|啟動|執行|完成)")
@@ -99,6 +110,25 @@ _CLAIM_RE = re.compile(r"已(?:經)?(?:幫你|為你|替你)?(?:打開|關|調|�
 def claims_done(text: str) -> bool:
     """回覆裡有「已（經）（幫你）打開／關／調／設定／開啟／啟動／執行／完成」這類完成宣稱"""
     return bool(_CLAIM_RE.search(text))
+
+
+# Chat 說「我去／幫你／這就／馬上＋具體動作」就是承諾（計畫 §6.6）：要哪一類工具執行過才算兌現。「我看看」「弄一下」沒有具體動作，不算
+_PROMISE_KINDS = (
+    (r"打開|開啟|開(?!心|玩笑|始|朗)", frozenset({"control_mac_app", "open_project", "web_search_or_open_url", "site_search"})),
+    (r"關掉|關閉|關(?!心|係|於)", frozenset({"control_mac_app", "front_action"})),
+    (r"查|搜|找", frozenset({"web_answer", "web_search_or_open_url", "site_search", "read_screen"})),
+    (r"播|放(?!心|棄|鬆|過)|暫停", frozenset({"front_action", "control_mac_app", "web_search_or_open_url"})),
+    (r"調", frozenset({"set_system_volume", "adjust_screen_brightness"})),
+)
+_PROMISE_RE = re.compile(r"(?:我去|(?<![不沒別])幫你|這就|馬上)(?:去|幫你|來|就|給你)*(?:" + "|".join(f"(?P<k{i}>{p})" for i, (p, _) in enumerate(_PROMISE_KINDS)) + ")")
+
+
+def promised_tools(text: str) -> frozenset:
+    """Chat 回覆裡承諾的動作要哪些工具才算兌現（任一類的聯集）；沒有承諾回空集合（純函式）"""
+    out: set = set()
+    for m in _PROMISE_RE.finditer(text):
+        out |= next(tools for i, (_, tools) in enumerate(_PROMISE_KINDS) if m.group(f"k{i}"))
+    return frozenset(out)
 
 
 # 同類工具視為同一個名稱（ADR 0037）：網路查詢類算一類，先開了搜尋頁，雲端就不能再用 web_answer 回答一次
@@ -131,11 +161,13 @@ def _strip_correction(clause: str) -> str:
 
 
 def intent_guard(utterance: str) -> Optional[str]:
-    """no_action：有任一子句是否定／敘述（整步只回話，寧可少做）；info_question：每個子句都是資訊提問；其餘 None"""
+    """no_action：有任一子句是否定／敘述（整步只回話，寧可少做）；reference：被擋的子句都是用時間詞指稱對象的請求（有雲端時交給 Agent）；
+    info_question：每個子句都是資訊提問；其餘 None"""
     m = FastPathMatcher()
     clauses = [c for c in (_strip_correction(canonicalize_clause(c)) for c in m.split_clauses(utterance)) if c]
-    if any(m._blocked(c) for c in clauses):
-        return "no_action"
+    blocked = [c for c in clauses if negation_blocked(c)]
+    if blocked:
+        return "reference" if all(time_reference(c) for c in blocked) else "no_action"
     if clauses and all(_INFO_QUESTION_RE.search(c) for c in clauses):
         return "info_question"
     return None
@@ -202,7 +234,9 @@ def target_error(name: str, args: dict, utterance: str, targets: Set[str]) -> Op
 def build_user_message(utterance: str, local_miss: Optional[dict] = None, front: Optional[str] = None) -> str:
     """規劃呼叫的使用者訊息：原句在最前面（不改字），有詞庫提示、本機搜尋結果、目前視窗時才附上 Markdown 段落。
     動態資訊放這裡而不是 system：實測放 system 時工具定義的前綴快取失效，prefill 約 2 秒（沒放約 0.2 秒）。
-    標題用『名稱對照』：實測用『已知詞庫』時，『幫我開檔案總管』會被規劃成 open_project"""
+    標題用『名稱對照』：實測用『已知詞庫』時，『幫我開檔案總管』會被規劃成 open_project。
+    前景用『前景 App』：實測（2026-12-12，12 句閒聊×3 種前景×5 次）用『目前視窗』時『嗨』『早安啊』『我住台北』被規劃成 read_screen，
+    閒聊誤選 40/180 → 15/180；改工具描述（明說才呼叫、目前視窗不代表要看）沒有改善"""
     parts = [utterance]
     hints = build_hint_lines(utterance)
     if hints:
@@ -210,19 +244,21 @@ def build_user_message(utterance: str, local_miss: Optional[dict] = None, front:
     if local_miss is not None:
         parts.append("## 本機搜尋結果\n" + local_miss_hint(local_miss))
     if front:
-        parts.append("## 目前視窗\n" + front)
+        parts.append("## 前景 App\n" + front)
     return "\n\n".join(parts)
 
 
 def validate_calls(tool_calls: list, utterance: str, local_miss: Optional[dict], meta: Optional[dict],
                    targets: Set[str], schemas: Optional[dict] = None,
                    blocked: Optional[Set[str]] = None) -> Tuple[List[Tuple[str, dict]], List[str], List[str]]:
-    """模型回傳的 tool_calls（本機、雲端共用）→ (通過驗證的 [(工具, 參數)], 被拒絕的原因, 導向本機的紀錄)。
-    依序：格式 → validate_tool_call → 對象守門 → 搜尋意圖守門 → 轉交時用原話 → 本機優先導向 → 工具名稱封鎖。
-    blocked：這一句 fastpath 用過的工具（雲端才傳，見 fastpath_tools）；同類（_SAME_KIND）也算。被封鎖的不執行、不算拒絕，記在 meta["cloud_blocked"]。
-    schemas：雲端傳 CLOUD_SCHEMAS（多了 front_action、site_search；有搜尋金鑰時再多 web_answer）；site_search 通過後換成本機的 context_search 執行。
-    開網頁或回答由原句決定、不由模型決定（answer_mode，計畫 §4.1）：模型呼叫 web_answer 但原句明說要看畫面 → 改成開網頁；
-    模型要開網頁搜尋（web_search_or_open_url、site_search）但原句是在問事情，而且這次有 web_answer → 改成 web_answer。query 沿用模型給的"""
+    """模型回傳的 tool_calls → (通過驗證的 [(工具, 參數)], 被拒絕的原因, 導向的紀錄)。兩個呼叫端：本機規劃（schemas=None，本機 TOOLS_SCHEMA）
+    與背景 Agent 的 PREFLIGHT（schemas=agent_schemas：多了 front_action、site_search、dark_mode；有搜尋金鑰時再多 web_answer）。
+    依序：格式 → validate_tool_call → 對象守門 →（Agent）查與開 → 搜尋意圖守門 → 轉交時用原話 →（本機）本機優先導向 → 工具名稱封鎖。
+    blocked：這一句 fastpath 用過的工具（Agent 才傳，見 fastpath_tools）；同類（_SAME_KIND）也算。被封鎖的不執行、不算拒絕，記在 meta["cloud_blocked"]。
+    Agent 的查與開（計畫 §3.2）：web_answer 照用；開網頁類只有原句明說要開（explicit_open）才開，明說要開本身就算搜尋意圖，
+    網址只放行原句字面出現的與原句說的詞庫網站首頁；沒明說開 → 改成 web_answer（沒有搜尋金鑰則照舊規則：搜尋意圖守門、網站首頁）；
+    不導回本機；回傳 Agent 的工具名稱（dark_mode、site_search 不換成本機名稱，執行時才換）"""
+    agent = schemas is not None
     calls: List[Tuple[str, dict]] = []
     rejected: List[str] = []
     reroutes: List[str] = []
@@ -250,22 +286,29 @@ def validate_calls(tool_calls: list, utterance: str, local_miss: Optional[dict],
         clean, err = validate_tool_call(name, args, schemas)
         if not err:
             err = target_error(name, clean, utterance, targets)
-        if not err and name in _WEB_TOOLS and schemas and "web_answer" in schemas:
-            mode = answer_mode(utterance)
-            if name == "web_answer" and mode == "open":
-                name = "web_search_or_open_url"
-                reroutes.append(f"[Answer 導向] web_answer「{clean['query']}」→ 開網頁（原句要看畫面）")
-            elif name != "web_answer" and mode == "answer":
-                reroutes.append(f"[Answer 導向] {name}「{clean['query']}」→ web_answer（原句是在問事情）")
+        agent_open = False
+        if not err and agent and name in ("web_search_or_open_url", "site_search"):
+            if explicit_open(utterance):
+                agent_open = True
+                url = clean["query"].strip()
+                if _URL_RE.match(url.lower()):
+                    allowed_url = _agent_url(utterance, url)
+                    if allowed_url is None:
+                        err = f"{name} 被略過：網址不是原句說的（只開原句裡的網址或說到的網站首頁）"
+                    else:
+                        clean = {**clean, "query": allowed_url}
+            elif schemas and "web_answer" in schemas:
+                reroutes.append(f"[Agent 導向] 沒說開，改背景查：{name}「{clean['query']}」→ web_answer")
                 name = "web_answer"
-        if not err and name == "web_search_or_open_url":
+            # 沒有搜尋金鑰（不能背景查）：照下面的舊規則（搜尋意圖守門、說到的網站首頁、轉交用原話；使用者 2026-12-11 定）
+        if not err and name == "web_search_or_open_url" and not agent_open:
             err = _search_intent_error(utterance, clean["query"])
             home = site_open_home(utterance, clean["query"]) if err else None  # 只放寬原本會拒絕的；原本放行的（有搜尋字詞、字面網址）維持不變
             if home:
                 clean, err = {**clean, "query": home}, None
         if not err and name == "front_action" and clean["id"] == "minimize" and _CLOSE_RE.search(utterance):
             err = "front_action 被略過：句子說的是關閉，不是最小化"
-        if not err and name == "site_search":
+        if not err and name == "site_search" and not agent_open:
             err = _search_intent_error(utterance, clean["query"], "site_search")
         if err:
             rejected.append(err)
@@ -277,7 +320,7 @@ def validate_calls(tool_calls: list, utterance: str, local_miss: Optional[dict],
             clean = {**clean, "query": local_miss["query"]}
             if (name, clean) in calls:
                 continue
-        if name in ("web_search_or_open_url", "site_search") and local_miss is None:
+        if name in ("web_search_or_open_url", "site_search") and local_miss is None and not agent:
             local = _local_reroute(utterance, clean["query"])
             if local is not None:
                 calls.extend(a for a in local.actions if allowed(a[0]))
@@ -285,9 +328,8 @@ def validate_calls(tool_calls: list, utterance: str, local_miss: Optional[dict],
                 if meta is not None:
                     meta["intent"] = local.intent.to_log()
                 continue
-        target = cloud_client.CLOUD_TOOL_TARGETS.get(name, name)
-        if allowed(func.get("name", ""), target):
-            calls.append((target, clean))
+        if allowed(func.get("name", ""), name, cloud_client.CLOUD_TOOL_TARGETS.get(name, name)):
+            calls.append((name, clean))  # 本機的工具名稱本來就是執行名稱；Agent 的別名（site_search、dark_mode）執行時才換
     return calls, rejected, reroutes
 
 
@@ -314,94 +356,51 @@ def plan_slow_path(utterance: str, meta: Optional[dict] = None, local_miss: Opti
     return calls, message.get("content"), rejected
 
 
-def plan_cloud(utterance: str, ctx: ExecContext, step: dict, targets: Set[str], local_miss: Optional[dict] = None,
-               note: Optional[str] = None, blocked: Optional[Set[str]] = None) -> Tuple[List[Tuple[str, dict]], str, List[str]]:
-    """雲端規劃：工具＝TOOLS_SCHEMA（chat_reply 多一個 text 參數）＋front_action、site_search（有 BRAVE_API_KEY 再加 web_answer），同一套驗證（validate_calls）。user 訊息＝本機的 build_user_message＋最近對話（有 web_answer 時再加今天日期）。
-    local_miss：本機 0 筆轉交過來（U4）→ 與本機規劃相同：附本機搜尋結果、網頁搜尋用原話、不導回本機。
-    note：程式已經在背景做了的事（「我住 X」記下居住地），放在 user 訊息最後的 <note>；system 與工具清單不變（紅線 2）。
-    blocked：這一句 fastpath 用過的工具；在最近對話後面告訴模型不要再呼叫，並在 validate_calls 封鎖（工具清單不變，前綴快取才不會失效）。
-    回傳 (通過驗證的呼叫, 文字回覆, 被拒絕的原因)；雲端不可用時拋 CloudError"""
-    user = build_user_message(utterance, local_miss, front=front_hint(ctx))
-    mem = memory.STORE.render(ctx.calls)
-    if mem:
-        user += "\n\n## 最近對話\n" + mem
-        step["memory_turns"] = len(memory.STORE.recent())
-    if blocked:
-        user += f"\n\n這一句本機已用過的工具：{'、'.join(sorted(blocked))}（這些不要再呼叫）"
-    meta: dict = {}
-    web = search_client.available()  # 有搜尋金鑰才多給 web_answer；沒有時工具清單與以前逐字相同
-    if web:  # 不給日期時模型會把「今年」「最近」編成訓練資料的年份（2026-11-23 實測，計畫 §9.5）；沒有金鑰時訊息不變
-        user += "\n\n## 今天日期\n" + today_taipei()  # 與回答那次同一個時鐘（prefs_db._now，測試可注入）
-    if note:
-        user += f"\n\n<note>{escape(note)}</note>"
-    try:
-        message = cloud_client.chat([{"role": "system", "content": cloud_client.CLOUD_SYSTEM_PROMPT},
-                                     {"role": "user", "content": user}], tools=cloud_client.cloud_tools(web), meta=meta)
-    finally:
-        step["cloud"] = meta
-    tool_calls, say = cloud_client.split_chat_texts(message.get("tool_calls") or [])  # chat_reply(text)：伴隨工具的文字回覆
-    calls, rejected, reroutes = validate_calls(tool_calls, utterance, local_miss, step, targets, cloud_client.cloud_schemas(web), blocked)
-    step["reroutes"] = reroutes
-    return calls, message.get("content") or " ".join(say), rejected
+def cloud_lanes(utterance: str, calls: List[Tuple[str, dict]], error: bool, rejected: Sequence[str], local_miss: Optional[dict],
+                blocked: Set[str], dropped: bool = False) -> str:
+    """升級到雲端之後走哪一線（純函式，計畫 §2.1；G1、我住 X 在這之前就交給 Chat）：
+    answer＝本機只選 chat_reply、問的是會變的事實（U12，直接 web_answer）；chat＝只選 chat_reply、沒有動作詞（Chat 回話）；
+    reply_check＝chat_reply＋其他工具或被拒的呼叫、或只選 chat_reply 但有動作詞／要看畫面（Agent origin=chat＋Chat 回話兼開場）；
+    chat_agent＝本機什麼都沒選、沒有動作詞、不是要看畫面、不是會變的事實（Chat 一般回話＋Agent origin=chat 靜默判斷）；
+    opening＝其他沒選到工具的：全部被拒、被提問守門丟光（dropped）、LLMError、local_miss、有動作詞（Agent origin=agent＋Chat 開場）"""
+    text = utterance.strip()
+    quiet = not has_action_cue(text) and not _is_look_at_screen(text)
+    fact_query = bool(verify_query(text, canonicalize_clause(text)))
+    if error or local_miss is not None or not calls:
+        return "chat_agent" if not (error or local_miss is not None or rejected or dropped or fact_query) and quiet else "opening"
+    if any(n != "chat_reply" for n, _ in calls) or rejected:
+        return "reply_check"
+    if fact_query and "web" not in _kinds(blocked):
+        return "answer"
+    return "chat" if quiet else "reply_check"
 
 
-def _execute_cloud(utterance: str, step: dict, ctx: ExecContext, guard: Optional[str], targets: Set[str],
-                   local_miss: Optional[dict] = None, blocked: Optional[Set[str]] = None) -> Optional[List[str]]:
-    """雲端規劃並在本機執行（本機 LLM 之後、needs_cloud 成立時才呼叫）；雲端不可用或沒有任何回應回傳 None（呼叫端不改用本機模型聊天）。
-    blocked：這一句 fastpath 用過的工具，雲端再提出時不執行（step["cloud_blocked"]），文字仍然採用；那個工具在 fastpath 失敗過則不採用。
-    文字回覆只在「沒有工具」或「工具全部通過驗證且執行成功」時採用（避免回『已幫你打開』但其實被拒絕）。
-    U12 安全網：雲端只回文字、原句卻在問會變的事實 → 不採用那段文字，改成 web_answer（查詢字用原話；網路查詢類已用過時不改）。
-    local_miss（U4）：模型沒有選任何動作 → 保底的『找不到』（與本機相同）"""
-    step["route"] = "cloud"
-    t0 = time.perf_counter()
-    try:
-        calls, content, rejected = plan_cloud(utterance, ctx, step, targets, local_miss, blocked=blocked)
-    except CloudError as e:
-        step["route"], step["cloud_fallback"] = "local", str(e)
-        print(f"☁️ 雲端無法使用（{e}）")
-        return None
-    finally:
-        step["cloud_ms"] = (time.perf_counter() - t0) * 1000
-    logs = [f"⚠️ 已拒絕不合法的工具呼叫：{r}" for r in rejected] + list(step.get("reroutes") or [])
-    if step.get("cloud_blocked"):
-        logs.append(f"⏭️ 這一句已經用過，雲端不再執行：{', '.join(step['cloud_blocked'])}")
-    if not calls and not rejected and content and local_miss is None and "web" not in _kinds(blocked or ()):
-        query = verify_query(utterance.strip(), canonicalize_clause(utterance.strip()))
-        if query:
-            calls, content = [("web_answer", {"query": query})], None
-            note = f"[Route 導向] 不憑記憶回答：「{query}」→ web_answer"
-            step.setdefault("reroutes", []).append(note)
-            logs.append(note)
-    if local_miss is not None and not calls:  # 模型判斷不是網路查詢、也沒有別的事要做：確認找不到（同本機）
-        text = local_miss_reply(local_miss, "AI 沒有選擇上網搜尋")
-        ctx.replies.append(text)
-        ctx.results.append(text)
-        return logs + [text]
-    dropped = False
-    if guard == "info_question":
-        drop = [(n, a) for n, a in calls if n in STATE_TOOLS]
-        if drop:
-            calls = [(n, a) for n, a in calls if n not in STATE_TOOLS]
-            step["guard_dropped"] = [n for n, _ in drop]
-            logs.append(f"🛡️ 提問句不執行會改變狀態的動作：{', '.join(f'{n}({a})' for n, a in drop)}")
-            dropped = True
-    if not calls and not rejected and not content and not step.get("cloud_blocked"):
-        if _is_look_at_screen(utterance):
-            return logs + [f"[Slow Path - 補救] read_screen({{}}) -> {_run_cloud_tool('read_screen', {}, ctx)}"]
-        step["route"], step["cloud_fallback"] = "local", "沒有回應"  # 沒有工具也沒有文字：當成雲端失敗
-        return None
-    if rejected and not calls:
-        ctx.status = "rejected"
-    for name, args in calls:
-        logs.append(f"[Slow Path - 雲端] {name}({args}) -> {_run_cloud_tool(name, args, ctx)}")
-    # 被封鎖的工具在 fastpath 是失敗的：雲端的文字可能在說它做好了（『已經幫你靜音了』），跟執行失敗一樣不採用
-    blocked_failed = _kinds(step.get("cloud_blocked") or ()) & _kinds(n for i, (n, _, ok) in enumerate(ctx.calls)
-                                                                      if not ok and i not in ctx.cloud_calls)
-    all_ok = not rejected and not dropped and not blocked_failed and not any(r.startswith(_FAIL_PREFIXES) for r in ctx.results)
-    if content and all_ok and not {"read_screen", "web_answer"} & {n for n, _ in calls}:  # 看畫面、長尾回答的結果本身就是回覆
-        ctx.replies.append(content)
-        ctx.ai_reply = True
-        logs.append(f"☁️ AI 回覆：{content}")
+TASK_STATUS_REPLY = "背景還在做：{}"  # 任務控制的 Chat 失敗時（照看板實際狀態）
+TASK_CANCEL_REPLY = "好，「{}」停下來了。"
+
+
+def launch_agent(lane: str, utterance: str, ctx: ExecContext, step: dict, guard: Optional[str], targets: Set[str],
+                 local_miss: Optional[dict]) -> List[str]:
+    """先啟動背景 Agent（ctx.runner.launch，立刻回來），再呼叫一次前景 Chat：opening（origin=agent）、reply_check（origin=chat，
+    附本機這一句做好的事實）或 chat_agent（origin=chat，一般聊天的 reply 場景，不提小幫手）。Chat 的承諾交給 attach_promise；
+    採用的開場算這個任務的一則旁白（節流，也記成任務的 last_narration）。Agent 不能再用這一句 fastpath 用過的工具（blocked）"""
+    runner = ctx.runner
+    front = front_context(ctx, used=False)
+    origin = "agent" if lane == "opening" else "chat"
+    task = runner.launch(utterance, origin, front_app=front.app if front else None, local_miss=local_miss, front=front_hint(ctx),
+                         done=list(ctx.calls), blocked=frozenset(fastpath_tools(ctx)), targets=set(targets),
+                         web=search_client.available(), guard=guard, said=ctx.normalized or utterance)
+    step["task_id"], step["route"] = task.id, "agent"
+    fact = "；".join(agent.describe(n, a, ok) for n, a, ok in ctx.calls if n != "chat_reply") if lane == "reply_check" else ""
+    board = [b for b in runner.tm.board() if b["task_id"] != task.id]
+    logs = [f"🧵 背景任務 #{task.id}（{origin}）"]
+    scene = "reply" if lane == "chat_agent" else lane
+    logs += chat_lane(scene, utterance, ctx, step, NO_CLOUD_REPLY.format(utterance), fact=fact, board=board, launched=True)
+    if step.get("promised"):
+        runner.tm.attach_promise(task.id, frozenset(step["promised"]))
+    if ctx.ai_reply:
+        task.last_narration = ctx.replies[-1]  # 之後同一個任務的旁白（含 empty）記得前景說過什麼
+        runner.narrator.note_spoken(task.id)
     return logs
 
 
@@ -412,39 +411,192 @@ def _run_cloud_tool(name: str, args: dict, ctx: ExecContext) -> str:
     return res
 
 
-def execute_chat_only(utterance: str, step: dict, ctx: ExecContext, note: str, fallback: str,
-                      check_claims: bool = False) -> List[str]:
-    """只需要聊天的一步：「我住 X」（pipeline 的 escalate kind＝chat，已在背景記下居住地），以及 G1 的否定／敘述句（ADR 0037）。
-    原句照原樣送雲端規劃（user 訊息最後附 <note>）；模型提出的任何工具呼叫都不執行，只採用文字回覆。
-    沒有雲端、熔斷、雲端失敗或沒給文字都回 fallback（固定句，不呼叫本機模型：本機不聊天）。
-    check_claims（G1）：回覆聲稱已經執行（claims_done）也改回 fallback"""
+# 這些場景的 Chat 文字有完成宣稱（claims_done）就不採用（計畫 §10.0.2 G4）：結果還沒出來、或沒做成
+CLAIM_SCENES = frozenset({"opening", "reply_check", "status", "progress", "slow", "failure", "unmet"})
+
+
+def _chat_text(user: str, step: dict) -> Optional[str]:
+    """呼叫一次 Chat（不帶工具，計畫 §6.1）；CloudError、length、空字串回 None（原因記在 step["chat_dropped"]）"""
+    meta: dict = {}
+    text = ""
+    t0 = time.perf_counter()
+    try:
+        message = cloud_client.chat([{"role": "system", "content": cloud_client.CHAT_SYSTEM_PROMPT}, {"role": "user", "content": user}],
+                                    max_tokens=CHAT_MAX_TOKENS, sampling=CHAT_SAMPLING, no_cache=True, meta=meta)
+        text = (message.get("content") or "").strip()
+    except CloudError as e:
+        step["cloud_fallback"] = str(e)
+        print(f"☁️ 雲端無法使用（{e}）")
+    finally:
+        step["cloud"], step["cloud_ms"] = meta, (time.perf_counter() - t0) * 1000
+    if not text or meta.get("finish_reason") == "length":
+        step["chat_dropped"] = "length" if text else (step.get("cloud_fallback") or "empty")
+        return None
+    return text
+
+
+def chat_lane(scene: str, utterance: str, ctx: ExecContext, step: dict, fallback: str, note: str = "",
+              check_claims: bool = False, unmet: str = NO_ACTION_REPLY, fact: str = "", board: Optional[Sequence[dict]] = None,
+              launched: bool = False) -> List[str]:
+    """前景 Chat（計畫 §6）：companion 組成純敘事的 user 訊息，不帶工具呼叫雲端一次，文字只拿來顯示、永遠不進路由。
+    note：程式已經在背景做了、或沒做的事（敘事句）；fact：reply_check／cancelled 場景的事實；board：即時看板（None＝有背景就照實拿）。
+    沒有雲端、CloudError、length、空字串 → fallback（固定句，本機不聊天）；
+    check_claims（G1）或 CLAIM_SCENES：回覆聲稱已經執行（claims_done）→ fallback；
+    回覆承諾的動作（promised_tools）：launched（背景任務剛啟動）→ 記在 step["promised"] 交給 TaskManager.attach_promise；
+    否則不在這一句執行過的呼叫裡 → unmet。reply／reply_check 採用的文字寫進 Chat 對話軌道（memory.add_chat_turn）"""
     ctx.utterance = utterance
-    if cloud_client.available():
-        step["route"] = "cloud"
-        t0 = time.perf_counter()
+    if not cloud_client.available():
+        step.setdefault("route", "local")
+        return _fallback(fallback, ctx)
+    said = ctx.normalized or utterance
+    step["chat_scene"] = scene
+    step.setdefault("route", "chat")
+    if step["route"] == "local":
+        step["route"] = "chat"
+    if board is None:
+        board = ctx.runner.tm.board() if ctx.runner is not None else ()
+    user = companion.build_user_message(scene, utterance=said, fact=fact, chat_turns=memory.STORE.chat_turns(), board=board,
+                                        actions=memory.STORE.action_history(), mood=COMPANION_MOOD, va=emotion_va.score(said), note=note)
+    text = _chat_text(user, step)
+    step["llm_ms"] = step.get("local_ms", 0.0) + step["cloud_ms"]
+    if text is None:
+        if step.get("cloud_fallback"):
+            step["route"] = "local"
+        return _fallback(fallback, ctx)
+    if (check_claims or scene in CLAIM_SCENES) and claims_done(text):
+        step["claims_blocked"] = True
+        return ["🛡️ 回覆聲稱已經執行，改用固定回覆"] + _fallback(fallback, ctx)
+    promised = promised_tools(text)
+    if promised and launched:
+        step["promised"] = sorted(promised)
+    elif promised and not promised & {n for n, _, _ in ctx.calls}:
+        step["promise_unmet"] = sorted(promised)
+        return ["🛡️ 回覆承諾的動作這一句沒有執行，改用固定回覆"] + _fallback(unmet, ctx)
+    ctx.replies.append(text)
+    ctx.ai_reply = True
+    if scene in companion.CHAT_TRACK_SCENES:
+        memory.STORE.add_chat_turn(said, text)
+    return [f"☁️ AI 回覆：{text}"]
+
+
+def _fallback(text: str, ctx: ExecContext) -> List[str]:
+    ctx.replies.append(text)
+    if text.startswith(_FAIL_PREFIXES):  # NO_CLOUD_REPLY：這一步的結果是失敗（UI 顯示錯誤泡泡）
+        ctx.results.append(text)
+    return [f"💬 {text}"]
+
+
+def narration_text(scene: str, tasks: Sequence[agent.Task], board: Sequence[dict] = (), **kw) -> Optional[str]:
+    """旁白的 Chat（narrator 的 speak，計畫 §5）：失敗回 None（CloudError、length、空字串、CLAIM_SCENES 的完成宣稱、
+    終態場景承諾的動作不在任務的 calls 裡）。旁白不寫進任何記憶軌道"""
+    user = companion.build_user_message(scene, chat_turns=memory.STORE.chat_turns(), actions=memory.STORE.action_history(), board=board,
+                                        mood=COMPANION_MOOD, **kw)
+    step: dict = {}
+    text = _chat_text(user, step)
+    if text is None or (scene in CLAIM_SCENES and claims_done(text)):
+        return None
+    promised = promised_tools(text)
+    if promised and scene in ("result", "failure", "empty", "unmet", "merged"):
+        done = {cloud_client.CLOUD_TOOL_TARGETS.get(n, n) for t in tasks for n, _, ok in t.calls if ok} | \
+            {n for t in tasks for n, _, ok in t.calls if ok}
+        if not promised & done:
+            return None
+    return text
+
+
+# ---------- 背景 Agent 的接線（計畫 §3.2；task_runner 注入 ThinAgentFSM）。info＝task.extra ----------
+def agent_user_message(info: dict) -> str:
+    """Agent 的 user 訊息（§4.1 上下文隔離）：build_user_message（原句、名稱對照、本機搜尋結果、目前視窗）＋最近對話（工具歷程＋極少量使用者原句，
+    不含 Chat 回覆與旁白）＋本機已用過的工具＋今天日期（有 web_answer 時）"""
+    user = build_user_message(info["utterance"], info.get("local_miss"), info.get("front"))
+    recent = memory.STORE.render_agent(info.get("done"), user_turns=AGENT_CHAT_CONTEXT_TURNS - 1,  # 啟動這一句本身算一句
+                                       skip=info.get("said", ""))
+    if recent:
+        user += "\n\n## 最近對話\n" + recent
+    if info.get("blocked"):
+        user += "\n\n## 本機已用過的工具\n" + "、".join(sorted(info["blocked"]))
+    if info.get("web"):
+        user += "\n\n## 今天日期\n" + today_taipei()
+    return user
+
+
+def agent_plan(info: dict, replan: Optional[agent.Replan]) -> agent.Plan:
+    """PLANNING／REPLANNING 的雲端呼叫（high、4096 token、不帶取樣鍵）；重新規劃附上原計畫與每步一則 role: tool。CloudError 往上拋"""
+    messages = [{"role": "system", "content": cloud_client.AGENT_SYSTEM_PROMPT}, {"role": "user", "content": agent_user_message(info)}]
+    if replan is not None:
+        ids = [f"call_{i}" for i in range(len(replan.calls))]
+        messages.append({"role": "assistant", "content": None, "tool_calls": [
+            {"id": i, "type": "function", "function": {"name": n, "arguments": a if isinstance(a, str) else json.dumps(a, ensure_ascii=False)}}
+            for i, (n, a) in zip(ids, replan.calls)]})
+        messages += [{"role": "tool", "tool_call_id": i, "content": o} for i, o in zip(ids, replan.observations)]
+    meta: dict = {}
+    try:
+        message = cloud_client.chat(messages, tools=cloud_client.agent_tools(info["web"], info["origin"]), max_tokens=AGENT_MAX_TOKENS,
+                                    sampling={"reasoning_effort": AGENT_REASONING_EFFORT}, meta=meta)
+    finally:
+        info.setdefault("plans", []).append(meta)
+    calls = []
+    for call in message.get("tool_calls") or []:
+        func = call.get("function") if isinstance(call, dict) else None
+        func = func if isinstance(func, dict) else {}
+        raw = func.get("arguments", {})
         try:
-            calls, content, rejected = plan_cloud(utterance, ctx, step, set(), note=note)
-        except CloudError as e:
-            step["route"], step["cloud_fallback"] = "local", str(e)
-            print(f"☁️ 雲端無法使用（{e}）")
-        finally:
-            step["llm_ms"] = (time.perf_counter() - t0) * 1000
-        if step["route"] == "cloud":
-            logs = []
-            if calls or rejected:
-                step["chat_dropped"] = [n for n, _ in calls] + ["rejected"] * len(rejected)
-                logs.append(f"🛡️ 只聊天，不執行模型提出的工具：{', '.join(step['chat_dropped'])}")
-            if content and check_claims and claims_done(content):
-                step["claims_blocked"] = True
-                logs.append("🛡️ 回覆聲稱已經執行，改用固定回覆")
-                content = ""
-            text = content or fallback
-            ctx.replies.append(text)
-            ctx.ai_reply = ctx.ai_reply or bool(content)
-            return logs + [f"☁️ AI 回覆：{text}" if content else f"💬 {text}"]
-    step.setdefault("route", "local")
-    ctx.replies.append(fallback)
-    return [f"💬 {fallback}"]
+            args = json.loads(raw) if isinstance(raw, str) else raw
+        except json.JSONDecodeError:
+            args = raw  # 交給 preflight 拒絕（參數不是合法 JSON）
+        calls.append((func.get("name", ""), args))
+    return agent.Plan(calls, meta.get("finish_reason"), meta.get("completion_tokens") or 0)
+
+
+def agent_preflight(info: dict, calls: List[Tuple[str, dict]]) -> agent.Preflight:
+    """PREFLIGHT：每一步各自過 validate_calls（agent 模式：查與開）＋提問守門；被封鎖的略過（記在 info["cloud_blocked"]），被拒的記原因（整份不執行）"""
+    schemas = cloud_client.agent_schemas(info["web"])
+    visible = agent.visible_tools("planning", info["origin"], web=info["web"])
+    ok: List[Tuple[str, dict]] = []
+    rejected: Dict[int, str] = {}
+    for i, (name, args) in enumerate(calls):
+        if name in schemas and name not in visible:  # 這個任務看不到的工具（origin=chat 的電源工具）：整份不執行，不等到執行時才被否決
+            rejected[i] = f"這個任務不能用 {name}"
+            continue
+        meta: dict = {}
+        passed, rej, reroutes = validate_calls([{"function": {"name": name, "arguments": args}}], info["utterance"], info.get("local_miss"),
+                                               meta, info.get("targets") or set(), schemas, info.get("blocked"))
+        if not rej and info.get("guard") == "info_question" and \
+                any(cloud_client.CLOUD_TOOL_TARGETS.get(n, n) in STATE_TOOLS for n, _ in passed):
+            rej = [f"{name} 被略過：提問句不執行會改變狀態的動作"]
+        info.setdefault("cloud_blocked", []).extend(meta.get("cloud_blocked") or [])
+        if rej:
+            rejected[i] = rej[0]
+            continue
+        ok += passed
+        info.setdefault("reroutes", []).extend(reroutes)
+    return agent.Preflight(ok, rejected)
+
+
+def agent_fallback(info: dict) -> List[Tuple[str, dict]]:
+    """第一份計畫是空的（EMPTY 前）：原句要看畫面 → 補 read_screen；origin=agent：本機 0 筆轉交 → 記下「找不到」（旁白直接送）；
+    會變的事實、網路查詢沒被封鎖、有 web_answer → 補 web_answer（U12）。其他回空（EMPTY）"""
+    text = info["utterance"].strip()
+    if _is_look_at_screen(text):
+        return [("read_screen", {})]
+    if info["origin"] != "agent":
+        return []
+    if info.get("local_miss") is not None:
+        info["local_miss_reply"] = local_miss_reply(info["local_miss"], "AI 沒有選擇上網搜尋")
+        return []
+    query = verify_query(text, canonicalize_clause(text))
+    if query and info.get("web") and "web" not in _kinds(info.get("blocked") or ()):
+        return [("web_answer", {"query": query})]
+    return []
+
+
+def agent_execute(ctx: ExecContext, name: str, args: dict) -> Tuple[bool, str]:
+    """EXECUTING 的一步（任務自己的 ExecContext）：Agent 的工具名稱換成本機名稱再 run_tool；以 _FAIL_PREFIXES 判斷成敗。
+    回傳的文字＝這一步產生的回覆（read_screen、web_answer 的結果本身就是回覆），沒有就是結果字串"""
+    before = len(ctx.replies)
+    res = run_tool(cloud_client.CLOUD_TOOL_TARGETS.get(name, name), args, ctx)
+    reply = " ".join(ctx.replies[before:]).strip()
+    return not res.startswith(_FAIL_PREFIXES), reply or res
 
 
 def execute_slow_path_llm(utterance: str, timing: Optional[dict] = None, ctx: Optional[ExecContext] = None,
@@ -460,13 +612,13 @@ def execute_slow_path_llm(utterance: str, timing: Optional[dict] = None, ctx: Op
     guard = intent_guard(utterance) if local_miss is None else None
     if guard is not None:
         step["guard"] = guard
-    if guard == "no_action":  # G1：不呼叫本機 LLM、不執行任何工具；有雲端時只聊天，沒有回固定句
+    targets = memory.STORE.targets() | memory.targets_of(ctx.calls) if guard != "no_action" else set()  # 「它」可以指的對象：最近幾輪＋這一句前面幾步
+    if guard == "reference" and ctx.runner is not None and cloud_client.available():  # 不給本機模型，直接交給背景 Agent
+        step["lane"] = "opening"
+        return ["🛡️ 用時間詞指稱對象，交給背景 Agent"] + launch_agent("opening", utterance, ctx, step, guard, targets, None)
+    if guard in ("no_action", "reference"):  # G1：不呼叫本機 LLM、不執行任何工具；有雲端時只聊天，沒有回固定句
         logs = ["🛡️ 這句是否定或敘述，不執行任何電腦操作"]
-        if cloud_client.available():
-            return logs + execute_chat_only(utterance, step, ctx, NO_ACTION_NOTE, NO_ACTION_REPLY, check_claims=True)
-        ctx.replies.append(NO_ACTION_REPLY)
-        return logs + [f"💬 {NO_ACTION_REPLY}"]
-    targets = memory.STORE.targets() | memory.targets_of(ctx.calls)  # 「它」可以指的對象：最近幾輪＋這一句前面幾步
+        return logs + chat_lane("reply", utterance, ctx, step, NO_ACTION_REPLY, note=companion.G1_NOTE, check_claims=True)
     step["route"] = "local"
     calls: List[Tuple[str, dict]] = []
     rejected: List[str] = []
@@ -497,10 +649,17 @@ def execute_slow_path_llm(utterance: str, timing: Optional[dict] = None, ctx: Op
         return logs
     step["needs_cloud"] = True
     if cloud_client.available():
-        more = _execute_cloud(utterance, step, ctx, guard, targets, local_miss, blocked=fastpath_tools(ctx))
-        step["llm_ms"] = step["local_ms"] + step["cloud_ms"]
-        if more is not None:
-            return logs + more
+        lane = step["lane"] = cloud_lanes(utterance, calls, error is not None, rejected, local_miss, fastpath_tools(ctx),
+                                          dropped=bool(step.get("guard_dropped")))
+        if lane == "answer":  # U12：會變的事實不憑記憶回答
+            query = verify_query(utterance.strip(), canonicalize_clause(utterance.strip()))
+            note, args = f"[Route 導向] 不憑記憶回答：「{query}」→ web_answer", {"query": query}
+            step["route"], step["reroutes"] = "cloud", list(step.get("reroutes") or []) + [note]
+            return logs + [note, f"[Slow Path - 雲端] web_answer({args}) -> {_run_cloud_tool('web_answer', args, ctx)}"]
+        if lane == "chat":
+            return logs + chat_lane("reply", utterance, ctx, step, NO_CLOUD_REPLY.format(utterance))
+        if ctx.runner is not None:
+            return logs + launch_agent(lane, utterance, ctx, step, guard, targets, local_miss)
     if error is not None:
         raise error
     if any(n != "chat_reply" for n, _ in calls):  # 本機已經執行的動作照常回報，不另外聊天

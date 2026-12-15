@@ -18,4 +18,4 @@
 
 ## 後果
 
-- 調整展開條件只動 `config.EXPAND_*` 與 `expand_reason`，案例在 `tests/flow/test_route_expand.py`。
+- 調整展開條件只動 `config.EXPAND_*` 與 `expand_reason`，案例在 `tests/flow/slow/test_route_expand.py`。

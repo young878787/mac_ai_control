@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Callable, List, Optional, Sequence
 
 from mac_ai.config import WAKE_SESSION_S, WAKE_WORD_ENABLED
-from mac_ai.router.lexicon import LEXICON
+from mac_ai.router.text.lexicon import LEXICON
 
 
 def _skippable(ch: str) -> bool:

@@ -2,13 +2,15 @@
 // 純邏輯：不碰 DOM、Electron；時間一律由呼叫端傳入（毫秒），方便用 node --test 驗證。
 // 紀錄只放記憶體，重開 App 就清空（不寫硬碟）。後端內容一律不信任：只留顯示需要的欄位並限制長度。
 
-import { EXPAND_REASONS } from '../shared/contract.js';
+import { EXPAND_REASONS, NARRATION_SCENES, TASK_STATES, TASK_TERMINAL_STATES } from '../shared/contract.js';
 
 export const CHAT_MAX = 200;                // 紀錄上限（筆）
 export const AUTO_CLOSE_MS = 20000;         // 主動展開後沒有互動，這麼久自動收回
 export const PARTIAL_MS = 4000;             // 聆聽中的即時文字沒有後續時的保險期限（同角色泡泡）
 export const PENDING_MS = 60000;            // 處理中的「…」沒等到結果時的保險期限
-const TEXT_MAX = 4000, STEPS_MAX = 20, LOGS_MAX = 30, LINE_MAX = 2000, ANNOUNCED_MAX = 20;
+export const TASK_LINGER_MS = 5000;         // 任務進入終態後，在狀態列留這麼久
+const TEXT_MAX = 4000, STEPS_MAX = 20, LOGS_MAX = 30, LINE_MAX = 2000, ANNOUNCED_MAX = 20, TASKS_MAX = 8;
+const FAILED_SCENES = new Set(['failure', 'unmet']);   // 旁白裡這兩個場景是沒做成（其餘都算成功）
 
 const clip = (v, n) => String(v ?? '').slice(0, n);
 
@@ -21,6 +23,14 @@ function cleanSteps(steps) {
     ms: Number.isFinite(st.ms) ? st.ms : null,
     logs: (Array.isArray(st.logs) ? st.logs : []).slice(0, LOGS_MAX).map(l => clip(l, LINE_MAX)),
   }));
+}
+
+/** 整理 task 事件：任務編號、狀態、原句不對就整則丟掉；步驟與秒數不對就當作沒有；其他欄位不看 */
+function cleanTask(ev) {
+  if (!Number.isInteger(ev.task_id) || !TASK_STATES.includes(ev.state) || typeof ev.intent !== 'string') return null;
+  const step = Array.isArray(ev.step) && ev.step.length === 2 && ev.step.every(v => Number.isInteger(v) && v >= 0) ? [...ev.step] : null;
+  return { task_id: ev.task_id, intent: clip(ev.intent, 200), state: ev.state, step,
+    elapsed_s: Number.isFinite(ev.elapsed_s) && ev.elapsed_s >= 0 ? ev.elapsed_s : 0 };
 }
 
 /** 助手回覆的本文：有 replies 用 replies（完整，不截斷）；否則把各步驟的記錄接起來；都沒有就是「完成」 */
@@ -41,6 +51,7 @@ export function createChat() {
     paused: false, sessionActive: false,
     announced: [],           // 已經記成使用者訊息、還沒等到 executing 的指令文字（executing 對得上就不重複記）
     open: false, auto: false, interacted: false, autoCloseAt: null,
+    tasks: new Map(),        // 任務狀態列：task_id → 最新狀態（終態的會留到 TASK_LINGER_MS 之後由 tick 移除）
   };
 
   function push(entry) {
@@ -78,6 +89,7 @@ export function createChat() {
       s.sessionActive = Number(ev.remaining_s) > 0;
       s.partial = null;
       setPending(false, now);   // 重新連線：之前等的結果不會再來
+      if (s.tasks.size) { s.tasks.clear(); s.rev++; }   // 同理，之前的任務狀態不會再來（之後的事件會重新建立）
       return [];
     },
     partial(ev, now) {
@@ -119,6 +131,25 @@ export function createChat() {
         totalMs: Number.isFinite(ev.total_ms) ? ev.total_ms : null, at: now });
       return EXPAND_REASONS.includes(ev.expand) ? expand(now) : [];
     },
+    narration(ev, now) {
+      if (!NARRATION_SCENES.includes(ev.scene)) return [];   // 不認得的場景整則丟掉
+      const text = clip(ev.text, LINE_MAX).trim();
+      if (!text) return [];
+      push({ role: 'assistant', ok: !FAILED_SCENES.has(ev.scene), text, steps: [], totalMs: null,
+        narration: true, scene: ev.scene, at: now });
+      return [];
+    },
+    task(ev, now) {
+      const t = cleanTask(ev);
+      if (!t) return [];
+      const old = s.tasks.get(t.task_id);
+      const next = { ...t, doneAt: TASK_TERMINAL_STATES.includes(t.state) ? now : null };
+      const changed = !old || JSON.stringify([old.intent, old.state, old.step, old.elapsed_s]) !== JSON.stringify([t.intent, t.state, t.step, t.elapsed_s]);
+      s.tasks.set(t.task_id, next);   // 已在表內的 key 不會改變順序
+      while (s.tasks.size > TASKS_MAX) s.tasks.delete(s.tasks.keys().next().value);   // 超過上限丟最舊的
+      if (changed) s.rev++;
+      return [];
+    },
   };
 
   return {
@@ -147,12 +178,16 @@ export function createChat() {
     tick(now) {
       if (s.partial !== null && now - s.partialAt >= PARTIAL_MS) s.partial = null;
       if (s.pending && now - s.pendingAt >= PENDING_MS) setPending(false, now);
+      for (const [id, t] of s.tasks) {
+        if (t.doneAt !== null && now - t.doneAt >= TASK_LINGER_MS) { s.tasks.delete(id); s.rev++; }
+      }
       if (s.open && s.auto && !s.interacted && s.autoCloseAt !== null && now >= s.autoCloseAt) return close();
       return [];
     },
     isOpen: () => s.open,
     snapshot() {
-      return { rev: s.rev, entries: s.entries.slice(), pending: s.pending, partial: s.partial, open: s.open, auto: s.auto };
+      const tasks = [...s.tasks.values()].map(({ task_id, intent, state, step, elapsed_s }) => ({ task_id, intent, state, step, elapsed_s }));
+      return { rev: s.rev, entries: s.entries.slice(), pending: s.pending, partial: s.partial, open: s.open, auto: s.auto, tasks };
     },
   };
 }

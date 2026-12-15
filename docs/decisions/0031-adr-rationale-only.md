@@ -13,7 +13,7 @@ ADR 到 0030 共 30 份、約 97 KB。其中 7 份被後來的 ADR 部分修改�
 1. **ADR 只記理由**：背景、當時的實測、使用者的決定、取捨。寫成之後內文不再修改，只有狀態行可以補註「第 N 條被 NNNN 修改／取代」。
 2. **現行規則以這些地方為準**：`docs/guides/coding-style.md`（守則與常見修改）、`docs/guides/testing.md`（測試與驗收）、`AGENTS.md` 紅線（摘要），以及能機械判定的 lint、專案規則、依賴契約與測試。ADR 與它們不一致時，以現行規則為準，並修正現行規則的出處標註。
 3. **改決定時同一個 commit 要做三件事**：新增一份 ADR 寫理由並在舊 ADR 狀態行補註；更新 `docs/decisions/README.md` 索引；更新 coding-style（或 testing.md）的現行規則。推翻 ADR 前先問使用者（0016 第 3 條不變的部分）。
-4. **索引** `docs/decisions/README.md`：一列一份 ADR，寫狀態、領域、被誰修改或取代、強制方式（rule id、契約或測試）。AI 先讀索引，再開需要的 ADR。`tests/unit/test_docs_index.py` 檢查索引和檔案一致、引用的規則與測試存在。
+4. **索引** `docs/decisions/README.md`：一列一份 ADR，寫狀態、領域、被誰修改或取代、強制方式（rule id、契約或測試）。AI 先讀索引，再開需要的 ADR。`tests/unit/repo/test_docs_index.py` 檢查索引和檔案一致、引用的規則與測試存在。
 5. **能機械判定的規則優先寫成檢查**，ADR 編號寫在錯誤訊息或測試說明裡；只靠文字的規則留在 coding-style。
 
 ## 後果

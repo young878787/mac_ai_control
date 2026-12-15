@@ -22,7 +22,12 @@ from typing import Callable, Iterator, List, Optional, Tuple
 from unittest import mock
 
 from mac_ai import config, db
-from mac_ai.router import actions, catalog, memory, native, normalize, prefs_db, proc
+from mac_ai.router.chat import memory
+from mac_ai.router.exec import actions
+from mac_ai.router.state import prefs_db
+from mac_ai.router.intent import catalog
+from mac_ai.router.macos import native, proc
+from mac_ai.router.text import normalize
 from mac_ai.router import pipeline  # noqa: F401  先載入整條管線（含 local_actions 登錄 LOCAL_TOOLS、各工具模組的 _run），替換才蓋得到
 
 DISPATCH_NAMES = ("control_mac_app", "web_search_or_open_url", "browser_tab", "open_project", "read_screen")  # actions._dispatch 直接以同名引用呼叫的工具

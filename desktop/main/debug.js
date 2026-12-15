@@ -1,4 +1,4 @@
-// 開發用除錯鉤子（scripts/ui_demo.py --capture、ui_motion.py）：後端送 debug_* 訊息，這裡存截圖與狀態、注入點擊與輸入。
+// 開發用除錯鉤子（scripts/ui/ui_demo.py --capture、ui_motion.py）：後端送 debug_* 訊息，這裡存截圖與狀態、注入點擊與輸入。
 // 只有設了 MAC_AI_UI_CAPTURE_DIR 才生效，正式執行時後端送來也不理。
 // 讀畫面狀態一律呼叫畫面自己暴露的 window.__ui／window.__chat（只讀探針），不在這裡拼 DOM 選擇器：畫面改 id 時不會悄悄壞掉。
 import fs from 'node:fs';
@@ -8,8 +8,8 @@ const safeName = (name, fallback) => String(name || fallback).replace(/[^\w.-]/g
 
 /**
  * @param {{ captureDir: string,
- *           role: ReturnType<typeof import('./role-window.js').createRoleWindow>,
- *           cw: ReturnType<typeof import('./chat-window.js').createChatWindow> }} deps
+ *           role: ReturnType<typeof import('./windows/role-window.js').createRoleWindow>,
+ *           cw: ReturnType<typeof import('./windows/chat-window.js').createChatWindow> }} deps
  */
 export function createDebug({ captureDir, role, cw }) {
   const write = (name, ext, data) => {
@@ -39,7 +39,7 @@ export function createDebug({ captureDir, role, cw }) {
         /** @type {('mouseMove' | 'mouseDown' | 'mouseUp')[]} */
         const events = ['mouseMove', 'mouseDown', 'mouseUp'];
         for (const type of events) win.webContents.sendInputEvent({ type, x: msg.x, y: msg.y, button: 'left', clickCount: 1 });
-      } else if (msg.type === 'debug_trace') {   // 動作軌跡（scripts/ui_motion.py）：start 開始記錄；stop 把記錄存成 <name>.json
+      } else if (msg.type === 'debug_trace') {   // 動作軌跡（scripts/ui/ui_motion.py）：start 開始記錄；stop 把記錄存成 <name>.json
         const safe = safeName(msg.name, 'trace');
         if (msg.cmd === 'start') await win.webContents.executeJavaScript(`window.__ui.motionTrace('start')`).catch(() => null);
         else if (msg.cmd === 'stop') {

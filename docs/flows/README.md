@@ -1,16 +1,17 @@
 # flows 目錄：流程圖與結構圖的寫法規範
 
-`docs/flows/` 放「程式怎麼跑」（流程檔）與「模組怎麼依賴」（結構檔）。決策見 [0027](../decisions/0027-flow-docs.md)；文件分工見 [0016](../decisions/0016-docs-structure.md)。規範中能機械判斷的部分由 `tests/unit/test_docs_flows.py` 檢查（T1～T11，見最後一節），跟著 `pytest -m unit` 一起跑。
+`docs/flows/` 放「程式怎麼跑」（流程檔）與「模組怎麼依賴」（結構檔）。決策見 [0027](../decisions/0027-flow-docs.md)；文件分工見 [0016](../decisions/0016-docs-structure.md)。規範中能機械判斷的部分由 `tests/unit/repo/test_docs_flows.py` 檢查（T1～T11，見最後一節），跟著 `pytest -m unit` 一起跑。
 
 ## 檔案
 
 | 檔案 | 類別 | 內容 | 章節字母 |
 |---|---|---|---|
-| [main-flow.md](main-flow.md) | 流程檔 | 輸入 → 路由 → 執行 → 回報，以及點歌、天氣、長尾回答、查詢路由 | A、B、C、E、F、G、H、I、J |
+| [main-flow.md](main-flow.md) | 流程檔 | 輸入 → 路由 → 執行 → 回報，以及點歌、天氣、長尾回答、查詢路由、桌面端事件流 | A、B、C、E、F、G、H、I、J、N |
 | [slow-path.md](slow-path.md) | 流程檔 | LLM 規劃、只聊天的一步、`validate_calls` 順序 | D、K |
+| [agent-tasks.md](agent-tasks.md) | 流程檔 | 背景任務：Agent 規劃與執行、Hook 閉環、旁白 | L、M |
 | [module-deps.md](module-deps.md) | 結構檔 | `mac_ai/` 的分層、編排流向、例外與結構債（規則以 `.importlinter` 為準） | — |
 
-下一個可用的章節字母是 **L**。新增檔案或章節時同步更新這張表。
+下一個可用的章節字母是 **O**。新增檔案或章節時同步更新這張表。
 
 ## 1. 何時要畫圖
 
@@ -20,7 +21,7 @@
 ## 2. 檔案
 
 - 分兩類：
-  - **流程檔**：一檔一條入口流程（`main-flow.md`、`slow-path.md`）。箭頭代表執行順序（見 4.3）。
+  - **流程檔**：一檔一條入口流程（`main-flow.md`、`slow-path.md`、`agent-tasks.md`）。箭頭代表執行順序（見 4.3）。
   - **結構檔**：描述靜態結構（`module-deps.md`）。箭頭的意思寫在檔案開頭（例如「A import B」）；第 3 節的章節規則不套用。
 - H1 寫成「名稱：一句話」。第一段寫範圍、相關 flows 與 ADR 連結，接著放總覽圖。
 - 新增檔案時加進上面的表，寫明類別。
@@ -54,7 +55,7 @@
   | 外部服務（雲端、本機 LLM、Brave、氣象署、Open-Meteo、InnerTube） | `Id[["…"]]` |
 
 - 結果節點以 ✅／⚠️／❌／⏭️ 開頭（紅線 11）。
-- 守門與信任邊界（`_blocked`、`intent_guard`、`validate_calls`、`validate_tool_call`）出現在流程上時一定要畫成判斷節點。
+- 守門與信任邊界（`negation_blocked`、`intent_guard`、`validate_calls`、`validate_tool_call`）出現在流程上時一定要畫成判斷節點。
 - 識別字照程式碼原樣寫，不加反引號，方便 grep。
 
 ### 4.3 邊
@@ -80,7 +81,7 @@
 - 數值寫常數名，括號附目前的值，例如 `WAKE_SESSION_S`（60 秒）。這條只套用在新寫或改到的文字，舊文字改到時才換。
 - 寫成 `模組.名稱`（例如 `actions.run_tool`）的識別字必須真的存在於該模組的頂層，改名時一起改文件。
 
-## 6. 自動檢查（`tests/unit/test_docs_flows.py`）
+## 6. 自動檢查（`tests/unit/repo/test_docs_flows.py`）
 
 | # | 檢查 | 範圍 |
 |---|---|---|
@@ -94,6 +95,6 @@
 | T8 | 每個 `##` 章節的前三行內有 `階段：` | 流程檔 |
 | T9 | `模組.名稱` 的名稱在 `mac_ai/` 該模組的頂層有定義 | 流程檔、結構檔 |
 | T10 | `module-deps.md` 的例外表與 `.importlinter` 所有 `ignore_imports` 一致（依賴與契約） | 結構檔 |
-| T11 | 每個 `mac_ai/router/*.py` 都在 C2 的 `layers` 或 C3 的 `source_modules` 裡 | `.importlinter` |
+| T11 | `mac_ai/router/` 根目錄的每個模組與每個子套件都在 C2 的 `layers` 裡 | `.importlinter` |
 
 不檢查 Mermaid 能不能渲染（要裝 mermaid-cli 與 Chromium）；改圖後在 GitHub 或裝了 Mermaid 擴充的 VS Code 預覽確認。

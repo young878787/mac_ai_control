@@ -12,7 +12,7 @@
 
 1. **分工**：
    - **Ruff**（`ruff.toml`）：Python 通用 bug 規則（F、E4、E7、E9、B），不做格式化與純風格規則，避免大量純格式 diff。
-   - **ESLint**（`desktop/eslint.config.js`＋`desktop/eslint-rules/`）：JS 通用規則與桌面紅線（不搶焦點、`webPreferences` 安全設定、IPC 頻道常值、匯流排只連本機）；自訂規則的測試在 `desktop/test/eslint-rules.test.js`。
+   - **ESLint**（`desktop/eslint.config.js`＋`desktop/eslint-rules/`）：JS 通用規則與桌面紅線（不搶焦點、`webPreferences` 安全設定、IPC 頻道常值、匯流排只連本機）；自訂規則的測試在 `desktop/test/lint/eslint-rules.test.js`。
    - **ast-grep**（`sgconfig.yml`＋`rules/`＋`rule-tests/`）：**只管 Python 的專案規則**，把 ADR／紅線中看語法就能判斷的部分寫成規則。JS 不用 ast-grep，避免兩套工具管同一批檔案。
    - 需要資料流或資料內容才能判斷的（結果前綴 ✅／❌、`open -a` 名稱驗證、送按鍵白名單、搜尋摘錄不寫 log、LLM 看不到的工具），繼續由 pytest 守。
 2. **ast-grep 規則**（每條的 `message` 寫依據、`note` 寫正確做法）：
@@ -38,7 +38,7 @@
 ## 後果
 
 - 本機 commit 前與 CI（`.github/workflows/lint.yml` 的 `ruff`、`ast-grep`、`desktop` 三個 job）都會擋。CI 不跑 pytest（依賴 Apple 限定套件），綠燈不代表 pytest 通過。
-- ast-grep 逐檔比對，看不到間接 import；熱路徑的傳遞性保證仍靠行為測試（例如 `tests/unit/test_domain.py` 把 `_scan_installed` 換成會丟例外的版本）。
+- ast-grep 逐檔比對，看不到間接 import；熱路徑的傳遞性保證仍靠行為測試（例如 `tests/unit/intent/test_domain.py` 把 `_scan_installed` 換成會丟例外的版本）。
 - 模組依賴圖（含間接 import）後來改由 import-linter 檢查，見 [0026](0026-import-linter.md)。
 - 規則表的 `catalog-lazy-actions-import` 在依賴收斂後刪除，見 [0029](0029-deps-converge.md)。
 - 一般動作的外部指令卡住超過 15 秒時回 ❌（動作可能稍後仍完成）；正常情況不影響延遲。

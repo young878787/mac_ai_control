@@ -1,12 +1,12 @@
 # 0030 router 的執行器依功能分模組
 
-- 狀態：採用
+- 狀態：採用（模組位置被 [0041](0041-dir-file-limit.md) 修改：`local_actions` 與 `*_tools` 搬進 `router/local_tools/`、`router/exec/`）
 - 日期：2026-11-26
 - 來源：[盤點計畫](../plans/completed/2026-11-26-router-split-inventory.md) §10、§11；使用者 2026-11-26 確認 E1～E6，並要求「依照現有分類拆分」
 
 ## 背景
 
-`local_actions.py`（973 行）超過 [0028](0028-file-line-limit.md) 的 800 行上限。它和 `actions.py`（643 行）是按「LLM 看不看得到」分的，但可見性已經由 `TOOLS_SCHEMA`、`CLOUD_ONLY_TOOLS` 和 `validate_tool_call` 決定，和程式在哪個檔無關。結果兩個檔各混了好幾種功能。測試檔 `tests/flow/test_route_music.py`（1226 行）也超標，而且它測的正是這些功能。
+`local_actions.py`（973 行）超過 [0028](0028-file-line-limit.md) 的 800 行上限。它和 `actions.py`（643 行）是按「LLM 看不看得到」分的，但可見性已經由 `TOOLS_SCHEMA`、`CLOUD_ONLY_TOOLS` 和 `validate_tool_call` 決定，和程式在哪個檔無關。結果兩個檔各混了好幾種功能。測試檔 `tests/flow/music/test_route_music.py`（1226 行）也超標，而且它測的正是這些功能。
 
 ## 決定
 
@@ -48,7 +48,7 @@
 
 ## 後果
 
-- 每個 router 模組都在 800 行以內，最大的是 `music_tools` 462 行；測試檔最大 326 行。同一個 PR 也把不在本次範圍的 `desktop/test/attention.test.js`（1041 行）拆成兩個檔，共用的 helper 放 `desktop/test/support/attention.js`，`scripts/check_file_lines.py` 全部通過。
+- 每個 router 模組都在 800 行以內，最大的是 `music_tools` 462 行；測試檔最大 326 行。同一個 PR 也把不在本次範圍的 `desktop/test/motion/attention.test.js`（1041 行）拆成兩個檔，共用的 helper 放 `desktop/test/support/attention.js`，`scripts/check_file_lines.py` 全部通過。
 - 行為不變：函式本體逐字搬移；拆分前後的測試案例集合相同（425 個）；離線 `pytest` 0 failed。
 - 速度不變：`import mac_ai.router.pipeline` 前後的中位數都約 61 ms，`match()` p95 前後都是 0.090 ms（門檻 0.098 ms）。熱路徑仍不載入任何執行模組（`test_import_footprint.py` 已把新模組加進檢查清單）。
 - 新增本機工具要寫在對應功能的模組，再到 `local_actions` 登錄；都不合適時先提計畫（[coding-style.md](../guides/coding-style.md)）。

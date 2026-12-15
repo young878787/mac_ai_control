@@ -36,8 +36,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from mac_ai import config  # noqa: E402
-from mac_ai.router.fast_path import FastPathMatcher  # noqa: E402
-from mac_ai.router.normalize import normalize_utterance  # noqa: E402
+from mac_ai.router.intent.fast_path import FastPathMatcher  # noqa: E402
+from mac_ai.router.text.normalize import normalize_utterance  # noqa: E402
 from mac_ai.stt.client import SttClient  # noqa: E402
 from mac_ai.stt.endpoint import EndpointDetector  # noqa: E402
 from mac_ai.stt.smart_turn import SmartTurn, TurnProbe  # noqa: E402

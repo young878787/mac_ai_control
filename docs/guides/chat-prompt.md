@@ -2,7 +2,7 @@
 
 改 Chat 的 system 提示詞、場景句或心情句之前，先對照這份；改完照最後的清單自檢。
 
-範圍只有前景 Chat（含旁白）。工具調用、指令型的提示詞（Agent 等）看 [prompt-spec.md](prompt-spec.md)。設計背景見[計畫 §6](../plans/active/2026-12-10-humanlike-chat.md)。
+範圍只有前景 Chat（含旁白）。工具調用、指令型的提示詞（Agent 等）看 [prompt-spec.md](prompt-spec.md)。設計背景見[計畫 §6](../plans/completed/v1_0_chat_agent.md)。
 
 角色一句話：**傲嬌可愛、中二、愛嘴炮，但該認真的時候是真的關心你的虛擬人物。**
 
@@ -67,4 +67,4 @@
 - [ ] 誠實底線還在：沒看到的不說成做好、結果用大白話、不裝作正在做。
 - [ ] 認真關心的切換還在，嘴炮的界線（不戳使用者痛處、不說教）還在。
 - [ ] 沒有放可以整句照抄的台詞。
-- [ ] 跑 `python bench/chat_prompt.py`（計畫 R2，實作後才有；會呼叫雲端、產生費用），回覆拿第 2 節比對。
+- [ ] 跑 `python bench/chat_prompt.py`（計畫 R2；會呼叫雲端、產生費用），回覆拿第 2 節比對。

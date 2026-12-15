@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from mac_ai import config
-from mac_ai.router import music_prefs as mp
+from mac_ai.router.state import music_prefs as mp
 
 
 def rebuild(conn: sqlite3.Connection, now: Optional[float] = None) -> int:

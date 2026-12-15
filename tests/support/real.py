@@ -2,7 +2,7 @@
 import subprocess
 import urllib.request
 
-from mac_ai.router import context
+from mac_ai.router.macos import context
 
 real_run = subprocess.run  # sh／find_env fixture 會換掉 subprocess.run，需要真的 osacompile 等時用這個
 REAL_URLOPEN = urllib.request.urlopen  # 需要真的連線的測試（本機 socket）用這個

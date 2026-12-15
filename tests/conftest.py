@@ -12,9 +12,12 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config, db
-from mac_ai.router import cloud_client, context, lexicon, memory, native, normalize
+from mac_ai.router.chat import emotion_va, memory
+from mac_ai.router.llm import cloud_client
+from mac_ai.router.macos import context, native
+from mac_ai.router.text import lexicon, normalize
 from support.clock import Clock
-from support.cloud import KEY
+from support.fakes.cloud import KEY
 
 
 @pytest.fixture(autouse=True)
@@ -34,6 +37,9 @@ def _isolate_router(request, monkeypatch, tmp_path):
     monkeypatch.setattr(normalize, "NORMALIZE_LOG", tmp_path / "logs" / "normalize.jsonl")
     monkeypatch.setattr(config, "LATENCY_LOG", tmp_path / "logs" / "latency.jsonl")
     monkeypatch.setattr(config, "COMMAND_LOG", tmp_path / "logs" / "commands.jsonl")
+    monkeypatch.setattr(config, "TASK_LOG", tmp_path / "logs" / "tasks.jsonl")
+    monkeypatch.setattr(config, "EMOTION_MODEL_DIR", tmp_path / "no_emotion_model")  # 不依賴這台電腦有沒有情緒模型（test_emotion_va 自己設）
+    emotion_va.reset()
     if request.node.get_closest_marker("live") is None and not real_cloud:
         def offline(*a, **kw):
             raise urllib.error.URLError("offline test: LLM not mocked")
@@ -83,7 +89,8 @@ def cloud(monkeypatch, tmp_path):
 def _isolate_catalog(monkeypatch):
     """離線測試不能依賴這台電腦裝了哪些 App，也不能真的跑 mdfind：已安裝 App 清單固定為空（只剩詞庫），
     選擇清單每個測試各自獨立。需要已安裝 App 的測試用 installed_apps fixture 加。"""
-    from mac_ai.router import catalog, choices, sources, weather_followup
+    from mac_ai.router.state import choices, sources, weather_followup
+    from mac_ai.router.intent import catalog
     monkeypatch.setattr(catalog, "_scan_installed", lambda: {})
     monkeypatch.setattr(catalog, "DEFAULT", catalog.Catalog())
     monkeypatch.setattr(choices, "STORE", choices.ChoiceStore())
@@ -130,7 +137,7 @@ def _copy_template_ensure(path: Path) -> db.EnsureResult:
 def _isolate_music_db(monkeypatch, tmp_path):
     """點歌偏好資料庫一律指到暫存目錄，絕對不寫專案的 data/。預設『還沒啟動』（conn() 是 None：照常播放、不寫紀錄）；
     需要資料庫的測試用 music_db fixture 啟動它。亂數固定種子；時間（prefs_db._now）由需要的測試自己 monkeypatch"""
-    from mac_ai.router import prefs_db
+    from mac_ai.router.state import prefs_db
     path = tmp_path / "data" / "music.sqlite3"
     monkeypatch.setattr(prefs_db, "MUSIC_DB", db.MusicDb(path, ensure=_copy_template_ensure))
     monkeypatch.setattr(prefs_db, "_rng", random.Random(0))
@@ -141,13 +148,49 @@ def _isolate_music_db(monkeypatch, tmp_path):
 @pytest.fixture
 def music_db():
     """啟動並等準備好的點歌資料庫（暫存目錄、schema 是複製來的空 head 庫）。回傳 prefs_db.MUSIC_DB；conn() 給呼叫端執行緒自己的連線"""
-    from mac_ai.router import prefs_db
+    from mac_ai.router.state import prefs_db
     prefs_db.MUSIC_DB.start()
     assert prefs_db.MUSIC_DB.wait_ready(30) and prefs_db.MUSIC_DB.ready
     return prefs_db.MUSIC_DB
 
 
 FAKE_PID = 4242
+
+
+@pytest.fixture(autouse=True)
+def awake_spawns(request, monkeypatch):
+    """離線測試不得真的起 caffeinate：system_tools._spawn_caffeinate 換成記錄器（記秒數），回傳假的程序。
+    假程序的 poll() 回 None（還在跑）、terminate() 會記下來；真實 App 測試（-m app）不套用"""
+    from mac_ai.router.exec import system_tools
+    monkeypatch.setattr(system_tools, "_awake", None)
+    if request.node.get_closest_marker("app") is not None:
+        yield None
+        return
+
+    class FakeProc:
+        def __init__(self, seconds):
+            self.seconds, self.terminated = seconds, False
+
+        def poll(self):
+            return 0 if self.terminated else None
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            self.terminated = True
+
+    spawns: list = []
+
+    def spawn(seconds):
+        spawns.append(FakeProc(seconds))
+        return spawns[-1]
+
+    monkeypatch.setattr(system_tools, "_spawn_caffeinate", spawn)
+    yield spawns
 
 
 @pytest.fixture(autouse=True)
@@ -177,6 +220,17 @@ def native_calls(request, monkeypatch):
 
 
 @pytest.fixture
+def runner(monkeypatch):
+    """背景任務執行器換成 ManualRunner（不起執行緒、假時鐘），裝成 task_runner.RUNNER：雲端的 Agent 線會在這裡建立任務。
+    process_voice_command 之後用 runner.finish() 把任務跑完並講一輪旁白；runner.tasks、runner.of("narration"|"task") 看結果"""
+    from mac_ai.router import task_runner
+    from support.tasks import ManualRunner
+    run = ManualRunner(log=lambda s: None)
+    monkeypatch.setattr(task_runner, "RUNNER", run)
+    return run
+
+
+@pytest.fixture
 def front(monkeypatch):
     """設定前景 App：front("Safari")、front("Safari", host="www.facebook.com")；front(None)＝讀不到。
     回傳的 reads 記錄讀取（App 名稱；讀網址記 ("host", App)）"""
@@ -201,7 +255,8 @@ def front(monkeypatch):
 @pytest.fixture
 def installed_apps(monkeypatch):
     """設定『已安裝』的 App：{顯示名稱或別名: 標準名稱}（key 會轉成 compact）"""
-    from mac_ai.router import catalog, lexicon
+    from mac_ai.router.intent import catalog
+    from mac_ai.router.text import lexicon
 
     def setup(mapping):
         index = {lexicon._compact(k): v for k, v in mapping.items()}
@@ -286,8 +341,11 @@ LAYERS = ("unit", "flow", "runtime")  # tests/ 下的分層目錄；real/ 另有
 
 
 def pytest_collection_modifyitems(items):
-    """依所在目錄自動加上層級 marker：pytest -m unit（快速回饋）、-m "unit or flow"…"""
+    """依所在目錄自動加上層級 marker：pytest -m unit（快速回饋）、-m "unit or flow"…
+    層級看 tests/ 底下的第一層目錄，所以 tests/unit/intent/ 這種子資料夾也算 unit"""
+    tests_dir = Path(__file__).resolve().parent
     for item in items:
-        layer = item.path.parent.name
+        parts = item.path.resolve().relative_to(tests_dir).parts if item.path.resolve().is_relative_to(tests_dir) else ()
+        layer = parts[0] if len(parts) > 1 else ""
         if layer in LAYERS:
             item.add_marker(getattr(pytest.mark, layer))

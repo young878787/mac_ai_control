@@ -17,9 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from mac_ai.router import catalog  # noqa: E402
-from mac_ai.router.fast_path import FastPathMatcher  # noqa: E402
-from mac_ai.router.normalize import normalize_utterance  # noqa: E402
+from mac_ai.router.intent import catalog  # noqa: E402
+from mac_ai.router.intent.fast_path import FastPathMatcher  # noqa: E402
+from mac_ai.router.text.normalize import normalize_utterance  # noqa: E402
 
 CORPUS = ROOT / "tests" / "fixtures" / "routing" / "corpus.json"
 
