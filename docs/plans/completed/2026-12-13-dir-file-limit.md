@@ -18,7 +18,7 @@
     - 跑驗收、commit、push
 
   詳見 §4.1。
-- 與整理計畫的先後（Q7）：死碼先不處理，先做這一輪搬檔。搬完後，同步進行中的 [整理計畫](../active/2026-12-13-docs-and-dead-code-cleanup.md) 裡失效的檔案連結。
+- 與整理計畫的先後（Q7）：死碼先不處理，先做這一輪搬檔。搬完後，同步進行中的 整理計畫 裡失效的檔案連結。
 - **不改行為**：函式名稱、內容、執行順序都不變，只搬位置、改 import（比照 [0030](../../decisions/0030-router-feature-modules.md) 第 4、6 條，不留轉出用的同名別名）。
 - 會修改的決定：
   - [0026](../../decisions/0026-import-linter.md)：契約形狀，C2＋C3 改成套件分層（Q5）。
@@ -209,7 +209,7 @@ pipeline > task_runner > slow_path > local_tools > exec > background > chat > ll
 | P0 | 基線：記錄各項數字（§5 A1～A9）到本計畫 | — |
 | P1 | router：`text/`、`macos/`、`intent/`、`llm/`、`web/`。<br/>• `git mv`，用對照表腳本改寫 import 與字串<br/>• 同步 `_EXPORTS`、`.importlinter` 路徑、`rules/`、footprint、文件路徑<br/>• 實測 import-linter 對子套件的行為 | A1～A8 |
 | P2 | router：`state/`、`chat/`、`background/`、`exec/`、`local_tools/`；做完後根目錄只剩 3 個模組 | A1～A8 |
-| P3 | 契約改成套件分層（§3.3）；T11 改寫；`module-deps.md` 改寫，結構債改成連到[私有名稱盤點](2026-12-13-private-names-inventory.md)；A11 分析腳本的最終版貼進該文件的附錄 A（Q9）；`ARCHITECTURE.md` 的模組表改成依套件分組 | A1～A8＋A10 |
+| P3 | 契約改成套件分層（§3.3）；T11 改寫；`module-deps.md` 改寫，結構債改成連到私有名稱盤點；A11 分析腳本的最終版貼進該文件的附錄 A（Q9）；`ARCHITECTURE.md` 的模組表改成依套件分組 | A1～A8＋A10 |
 | P4 | `scripts/ui/` | A1～A8＋A15 |
 | P5 | `tests/`：先改 conftest 的 marker 判斷，再分 unit、flow、runtime、support；同步 testing.md 對照表、AGENTS 與 ADR 索引的〔擋：…〕路徑 | A1～A8＋A9 |
 | P6 | `desktop/main/windows/`、`desktop/test/` 分類 | A1～A8＋A12 |
@@ -282,7 +282,7 @@ A1～A8 每個階段都跑；A11 在 P1～P3 也跑。
 
 - 改函式名稱或行為、合併或拆分模組內容（只搬整個檔案）。
 - §3.2 提到的既有耦合，例如 `fast_path → context` 的常數、`find_tools → front_tools`（Q6：不做）。
-- 把跨套件私有名稱改成公開名稱（Q9：另見[私有名稱盤點](2026-12-13-private-names-inventory.md)）。
+- 把跨套件私有名稱改成公開名稱（Q9：另見私有名稱盤點）。
 - `docs/plans/completed/` 的舊連結。
 - `archive/`、`macos-stt/`。
 - live、cloud、app 實測：本次不改行為，不跑。
@@ -308,7 +308,7 @@ A1～A8 每個階段都跑；A11 在 P1～P3 也跑。
 
 - 決定：[0026](../../decisions/0026-import-linter.md)、[0028](../../decisions/0028-file-line-limit.md)、[0029](../../decisions/0029-deps-converge.md)、[0030](../../decisions/0030-router-feature-modules.md)、[0031](../../decisions/0031-adr-rationale-only.md)
 - 結構：[module-deps.md](../../flows/module-deps.md)、[ARCHITECTURE.md](../../../ARCHITECTURE.md)
-- 進行中：[2026-12-13-docs-and-dead-code-cleanup.md](../active/2026-12-13-docs-and-dead-code-cleanup.md)
+- 進行中：2026-12-13-docs-and-dead-code-cleanup.md
 
 ## 8. 決定
 
@@ -324,7 +324,7 @@ A1～A8 每個階段都跑；A11 在 P1～P3 也跑。
 | Q6 | 拆 `intent → macos` 這條邊 | 不做（同意建議） |
 | Q7 | 先後與分支 | 死碼先不處理，先做這輪搬檔；搬檔交給 Haiku subagent（§4.1）；繼續在 `feat/v1-chat-agent`，每個階段 commit＋push |
 | Q8 | 新名稱：`local_tools`、`intent`、`llm`、`web`（§3.1） | 同意 |
-| Q9 | 23 條跨套件私有名稱 | 這輪不改名。另寫 [私有名稱盤點](2026-12-13-private-names-inventory.md)，之後回頭盤點；盤點同樣是 Haiku subagent 蒐集、主代理審查並記錄。這輪用 A11 確保數量不增加 |
+| Q9 | 23 條跨套件私有名稱 | 這輪不改名。另寫 私有名稱盤點，之後回頭盤點；盤點同樣是 Haiku subagent 蒐集、主代理審查並記錄。這輪用 A11 確保數量不增加 |
 | — | 順便檢查套件之間的流程 | 已做，結果見 §3.2；之後每個階段由 A11 守住 |
 
 ## 9. 執行紀錄（每個階段一列，主代理在 commit 前填寫）
@@ -363,4 +363,4 @@ P0 基線（2026-12-13，`refactor/dir-file-limit` 開分支時，HEAD 5c41d2d�
   - 麥克風語音實機沒有自動測試，沒有驗證。
   - 這三項若之後發現搬檔造成問題，從 `75b6142`（P5）、`6982d17`（P6）等階段 commit 回退或修補。
 - 已知小事：A7 的 Fast Path p95 量到 0.098～0.099，門檻是基線 0.098，判斷為量測雜訊。
-- 後續：[私有名稱盤點](../active/2026-12-13-private-names-inventory.md)（Q9）等使用者確認後再開始；整理計畫的路徑與行號已同步（Q7）。
+- 後續：私有名稱盤點（Q9）等使用者確認後再開始；整理計畫的路徑與行號已同步（Q7）。

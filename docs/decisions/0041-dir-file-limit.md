@@ -25,7 +25,7 @@
    - 例外仍是 2 條，只改路徑。T11 改成「根目錄模組與子套件都在 C2」。
    - import-linter 2.16 實測：`forbidden` 與 `layers` 遇到子套件都涵蓋底下所有子模組；`layers` 也接受 `intent.fast_path` 這種點號名稱。
 4. **只搬檔、不改行為**（比照 0030 第 4、6 條）：函式名稱、內容、執行順序都不變，也不留舊路徑的同名轉出。
-   - 23 處以上跨子套件使用底線名稱（`proc._run`、`lexicon._compact`…）這輪不改名，另見[私有名稱盤點](../plans/active/2026-12-13-private-names-inventory.md)（Q9）。
+   - 23 處以上跨子套件使用底線名稱（`proc._run`、`lexicon._compact`…）這輪不改名，另見私有名稱盤點（Q9）。
    - `intent → macos` 的既有邊不拆（Q6）。
 5. **tests、desktop、scripts 一起分類**：tests 依受測對象分子資料夾，名稱對齊 router 子套件；層級 marker 改看 `tests/` 底下第一層目錄。`desktop/main/windows/`、`desktop/test/{lint,motion,engine,app}/`、`scripts/ui/` 也照這個原則分。
 

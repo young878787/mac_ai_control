@@ -164,6 +164,6 @@ flowchart TD
 ## 結構債（記錄現況，不在任何計畫內處理）
 
 - **`LOCAL_TOOLS` 靠 import 副作用登錄**：`local_actions` 載入時登錄，會呼叫 `run_tool` 的 `pipeline`、`slow_path` 都在頂層 import 它（`tests/runtime/test_import_footprint.py` 檢查）。
-- **跨套件用私有名稱**：分成子套件後，有 43 個底線開頭的名稱（27 組「使用端模組 → 定義端模組」）被別的子套件 import，例如 `proc._run`、`lexicon._compact`、`actions._dispatch`、`prefs_db._db_call`、`llm_client._llm`；同套件內另有 `front_tools` 用 `music_tools` 的 `_background_control`、`_control_op`、`_record_control`。搬移時沒有改名（[0030](../decisions/0030-router-feature-modules.md)），清單與之後的處理見[私有名稱盤點](../plans/active/2026-12-13-private-names-inventory.md)。
+- **跨套件用私有名稱**：分成子套件後，有 43 個底線開頭的名稱（27 組「使用端模組 → 定義端模組」）被別的子套件 import，例如 `proc._run`、`lexicon._compact`、`actions._dispatch`、`prefs_db._db_call`、`llm_client._llm`；同套件內另有 `front_tools` 用 `music_tools` 的 `_background_control`、`_control_op`、`_record_control`。搬移時沒有改名（[0030](../decisions/0030-router-feature-modules.md)），清單與之後的處理見私有名稱盤點。
 - **`slow_path` 職責過多**（681 行，上限 800）：本機規劃、`validate_calls`（本機與 Agent 兩種模式，以有沒有傳 `schemas` 切換）、雲端分線、前景 Chat（`chat_lane`、`narration_text`）與背景 Agent 實作（`agent_plan`、`agent_preflight`、`agent_fallback`、`agent_execute`）都在這裡；`task_runner` 只為了 Agent 實作而依賴它。拆分要新增模組，另開計畫（2026-12-13 盤點）。
 - **工具轉交 pipeline 靠字典協定**：工具設 `ctx.escalate`（`kind`＝`chat`／`slow`，沒有 `kind` 是本機 0 筆），由 `pipeline._escalate_to_llm` 依字串分派（2026-12-13 盤點）。
