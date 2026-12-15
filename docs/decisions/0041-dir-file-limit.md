@@ -2,7 +2,7 @@
 
 - 狀態：採用（修改 [0026](0026-import-linter.md) 的 C2、C3（改成套件分層）、[0028](0028-file-line-limit.md)（同一支腳本多一項檢查）、[0030](0030-router-feature-modules.md)（模組位置改到子套件））
 - 日期：2026-12-13
-- 來源：[目錄上限計畫](../plans/active/2026-12-13-dir-file-limit.md) §1～§3、§8；使用者 2026-12-13 的決定（Q1～Q9）
+- 來源：[目錄上限計畫](../plans/completed/2026-12-13-dir-file-limit.md) §1～§3、§8；使用者 2026-12-13 的決定（Q1～Q9）
 
 ## 背景
 

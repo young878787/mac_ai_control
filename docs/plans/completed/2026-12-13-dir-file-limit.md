@@ -1,7 +1,8 @@
 # 單一資料夾程式檔上限 9：新增檢查，並依用途把 router 等資料夾分成子套件
 
 - 日期：2026-12-13
-- 狀態：**實作中**。決定全部確認（2026-12-13，Q1～Q9，見 §8）
+- 狀態：**已結案**（2026-12-15）。P0～P7 與 Q7 全部完成並推送（`refactor/dir-file-limit`，最後一個 commit `a648f89`）；決定見 [ADR 0041](../../decisions/0041-dir-file-limit.md)。R2、H1 兩項需要使用者在場的實機驗收**沒有執行**，結案時照使用者要求直接結案，見 §10
+- 決定：全部確認（2026-12-13，Q1～Q9，見 §8）
 - 分支：`refactor/dir-file-limit`，從 `feat/v1-chat-agent` 開出、延續其改動（使用者 2026-12-13 開工時指定，取代 Q7 的「繼續在 `feat/v1-chat-agent`」）
 - 範圍：
   - 新增結構檢查。
@@ -17,7 +18,7 @@
     - 跑驗收、commit、push
 
   詳見 §4.1。
-- 與整理計畫的先後（Q7）：死碼先不處理，先做這一輪搬檔。搬完後，同步進行中的 [整理計畫](2026-12-13-docs-and-dead-code-cleanup.md) 裡失效的檔案連結。
+- 與整理計畫的先後（Q7）：死碼先不處理，先做這一輪搬檔。搬完後，同步進行中的 [整理計畫](../active/2026-12-13-docs-and-dead-code-cleanup.md) 裡失效的檔案連結。
 - **不改行為**：函式名稱、內容、執行順序都不變，只搬位置、改 import（比照 [0030](../../decisions/0030-router-feature-modules.md) 第 4、6 條，不留轉出用的同名別名）。
 - 會修改的決定：
   - [0026](../../decisions/0026-import-linter.md)：契約形狀，C2＋C3 改成套件分層（Q5）。
@@ -307,7 +308,7 @@ A1～A8 每個階段都跑；A11 在 P1～P3 也跑。
 
 - 決定：[0026](../../decisions/0026-import-linter.md)、[0028](../../decisions/0028-file-line-limit.md)、[0029](../../decisions/0029-deps-converge.md)、[0030](../../decisions/0030-router-feature-modules.md)、[0031](../../decisions/0031-adr-rationale-only.md)
 - 結構：[module-deps.md](../../flows/module-deps.md)、[ARCHITECTURE.md](../../../ARCHITECTURE.md)
-- 進行中：[2026-12-13-docs-and-dead-code-cleanup.md](2026-12-13-docs-and-dead-code-cleanup.md)
+- 進行中：[2026-12-13-docs-and-dead-code-cleanup.md](../active/2026-12-13-docs-and-dead-code-cleanup.md)
 
 ## 8. 決定
 
@@ -351,3 +352,15 @@ P0 基線（2026-12-13，`refactor/dir-file-limit` 開分支時，HEAD 5c41d2d�
 - A11：模組 46、往上依賴 0、函式內 import 0、私有名稱 43（27 對）。
 - A14：bench／scripts／main.py 共 18 檔、105 個 import 與路徑字串，0 個解析不到。
 - R1：6 句（打開小算盤、音量調到30、找一下 report.pdf、播放周杰倫的晴天、今天台北天氣如何、打開 Safari 然後音量調到50）全部 Fast，工具與參數存於 scratchpad 的 `p0/r1.json`；本機 LLM 被換成丟例外、雲端關閉。
+
+## 10. 結案紀錄（2026-12-15）
+
+- 結果：router 分成 10 個子套件；`tests/`、`desktop/`、`scripts/` 超標資料夾已分類；`check_file_lines.py` 加上單一資料夾 9 個程式檔的檢查（ADR 0041、AGENTS 紅線 19）。目前沒有資料夾超過上限。
+- 已實際執行（結案時在最新 commit 上）：`pytest` 4176 passed、6 skipped、1 error（`test_xasr_server.py::test_unknown_http_path_is_404`，P0 基線就有）；`lint-imports` 6 條 KEPT；`ruff`、`ast-grep test`／`scan`、`check_file_lines.py`、`npm run lint`、`typecheck` 都是 0 違規；`node --test` 348 全過；R1 全新行程冒煙與 P0 逐字相同。
+- 沒有執行：
+  - R2（`python main.py` 啟動到待命）：沒有做。
+  - H1（`npm start` 桌面 App 啟動）：沒有做。
+  - 麥克風語音實機沒有自動測試，沒有驗證。
+  - 這三項若之後發現搬檔造成問題，從 `75b6142`（P5）、`6982d17`（P6）等階段 commit 回退或修補。
+- 已知小事：A7 的 Fast Path p95 量到 0.098～0.099，門檻是基線 0.098，判斷為量測雜訊。
+- 後續：[私有名稱盤點](../active/2026-12-13-private-names-inventory.md)（Q9）等使用者確認後再開始；整理計畫的路徑與行號已同步（Q7）。

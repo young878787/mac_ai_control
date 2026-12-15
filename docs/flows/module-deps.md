@@ -47,7 +47,7 @@ flowchart TD
 
 ## router 套件分層（C2、C3）
 
-`router/` 依用途分成 10 個子套件，根目錄只留編排的 3 個模組（2026-12-13，[目錄上限計畫](../plans/active/2026-12-13-dir-file-limit.md)）。C2 以套件分層，子套件包含底下所有模組；只能往下 import，同一列用 `｜` 分隔的彼此互不 import：
+`router/` 依用途分成 10 個子套件，根目錄只留編排的 3 個模組（2026-12-13，[目錄上限計畫](../plans/completed/2026-12-13-dir-file-limit.md)）。C2 以套件分層，子套件包含底下所有模組；只能往下 import，同一列用 `｜` 分隔的彼此互不 import：
 
 `pipeline` > `task_runner` > `slow_path` > `local_tools` > `exec` > `background` > `chat` > `llm`｜`web`｜`state` > `intent` > `macos` > `text`
 
