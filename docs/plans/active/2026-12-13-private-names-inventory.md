@@ -1,7 +1,7 @@
 # 跨套件私有名稱盤點（待回頭處理）
 
 - 日期：2026-12-13
-- 狀態：**待盤點**。排在 [目錄上限計畫](../completed/2026-12-13-dir-file-limit.md) 完成之後；開始前要先向使用者確認。
+- 狀態：**盤點完成，等使用者決定**（2026-12-15，在 eb5059f 上盤點）。目錄上限計畫已[結案](../completed/2026-12-13-dir-file-limit.md)；§5 的「使用者決定」欄還是空的，決定前不改任何程式。
 - 來源：目錄上限計畫 §3.2 的流程檢查與 Q9（使用者 2026-12-13 決定：搬檔那一輪只記錄、不改名，另寫這份之後回頭盤點）。
 - 執行方式：與目錄上限計畫相同。
   - 蒐集交給 **Haiku subagent**。
@@ -113,14 +113,54 @@ router 分成子套件後，有 23 條 import 跨子套件使用底線開頭的�
 
 ## 5. 盤點結果
 
-（尚未開始。格式：）
+在 eb5059f 上，用附錄 A 的腳本重跑：`modules 46  upward 0  func_imports 0  private 43`，與搬檔時相同（27 對模組）。套件內的 4 對另外有：`actions → exec_context`、`front_tools → music_tools`、`query_intent → domain`、`normalize → lexicon`。
 
-| 名稱 | 定義 | 使用處（數） | 測試 patch（數、寫法） | 規則／紅線／ADR | 用途摘要 | 風險 | 建議 | 使用者決定 |
+數字欄的算法：「產品」是 `mac_ai/` 裡有該名稱的檔案數（不含定義檔，不含同名不同物）；「測試」是 `tests`、`bench`、`scripts` 的行數；「規則」是 `rules`、`rule-tests`、`.importlinter` 的行數；「文件」是 AGENTS、ARCHITECTURE、README、`docs/`（不含 plans）的檔案數。
+
+| 名稱 | 定義 | 產品 | 測試（patch 寫法） | 規則 | 文件 | 用途摘要 | 風險 | 建議 |
 |---|---|---|---|---|---|---|---|---|
+| `_compact` | `text/lexicon.py:93` | 7 | 3（0 個 patch；`conftest.py:262` 與 `test_domain.py` 直接呼叫） | 0 | 2 | 去掉空白、底線、連字號並轉小寫，所有比對前的正規化 | 高 | 改公開名稱 |
+| `_alt` | `lexicon.py:76` | 5 | 0 | 0 | 0 | 詞串轉成正規式交替式（長詞在前） | 高 | 改公開名稱 |
+| `_OPEN`、`_QUIT`、`_VERB`、`_LONG_VERB`、`_FILLERS` | `lexicon.py:81-84,73` | 3、1、1、2、1 | 0 | 0 | 0 | 由詞庫組出的動詞、贅詞正規式片段；`fast_path`、`query_intent`、`slow_path`、`normalize` 用 | 高 | 改公開名稱 |
+| `_alias_index` | `lexicon.py:132` | 1（`slow_path`） | 0 | 0 | 0 | 回傳 `{_compact(別名): App}` | 低 | 改公開名稱 |
+| `_REALTIME_RE`（套件內） | `intent/domain.py:34` | 1（`query_intent`） | 0 | 0 | 0 | 即時性詞彙的正規式 | 低 | 改公開名稱 |
+| `_run` | `macos/proc.py:6` | 9 | 25（6 行是模組屬性 patch，0 個字串路徑） | 23 | 8 | 全專案唯一的外部指令入口，回傳 `(ok, text)` | 中 | 改公開名稱，與規則、`dry_run` 同一個階段改（見下） |
+| `_dispatch` | `exec/actions.py:33` | 2 | 3（1 個模組屬性 patch） | 0 | 5 | 分派工具呼叫並維護 `ExecContext` | 中 | 改公開名稱 |
+| `_FAIL_PREFIXES` | `exec/exec_context.py:11` | 4（含套件內 `actions`） | 0 | 0 | 1 | 失敗前綴 tuple，決定結果 status（紅線 11） | 中 | 改公開名稱 |
+| `_skipped` | `exec_context.py:90` | 2（含套件內 `actions`） | 0 | 0 | 1 | 回傳「⏭️ 略過…：前一步失敗」 | 中 | 改公開名稱 |
+| `_db_call` | `state/prefs_db.py:16` | 3 | 0 | 0 | 3 | DB 呼叫包裝：`sqlite3.Error` 時記 `db_error` 並回 `None` | 低 | 改公開名稱 |
+| `_now` | `prefs_db.py:12` | 3（全部 `prefs_db._now()`，模組屬性） | 6（5 行字串屬性 patch，5 檔） | 0 | 2 | 可注入的時間函式 | 低 | 維持現狀，列為正式例外（0030 第 3 條） |
+| `_rng` | `prefs_db.py:13` | 1 | 2（1 個字串屬性 patch） | 0 | 2 | 可注入的亂數產生器 | 低 | 維持現狀，列為正式例外（同上） |
+| `_llm` | `llm/llm_client.py:65` | 2 | 4（0 個 patch，測試換的是 `_chat`） | 8 | 5 | 所有 LLM 呼叫的唯一入口（紅線 2） | 低 | 維持現狀，列為正式例外：規則與紅線寫死這個名稱，改名沒有維護上的好處 |
+| `_control_op`、`_background_control`、`_record_control`（套件內） | `local_tools/music_tools.py:163,168,346` | 各 1（`front_tools`） | 0 | 0 | 1、5、5 | 播放控制的操作名稱、背景控制、事件記錄 | 低 | 改公開名稱 |
+
+（使用者決定：全部尚未決定。）
+
+### 5.0 要注意的相依
+
+- **`_run` 與 `dry_run`**：[dry_run.py:96](../../../tests/support/dry_run.py#L96) 掃 `sys.modules`，只替換 `mod.__dict__.get("_run") is proc._run` 的模組，[test_dry_run.py](../../../tests/unit/exec/test_dry_run.py) 也依賴它。改名時這一行要同步，否則 dry-run 會靜默找不到目標、**真的呼叫外部指令**。改完要用 dry-run 測試確認替換有生效（不是只看測試通過）。
+- **`_run` 與規則**：`rules/subprocess-needs-timeout.yml`、`hot-path-no-io.yml`、`no-sleep-in-router.yml` 與對應 rule-tests、快照寫死這個名稱（23 行）。放寬規則不行，只能同步改名並重生快照。`subprocess-needs-timeout` 的 regex 有個 `actions` 分支，產品程式沒有對應，改名時順便確認要不要留。
+- **`_dispatch` 的 patch**：[test_completeness.py:86](../../../tests/unit/stt/test_completeness.py#L86) patch 的是 `actions._dispatch` 這個模組屬性，`find_tools`、`front_tools` 是 `from … import _dispatch`，綁的是匯入當下的函式，所以這個 patch 不影響它們。該測試的目的是「分類不執行動作」（`classify` 本來就不呼叫 `_dispatch`），所以目前不會出錯，但改名時 patch 的字串要一起改。
+- **`lexicon` 的 `_alt`、`_compact` 改名**：`compact`、`alt` 是很短的名稱，改公開名稱時要先確認使用端沒有同名的區域變數，並跑 `test_completeness.py`、`test_endpoint.py`（紅線 3）與 Fast Path 的 p95 基準。
+- **強制檢查**：試過 ruff 0.17.6 的 `PLC2701`（`--preview`）。它只抓「從另一個第一方套件 import 私有名稱」，對 `mac_ai` 內部跑 `mac_ai/router` 結果是 0 筆（實測），不能用。要擋新增的跨套件私有名稱，只能自寫 ast-grep 規則或測試，是否做由使用者決定（§4.3）。
 
 ### 5.1 審查紀錄
 
-（主代理逐次記錄：subagent 交回的時間、與重跑結果不一致的項目、抽查結果、修正內容。）
+- 2026-12-15：Haiku subagent（唯讀）交回 20 個名稱的清單。
+- 主代理用 `git grep -w`（腳本在 scratchpad）與附錄 A 的腳本獨立重跑，與 subagent 逐項對數字：
+  - 一致：測試、規則、文件三欄全部一致。
+  - 產品程式檔數有三處原始值不同，原因都是 `-w` 會抓到非引用，subagent 已排除，我確認過：
+    - `_run`：raw 13 檔，其中 4 檔是 `self._run` 方法（`db/__init__.py`、`web/youtube_client.py`、`ui_bus.py`、`stt/xasr_server.py`），排除後 9。
+    - `_compact`：raw 8，多的 1 檔是 migration 的 SQL 註解，排除後 7。
+    - `_dispatch`：raw 3，多的 1 檔是 `exec/__init__.py` 的 docstring，排除後 2。
+- 抽查：
+  - 讀原始碼確認 `_run`、`_FAIL_PREFIXES`、`_control_op`、`_background_control`、`_alias_index` 的定義與用途描述正確。
+  - 讀原始碼確認 `slow_path` 的 `_compact` 用法、`front_tools` 對 `_dispatch`／`_record_control` 的使用。
+  - 讀 [dry_run.py:96](../../../tests/support/dry_run.py#L96) 與 [test_completeness.py:86](../../../tests/unit/stt/test_completeness.py#L86)，確認 subagent 標為「推論」的兩項相依屬實（讀程式碼確認，沒有改名實驗）。
+- 與 §3 初判不同：
+  - `_alias_index`、`_REALTIME_RE`、`_control_op` 等只有 1 個使用端、0 測試、0 規則，風險降為低。
+  - `_db_call` 沒有被測試 patch，與 `_now`、`_rng` 不同組，可以直接改名。
+  - `_llm` 的測試不 patch 它（換的是 `_chat`），維持現狀的理由是「規則與紅線寫死」。
 
 ## 附錄 A：重跑分析的方法
 
