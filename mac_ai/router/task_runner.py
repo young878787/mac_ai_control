@@ -3,11 +3,15 @@
 以及把 ThinAgentFSM 與 Hook 接到 slow_path 的實作（含 front_action 的前景視窗漂移檢查）。
 提議（計畫 2026-12-15-chat-agent-handoff §3.4）：任務停在 AWAITING 時放掉 AgentPool 的位置、記成待確認的提議（同時最多一個，新的取代舊的）；
 pipeline 每句開頭 take_proposal()，肯定就 approve()（重新排進 AgentPool，期限從核准起算），否則 decline()；逾時 PROPOSAL_TTL_S 由旁白執行緒作廢。
+動作帳（計畫 2026-12-15-chat-agent-handoff §3.5 W-2、X-1）：前景每句做完的動作、任務每一步成功的動作都記下（下令順序、做完順序、誰做的）；
+任務每一步執行前查帳：建立（或核准）後前景做過同一個動作 → 不重做；比它晚下的指令做了相反動作 → 不做，以後下的為準。
 threaded=False（測試的 ManualRunner）不起執行緒：step() 讓每個進行中的任務推進一次、narrate() 講一輪旁白。"""
 import contextlib
+import itertools
 import threading
 import time
-from typing import Callable, Dict, FrozenSet, Iterator, List, Optional
+from collections import deque
+from typing import Callable, Deque, Dict, FrozenSet, Iterator, List, Optional, Tuple
 
 from mac_ai import config
 from mac_ai.router import slow_path
@@ -19,6 +23,9 @@ from mac_ai.router.macos.proc import _run
 RESOURCES = ("apps", "browser", "screen", "system")
 SAFETY_PRIORITY, FRONT_PRIORITY, NARRATE_PRIORITY = 0, 1, 90
 NARRATE_POLL_S = 0.2  # 旁白執行緒多久看一次（promises.poll＋narrator.tick）
+ACT_LOG_SIZE = 64  # 動作帳只留最近的（任務期限 90 秒內的動作遠少於這個數）
+
+Act = Tuple[int, int, Optional[int], str, dict]  # (下令順序, 做完順序, 任務 id（前景是 None）, 工具, 參數)
 
 Emit = Callable[[dict], None]
 
@@ -71,6 +78,8 @@ class TaskRunner:
         self._fg_cond = threading.Condition()
         self._stopping = threading.Event()
         self._proposal: Optional[tasks.Task] = None  # 等點頭的提議（AWAITING）
+        self._seq = itertools.count(1)
+        self._acts: Deque[Act] = deque(maxlen=ACT_LOG_SIZE)
         self._narrate_thread: Optional[threading.Thread] = None
         if threaded:
             self._narrate_thread = threading.Thread(target=self._narrate_loop, name="narrator", daemon=True)
@@ -89,6 +98,29 @@ class TaskRunner:
             with self._fg_cond:
                 self._fg -= 1
                 self._fg_cond.notify_all()
+
+    def note_foreground(self, calls) -> None:
+        """前景這一句做完：成功的動作記進動作帳（下令與做完都算這一刻）"""
+        with self._lock:
+            for name, args, ok in calls:
+                if ok and name != "chat_reply":
+                    n = next(self._seq)
+                    self._acts.append((n, n, None, name, dict(args)))
+
+    def _check_act(self, task: tasks.Task, name: str, args: dict) -> Optional[str]:
+        """任務這一步執行前查帳（新的先看）：比它晚下的指令（前景或別的任務）做了相反動作 → changed_fact；
+        它建立（或核准）後前景做過同一個動作 → done_fact（別的任務做同一件事不算：那是各自的請求）"""
+        mine = task.extra.get("issued", 0)
+        with self._lock:
+            acts = list(self._acts)
+        for issued, done, owner, n, a in reversed(acts):
+            if owner == task.id:
+                continue
+            if issued > mine and agent.opposite_action((n, a), (name, args)):
+                return agent.changed_fact(name, args)
+            if owner is None and done > mine and agent.same_action((n, a), (name, args)):
+                return agent.done_fact(name, args)
+        return None
 
     @property
     def foreground_busy(self) -> bool:
@@ -120,8 +152,10 @@ class TaskRunner:
         task.extra["origin"] = origin  # slow_path 的 agent_* 只看 info
         task.extra["launch"] = dict(info, front_app=front_app)  # 第一關之後才到的提議另建任務時沿用
         task.extra["ctx"] = ExecContext(utterance=intent)
+        task.extra["issued"] = next(self._seq)  # 下令順序（動作帳比先後）
         agent.ThinAgentFSM(task, self.tm, plan=lambda t, r: self._plan(t.extra, r), preflight=lambda t, c: self._preflight(t.extra, c),
-                           execute=self._run_step, fallback=lambda t: self._fallback(t.extra), locks=self.locks, web=info["web"])
+                           execute=self._run_step, fallback=lambda t: self._fallback(t.extra), locks=self.locks, skip=self._check_act,
+                           web=info["web"])
         self._enqueue(task)
         return task
 
@@ -167,6 +201,7 @@ class TaskRunner:
         with self._lock:
             start = len(self._running) < self.max_concurrent
             (self._running if start else self._queued).append(task)
+        task.extra["issued"] = next(self._seq)  # 核准才算下令
         fsm.approve(queued=not start)
         if start:
             self._start(task)
@@ -189,7 +224,11 @@ class TaskRunner:
         """任務自己的 ExecContext：每一步重設「這一步」的狀態（前景每步重讀，視窗漂移才看得到）"""
         ctx: ExecContext = task.extra["ctx"]
         ctx.step, ctx.results, ctx.status, ctx.escalate, ctx.front_loaded = {"route": "cloud"}, [], None, None, False  # 雲端規劃的步驟（看畫面走雲端視覺）
-        return self._execute(ctx, name, args)
+        ok, result = self._execute(ctx, name, args)
+        if ok:
+            with self._lock:
+                self._acts.append((task.extra.get("issued", 0), next(self._seq), task.id, name, dict(args)))
+        return ok, result
 
     def _start(self, task: tasks.Task) -> None:
         task.extra["started_t"] = self.clock()  # 期限從開始執行起算（排隊的時間不算）

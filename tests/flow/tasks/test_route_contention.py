@@ -15,7 +15,6 @@ DIM = tc("adjust_screen_brightness", {"direction": "down", "steps": 3})
 NOTES = tc("control_mac_app", {"app_name": "Notes", "action": "open"})
 
 
-@pytest.mark.xfail(strict=True, reason="2026-12-16 W-1：跨句沒有去重，規劃中又說一次會再建一個任務")
 def test_w1_same_request_while_planning_does_not_launch_twice(cloud, silent, ran, runner):
     cloud.reply = Script(agent=[[DIM], [DIM]], chat=["交給本座", "還在弄啦", "調暗了"])
     r.process_voice_command(BRIGHT)
@@ -27,7 +26,6 @@ def test_w1_same_request_while_planning_does_not_launch_twice(cloud, silent, ran
     invariants.check(runner.timeline)
 
 
-@pytest.mark.xfail(strict=True, reason="2026-12-16 W-2：背景執行前不看前景剛做過什麼，同一個動作做兩次")
 def test_w2_step_already_done_by_the_foreground_is_skipped(cloud, silent, ran, runner):
     cloud.reply = Script(agent=[[NOTES]], chat=["交給本座", "開好了"])
     r.process_voice_command(BRIGHT)
@@ -39,7 +37,6 @@ def test_w2_step_already_done_by_the_foreground_is_skipped(cloud, silent, ran, r
     invariants.check(runner.timeline)
 
 
-@pytest.mark.xfail(strict=True, reason="2026-12-16 W-3／S-1：origin=chat 的任務排出步驟前看不到，好了沒會走一般路由、再啟動一個任務")
 def test_w3_status_while_a_quiet_task_is_still_planning(cloud, silent, ran, runner):
     cloud.reply = script = Script(agent=[[]], chat=["哼，讀書喔", "還在看要不要動手啦"])
     r.process_voice_command(QUIET)
@@ -52,3 +49,25 @@ def test_w3_status_while_a_quiet_task_is_still_planning(cloud, silent, ran, runn
     runner.finish()
     assert len(script.bodies["agent"]) == 1
     invariants.check(runner.timeline)
+
+
+def test_cancel_words_quietly_cancel_a_planning_quiet_task_and_chat_as_usual(cloud, silent, ran, runner):
+    cloud.reply = script = Script(agent=[[]], chat=["哼，讀書喔", "好啦不弄了"])
+    r.process_voice_command(QUIET)
+    out = r.process_voice_command("算了")
+    (step,) = out["steps"]
+    assert step["kind"] == "slow" and "task_control" not in step and out["replies"] == ["好啦不弄了"]
+    runner.finish()
+    first = runner.timeline.tasks[1]
+    assert first.state == "cancelled" and ran == [] and runner.of("narration") == []
+    assert len(script.bodies["agent"]) == 1  # 被取消的還沒規劃；只有「算了」那句照原路啟動的任務規劃
+    assert [e for e in runner.of("task") if e["task_id"] == first.id] == []  # 一直看不到：不送 UI
+
+
+def test_w1_repeating_a_finished_request_launches_a_new_task(cloud, silent, ran, runner):
+    cloud.reply = Script(agent=[[DIM], [DIM]], chat=["交給本座", "調暗了", "又要調啊", "再暗一點了"])
+    r.process_voice_command(BRIGHT)
+    runner.finish()
+    r.process_voice_command(BRIGHT)  # 上一個已經做完：是新的請求
+    runner.finish()
+    assert len(runner.timeline.tasks) == 2 and ran.names == ["adjust_screen_brightness"] * 2

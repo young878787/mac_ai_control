@@ -173,6 +173,8 @@ def test_s21_s31_cancel_words_without_a_visible_task_go_the_usual_way(cloud, cha
     out = r.process_voice_command("算了")
     (step,) = out["steps"]
     assert step["kind"] == "slow" and "task_control" not in step and out["replies"] == ["哼，算了就算了"]
+    if launch:  # 規劃中的靜默任務被靜默取消（計畫 2026-12-15-chat-agent-handoff W-3）
+        assert runner.tasks[0].cancel_requested
 
 
 def test_status_fallback_is_the_board_when_chat_fails(cloud, silent, ran, runner):

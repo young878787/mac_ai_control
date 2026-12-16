@@ -125,7 +125,7 @@ def _task_control(text: str, step: dict, ctx: ExecContext, runner: task_runner.T
     """任務控制（計畫 §2.2）：status → Chat 照看板實際狀態說；cancel → 取消最新的進行中任務（下一次 tick 前生效，做完的不復原）→ Chat 應一聲。
     不呼叫 Agent、不執行任何電腦操作"""
     intent = step["task_control"] = task_intent(text)
-    board = runner.tm.board()
+    board = runner.tm.board(quiet=intent == "status")  # 好了沒也照實說規劃中的靜默任務（W-3）
     if intent == "cancel":
         task = runner.tm.active()[-1]
         runner.tm.cancel(task.id)
@@ -180,9 +180,13 @@ def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
         if approve:
             segments.append(("approve", [clause], None))
             continue
-        if runner is not None and len(clauses) == 1 and task_intent(clause) and runner.tm.active():  # 有進行中的任務才算（§2.2）
+        control = task_intent(clause) if runner is not None and len(clauses) == 1 else None
+        if control and runner.tm.active(quiet=control == "status"):  # 有進行中的任務才算（§2.2）；好了沒連規劃中的靜默任務也算（W-3）
             segments.append(("task", [clause], None))
             continue
+        if control == "cancel":  # 只有規劃中的靜默任務：靜默取消，這一句照原路走（計畫 2026-12-15-chat-agent-handoff §3.5）
+            for task in runner.tm.active(quiet=True):
+                runner.tm.cancel(task.id)
         if pending_source and len(clauses) == 1 and sources.is_yes(clause):
             run = Match([("open_source", {"url": pending_source})], note="打開上一個回答的來源")  # match() 看不到待決狀態，所以不在 Fast Path 規則裡
         elif pending_weather and len(clauses) == 1 and (city := parse_city_reply(clause)):  # 冷啟動問的是「你住哪裡」：回答當成居住地（C1）
@@ -202,6 +206,7 @@ def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
 
     ctx = ExecContext(misheard=misheard, normalized=stt_text, runner=runner)
     steps = []
+    noted = 0
     for kind, texts, run in segments:
         text = "，".join(texts)
         step_start = time.perf_counter()
@@ -237,6 +242,9 @@ def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
             for log in logs:
                 print(f"   {log}")
         step["status"] = _step_status(ctx)
+        if runner is not None:
+            runner.note_foreground(ctx.calls[noted:])  # 動作帳（W-2、X-1）：每一段做完就記，下一段啟動的任務才排在它後面
+            noted = len(ctx.calls)
         if kind == "fast" and run.query is not None and step["status"] == "ok" and "escalated" not in step:
             record_explicit_search(run.query, ctx)  # 明說範圍的找／搜尋記常搜名詞（0 筆、失敗、轉交的不記）
         step["logs"] = logs

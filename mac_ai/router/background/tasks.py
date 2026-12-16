@@ -4,6 +4,7 @@ TaskManager.transition 是唯一能改任務狀態的地方：先更新看板，
 執行緒：AgentPool、旁白、前景都會碰同一個 TaskManager，狀態都在鎖內改；Hook 在鎖外執行（Hook 可以再呼叫 transition）。"""
 import itertools
 import json
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -25,6 +26,10 @@ _NEXT: Dict[str, FrozenSet[str]] = {
 SALIENCE = {"created": 0.1, "planned": 0.2, "step": 0.2, "queued": 0.3, "slow": 0.6, "step_failed": 0.8, "preflight_rejected": 0.8,
             "replanning": 0.2, "awaiting": 0.2, "approved": 0.2}  # 沒列到的（終態）＝1.0（旁白門檻 0.5，§5）
 _MEMORY_STATUS = {"succeeded": "ok", "failed": "failed", "cancelled": "cancelled"}
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[\W_]+", "", text).casefold()
 
 
 class IllegalTransition(Exception):
@@ -172,17 +177,26 @@ class TaskManager:
         with self._lock:
             return self._tasks.get(task_id)
 
-    def active(self) -> List[Task]:
-        """還沒結束、而且看得到的任務（origin=chat 要排出步驟後才算），舊→新；任務控制（好了沒、算了）只看這些"""
+    def active(self, quiet: bool = False) -> List[Task]:
+        """還沒結束、而且看得到的任務（origin=chat 要排出步驟後才算），舊→新；任務控制（好了沒、算了）只看這些。
+        quiet：連還沒排出步驟的 origin=chat 任務（規劃中的靜默任務）也算（「好了沒」，計畫 2026-12-15-chat-agent-handoff W-3）"""
         with self._lock:
-            return [t for t in self._tasks.values() if not t.done and t.visible]
+            return [t for t in self._tasks.values() if not t.done and (t.visible or quiet)]
 
-    def board(self) -> List[dict]:
-        """即時看板快照（給 Chat 的 user 訊息與 UI）：{task_id, intent, state, step（shown_step）, elapsed_s}"""
+    def board(self, quiet: bool = False) -> List[dict]:
+        """即時看板快照（給 Chat 的 user 訊息與 UI）：{task_id, intent, state, step（shown_step）, elapsed_s}；
+        quiet：連規劃中的靜默任務也列（多一個 quiet＝True，看板句是「還在看要不要動手」）"""
         now = self.clock()
         with self._lock:
-            return [{"task_id": t.id, "intent": t.intent, "state": t.state, "step": shown_step(t.step, t.state), "elapsed_s": now - t.created_t}
-                    for t in self._tasks.values() if not t.done and t.visible]
+            return [{"task_id": t.id, "intent": t.intent, "state": t.state, "step": shown_step(t.step, t.state), "elapsed_s": now - t.created_t,
+                     **({} if t.visible else {"quiet": True})}
+                    for t in self._tasks.values() if not t.done and (t.visible or quiet)]
+
+    def same_request(self, intent: str) -> Optional[Task]:
+        """還沒結束、原句（去掉標點與空白、不分大小寫）相同的任務（去重，W-1）；含規劃中的靜默任務"""
+        want = _plain(intent)
+        with self._lock:
+            return next((t for t in self._tasks.values() if not t.done and _plain(t.intent) == want), None)
 
     def forget_done(self) -> None:
         """丟掉已結束的任務（記憶與 log 已經由 Hook 寫好）"""
@@ -258,9 +272,10 @@ class Promises:
 
 
 def memory_hook(store: Optional[memory.MemoryStore] = None) -> Hook:
-    """終態寫進工具／任務歷程軌道（origin=task），不寫 Chat 對話軌道；origin=chat 的 EMPTY 與作廢的提議（declined）不寫"""
+    """終態寫進工具／任務歷程軌道（origin=task），不寫 Chat 對話軌道；一直看不到的任務（origin=chat 沒排出步驟就結束：EMPTY、靜默取消）
+    與作廢的提議（declined）不寫"""
     def hook(event: TaskEvent, task: Task) -> None:
-        if event.state not in TERMINAL or event.kind == "declined" or (task.origin == "chat" and event.kind == "empty"):
+        if event.state not in TERMINAL or event.kind == "declined" or not task.visible:
             return
         (store or memory.STORE).add_action(task.intent, task.calls, fact_summary=task.fact,
                                            status=_MEMORY_STATUS[event.state], origin="task")

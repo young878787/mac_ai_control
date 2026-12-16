@@ -401,6 +401,11 @@ def launch_agent(lane: str, utterance: str, ctx: ExecContext, step: dict, guard:
     第一關已經沒排出步驟就另建提議任務（runner.launch_proposal）。
     採用的開場算這個任務的一則旁白（節流，也記成任務的 last_narration）。Agent 不能再用這一句 fastpath 用過的工具（blocked）"""
     runner = ctx.runner
+    dup = runner.tm.same_request(utterance)
+    if dup is not None:  # 同一件事還沒做完（W-1）：不建新任務，照看板說進度
+        step["task_id"], step["route"], step["duplicate"] = dup.id, "agent", True
+        board = runner.tm.board(quiet=True)
+        return chat_lane("status", utterance, ctx, step, TASK_STATUS_REPLY.format("、".join(f"「{b['intent']}」" for b in board)), board=board)
     front = front_context(ctx, used=False)
     origin = "agent" if lane == "opening" else "chat"
     task = runner.launch(utterance, origin, front_app=front.app if front else None, local_miss=local_miss, front=front_hint(ctx),

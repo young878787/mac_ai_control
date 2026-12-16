@@ -308,3 +308,34 @@ def test_step_finishing_after_the_task_was_failed_outside_is_recorded_without_tr
     rig.run()
     assert rig.fsm.done and rig.ran == [SAFARI] and rig.task.calls == [(*SAFARI, True)]
     assert [e.kind for e in rig.events][-1] == "failed"
+
+
+# ---------- 動作帳的比對（計畫 2026-12-15-chat-agent-handoff §3.5 W-2、X-1） ----------
+from mac_ai.router.background.agent import opposite_action, same_action  # noqa: E402
+
+QUIT = ("control_mac_app", {"app_name": "safari", "action": "quit"})
+
+
+@pytest.mark.parametrize("a, b, same, opposite", [
+    (SAFARI, ("control_mac_app", {"app_name": "safari", "action": "open"}), True, False),  # App 名稱不分大小寫
+    (SAFARI, QUIT, False, True),
+    (SAFARI, ("control_mac_app", {"app_name": "Notes", "action": "quit"}), False, False),  # 不同對象
+    (("dark_mode", {"action": "dark_mode_on"}), ("system_power_action", {"action": "dark_mode_on"}), True, False),  # Agent 與前景的深色模式
+    (("dark_mode", {"action": "dark_mode_on"}), ("system_power_action", {"action": "dark_mode_off"}), False, True),
+    (("set_system_volume", {"mute": True}), ("set_system_volume", {"mute": False}), False, True),
+    (VOL, ("set_system_volume", {"mute": True}), False, False),  # 音量大小不算相反
+    (("adjust_screen_brightness", {"direction": "up", "steps": 3}), ("adjust_screen_brightness", {"direction": "down", "steps": 1}), False, True),
+    (("adjust_screen_brightness", {"direction": "up", "steps": 3}), ("adjust_screen_brightness", {"direction": "up", "steps": 1}), False, False),
+    (SEARCH, SEARCH, True, False),
+])
+def test_same_and_opposite_actions(a, b, same, opposite):
+    assert same_action(a, b) is same and same_action(b, a) is same
+    assert opposite_action(a, b) is opposite and opposite_action(b, a) is opposite
+
+
+def test_skipped_steps_are_not_run_not_failures_and_the_rest_continues():
+    skip = {SAFARI[0] + "Safari": "打開了 Safari（剛剛已經做過，沒有重做）"}
+    rig = Rig([[SAFARI, VOL]], skip=lambda t, n, a: skip.get(n + str(a.get("app_name", "")))).run()
+    assert rig.ran == [VOL] and rig.task.kind == "succeeded"
+    assert [c[0] for c in rig.task.calls] == ["set_system_volume"]  # 略過的不進 calls
+    assert rig.task.fact == "打開了 Safari（剛剛已經做過，沒有重做）；把音量調到 30"

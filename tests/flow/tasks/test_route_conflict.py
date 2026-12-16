@@ -14,7 +14,6 @@ DIM = tc("adjust_screen_brightness", {"direction": "down", "steps": 3})
 VOL = tc("set_system_volume", {"level": 30})
 
 
-@pytest.mark.xfail(strict=True, reason="2026-12-16 X-1：相反動作沒有偵測，舊任務在使用者關掉之後又打開")
 def test_x1_later_foreground_quit_vetoes_the_older_open(cloud, silent, ran, runner):
     cloud.reply = Script(agent=[[tc("control_mac_app", {"app_name": "Safari", "action": "open"})]], chat=["交給本座", "沒開成"])
     r.process_voice_command(BRIGHT)
@@ -27,7 +26,6 @@ def test_x1_later_foreground_quit_vetoes_the_older_open(cloud, silent, ran, runn
     invariants.check(runner.timeline)
 
 
-@pytest.mark.xfail(strict=True, reason="2026-12-16 X-1：兩個任務的相反動作，先建立的那個晚執行時會推翻後建立的")
 def test_x2_older_task_mute_after_newer_unmute_is_vetoed(cloud, ran, runner):
     cloud.reply = Script(agent=[[tc("set_system_volume", {"mute": True})], [tc("set_system_volume", {"mute": False})]])
     a = runner.launch("把聲音關掉")
@@ -53,3 +51,16 @@ def test_x4_cancel_during_a_step_finishes_that_step_and_skips_the_next(cloud, si
     assert [e["fact"] for e in runner.of("task") if e["state"] == "cancelled"] == ["把螢幕調暗了"]
     assert runner.of("narration") == [] and len(script.bodies["chat"]) == 2  # 開場＋前景 cancelled，終態旁白 0 則
     invariants.check(runner.timeline)
+
+
+def test_newer_task_still_runs_after_an_older_opposite_action(cloud, ran, runner):
+    cloud.reply = Script(agent=[[tc("set_system_volume", {"mute": False})], [tc("set_system_volume", {"mute": True})]])
+    b = runner.launch("把靜音解除")  # 先下的
+    a = runner.launch("把聲音關掉")  # 後下的
+    b.extra["fsm"].tick()
+    b.extra["fsm"].tick()  # 先下的先做：解除靜音
+    a.extra["fsm"].tick()
+    a.extra["fsm"].tick()  # 後下的照做：以後下的為準
+    runner.finish()
+    assert ran == [("set_system_volume", {"mute": False}), ("set_system_volume", {"mute": True})]
+    assert a.kind == b.kind == "succeeded"

@@ -137,7 +137,9 @@ def board_lines(board: Sequence[dict]) -> List[str]:
     for b in board:
         intent, secs = _safe(b["intent"]), int(b.get("elapsed_s") or 0)
         step = b.get("step")
-        if b.get("state") == "awaiting":
+        if b.get("quiet"):
+            out.append(f"現在背景裡，「{intent}」那件事還在看要不要動手，已經過了 {secs} 秒。")
+        elif b.get("state") == "awaiting":
             out.append(f"現在背景裡，「{intent}」那件事排好了，等使用者點頭。")
         elif b.get("state") == "queued":
             out.append(f"現在背景裡，「{intent}」那件事還在排隊，已經過了 {secs} 秒。")

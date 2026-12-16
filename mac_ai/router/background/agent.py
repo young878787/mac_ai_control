@@ -85,6 +85,46 @@ def plan_fact(calls: List[Call]) -> str:
     return "、".join(_PLAN_WORDS.get(n) or describe(n, a, True).replace("了", "", 1).strip() for n, a in calls)
 
 
+def _same_key(name: str, args: dict) -> tuple:
+    """同一個動作的比對鍵：深色模式不論是 Agent 的 dark_mode 還是前景的 system_power_action 都算同一個；App 名稱不分大小寫"""
+    if name in ("dark_mode", "system_power_action") and str((args or {}).get("action", "")).startswith("dark_mode"):
+        name = "dark_mode"
+    return (name, tuple(sorted((k, str(v).casefold()) for k, v in (args or {}).items())))
+
+
+def _polarity(name: str, args: dict) -> Optional[Tuple[tuple, bool]]:
+    """有相反動作的工具：(對象, 方向)。開／關 App、深／淺色、靜音／解除、亮度上／下（計畫 2026-12-15-chat-agent-handoff §3.5 X-1）"""
+    a = args or {}
+    if name == "control_mac_app" and a.get("action") in ("open", "quit"):
+        return ("app", str(a.get("app_name", "")).casefold()), a["action"] == "open"
+    if name in ("dark_mode", "system_power_action") and a.get("action") in ("dark_mode_on", "dark_mode_off"):
+        return ("dark",), a["action"] == "dark_mode_on"
+    if name == "set_system_volume" and isinstance(a.get("mute"), bool):
+        return ("mute",), a["mute"]
+    if name == "adjust_screen_brightness" and a.get("direction") in ("up", "down"):
+        return ("brightness",), a["direction"] == "up"
+    return None
+
+
+def same_action(a: Call, b: Call) -> bool:
+    return _same_key(*a) == _same_key(*b)
+
+
+def opposite_action(a: Call, b: Call) -> bool:
+    pa, pb = _polarity(*a), _polarity(*b)
+    return pa is not None and pb is not None and pa[0] == pb[0] and pa[1] != pb[1]
+
+
+def done_fact(name: str, args: dict) -> str:
+    """前景或別的任務剛做過同一個動作（W-2）：這一步不重做"""
+    return f"{describe(name, args, True)}（剛剛已經做過，沒有重做）"
+
+
+def changed_fact(name: str, args: dict) -> str:
+    """後下的指令做了相反動作（X-1）：這一步不做，以後下的為準"""
+    return f"沒有{plan_fact([(name, args)])}（使用者後來改了主意）"
+
+
 def visible_tools(phase: str, origin: str = "agent", step_tool: Optional[str] = None, web: bool = True) -> FrozenSet[str]:
     """依階段遮罩工具（護欄 2）：規劃時＝登記表（origin=chat 不含電源工具；沒有搜尋金鑰不含 web_answer）；
     執行時＝只有目前這一步的工具；終態＝空"""
@@ -180,14 +220,15 @@ class ThinAgentFSM:
     提議（計畫 2026-12-15-chat-agent-handoff §3.3、§3.4）：origin=chat 的第一關沒排出步驟、Chat 的台詞有提議（tm.close_line 取到）→ 同一個任務改跑第二關
     （task.extra["proposal"]＝台詞）；task.extra 一開始就有 proposal 的任務直接跑第二關。第二關通過 PREFLIGHT 後停在 AWAITING（不執行），
     approve() 之後照這份計畫執行；第二關沒排出步驟、被拒、規劃失敗都安靜結束成 EMPTY（還沒做任何事，不講失敗）。
+    skip：每一步通過否決後、執行前問一次（task_runner 的動作帳，W-2、X-1）；回傳事實句＝這一步不執行、不算失敗、不進 calls，接著做下一步。
     task.extra：fail_reason（length／budget／repeat／plan_error／rejected／step）、truncated、collapsed（連續重複丟掉的步數）、reply（yield 工具的結果）"""
 
     def __init__(self, task: Task, tm: TaskManager, plan: PlanFn, preflight: PreflightFn, execute: ExecuteFn,
                  fallback: Optional[FallbackFn] = None, locks: Callable[[FrozenSet[str]], ContextManager] = _no_lock,
-                 web: bool = True, max_steps: int = config.AGENT_MAX_STEPS, max_replans: int = config.AGENT_MAX_REPLANS):
+                 skip: Optional[Callable[[Task, str, dict], Optional[str]]] = None, web: bool = True, max_steps: int = config.AGENT_MAX_STEPS, max_replans: int = config.AGENT_MAX_REPLANS):
         self.task, self.tm = task, tm
         self._plan, self._preflight, self._execute = plan, preflight, execute
-        self._fallback, self._locks = fallback, locks
+        self._fallback, self._locks, self._skip = fallback, locks, skip
         self.web, self.max_steps, self.max_replans = web, max_steps, max_replans
         self.breaker = Breaker()
         self.phase = "planning"
@@ -316,6 +357,9 @@ class ThinAgentFSM:
             return self._fail("repeat", f"同一個動作連續第 {self.breaker.repeat_limit} 次")
         veto = self.tm.bus.before_run(self.task, name, args)
         spec = AGENT_TOOL_SPECS.get(name)
+        skipped = self._skip(self.task, name, args) if veto is None and self._skip is not None else None
+        if skipped:
+            return self._skip_step(name, skipped)
         if veto is not None:
             ok, result, why = False, "", veto
         else:
@@ -350,6 +394,18 @@ class ThinAgentFSM:
             return self._enter_replan(self._observations)
         self._failed = None
         self._finish("succeeded", "succeeded", self._fact())
+
+    def _skip_step(self, name: str, fact: str) -> None:
+        """這一步不執行（已經做過、使用者後來改了主意）：不算失敗、不進 calls；最後一步就照做完收"""
+        self._queue.pop(0)
+        self._executed += 1
+        self._facts.append(fact)
+        self._observations.append(fact)
+        self.task.extra.pop("reply", None)
+        self.tm.transition(self.task, "running", "step", step=(self._executed, self._executed + len(self._queue)), tool=name, fact=fact)
+        if not self._queue:
+            self._failed = None
+            self._finish("succeeded", "succeeded", self._fact())
 
     def _preempted(self) -> bool:
         """任務在 FSM 之外被結束（task_runner 的期限到了強制 FAILED）：FSM 收工，不再轉換狀態"""

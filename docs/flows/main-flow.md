@@ -97,7 +97,7 @@ flowchart TD
    - → `_r_front`（「播放」「暫停」「下一首」這類整句說法先比對）→ `_r_music_feedback`（換一首、我喜歡這首）→ `_r_music`（點歌，比對**原句**，不是 canonicalize 後的）→ `_r_tab` → `_r_project` → `_r_volume`（絕對值與相對的 `volume_step`）→ `_r_mute` → `_r_brightness` → `_r_dark` → `_r_lock`
    - → `_r_find`（`classify_query(stage="find")`）→ `_r_pick` → `_r_site` → `_r_app` → `_r_front_degree`（第一個命中的規則勝出）
    - 例外：背景有待確認的提議（`awaiting`）時，每句開頭 `task_runner.TaskRunner.take_proposal` 取走（只有緊接著的這一句能回答，逾時的作廢）。這句只有一個子句、而且 `sources.is_yes` 認得是肯定回答 → 不跑 `match()`，成一個 approve 步驟（`slow_path.approve_proposal`：核准、Chat opening 應一聲，見 agent-tasks.md L 第 5 點）；其他句子 → `TaskRunner.decline` 安靜作廢，這一句照原路走。
-   - 例外：有進行中的任務（`runner.tm.active()`，`origin="chat"` 的要排出步驟後才算）、整句只有一個子句、而且 `query_intent.task_intent` 認得是好了沒／算了 → 不跑 `match()`，成一個 task 步驟（任務控制，見下面 4）。
+   - 例外：有進行中的任務（`runner.tm.active()`，`origin="chat"` 的要排出步驟後才算；好了沒連規劃中的靜默任務也算）、整句只有一個子句、而且 `query_intent.task_intent` 認得是好了沒／算了 → 不跑 `match()`，成一個 task 步驟（任務控制，見下面 4）。只有規劃中的靜默任務時說「算了」→ 把它們靜默取消（不送 UI、不寫記憶），這一句照原路走。
    - 例外：長尾回答後的待決來源在每句開頭 `sources.STORE.take()` 取走。這句只有一個子句、而且 `sources.is_yes` 認得是肯定回答 → 不跑 `match()`，直接 `open_source`（見 H）。
    - 例外：天氣冷啟動的待答在每句開頭 `weather_followup.STORE.take()` 取走。這句只有一個子句、而且 `parse_city_reply` 認得是縣市回答 → 不跑 `match()`，直接 `get_weather`（見 G）。
    - 命中 → `("fast", [子句], Match)`，各自成一步；未命中 → 併進前一個 slow 段（連續的才合併），否則新開 slow 段。
@@ -108,9 +108,10 @@ flowchart TD
        - 否則 → `execute_slow_path_llm(local_miss=…)`（本機 LLM 先，需要時才上雲端，見 D）；LLMError → `local_miss_reply`
      - `remember_home`（「我住 X」，已在背景記下居住地）→ `ctx.escalate`（kind chat）→ `slow_path.chat_lane`：同一步只聊天，不帶工具（見 G）
      - `web_answer` 沒有雲端（不論有沒有搜尋金鑰）→ `ctx.escalate`（kind slow）→ `_escalate_to_llm` 用 `match(answer=False)` 重比：命中就走舊路線（開網頁、找檔案），沒命中交給本機 Slow Path
-   - **task** → `pipeline._task_control`：status → `chat_lane("status", board)`（Chat 照看板實際狀態說，失敗回 `TASK_STATUS_REPLY`）；cancel → `TaskManager.cancel(最新的進行中任務)`（下一次 tick 前生效，做完的不復原）→ `chat_lane("cancelled")`（失敗回 `TASK_CANCEL_REPLY`）。不呼叫 Agent、不執行任何電腦操作。
+   - **task** → `pipeline._task_control`：status → `chat_lane("status", board)`（看板含規劃中的靜默任務：「還在看要不要動手」；Chat 照看板實際狀態說，失敗回 `TASK_STATUS_REPLY`）；cancel → `TaskManager.cancel(最新的進行中任務)`（下一次 tick 前生效，做完的不復原）→ `chat_lane("cancelled")`（失敗回 `TASK_CANCEL_REPLY`）。不呼叫 Agent、不執行任何電腦操作。
    - **slow** → `execute_slow_path_llm`（送原句，不是 canonicalize 後的）：本機 LLM 先規劃，有雲端時只執行初級工具、其他交給雲端（`needs_cloud` 只在沒有雲端的路徑），雲端不能再用這一句前面 Fast 步驟用過的工具；沒有雲端時回錯誤，不改用本機模型聊天（見 D，[0037](../decisions/0037-three-tier-routing.md)）
      - LLMError → `_recover_slow_segment`：`match(candidates=True)` 有候選才執行，否則回「AI 無法使用」
+   - 每一段做完，`TaskRunner.note_foreground` 把這一段成功的動作記進動作帳（背景任務執行前查，見 agent-tasks.md L 第 6 點）。
    - `step["status"] = _step_status`：`ctx.status` 優先，再看結果字串前綴（❌⚠️ → exec_failed、⏭️ → skipped）。
    - fast 步驟成功、沒有轉交、而且有分類結果 → `record_explicit_search`（明說範圍的找／搜尋記一筆統計，見 I）。
 5. `memory.STORE.add`（原句、工具與成敗、回覆；只有 Fast 命中、沒有回話的句子也記；最多 `MEMORY_TURNS`（25 輪），程式執行期間一直保留）；這一句有 `chat_reply` 以外的操作時再 `memory.STORE.add_action`（工具歷程軌道，`origin="fast"`；`fact_summary` 用 `agent.describe` 的事實句，給 Chat 看）→ 回傳 `{stages, steps, replies, total_ms}`，有 expand 才帶。
