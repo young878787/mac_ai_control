@@ -177,6 +177,20 @@ def test_c6_shutdown_cancels_everything_within_the_timeout():
     assert not run._narrate_thread.is_alive()
 
 
+# ---------- S4：背景執行緒例外 → FAILED＋failure 旁白（計畫 2026-12-15-chat-agent-handoff §6.2） ----------
+def test_s4_thread_exception_fails_the_task_and_narrates(cleanup):
+    events = []
+
+    def broken(ctx, name, args):
+        raise RuntimeError("實作錯誤")
+    run = runner(broken, plan_of(APP), events)
+    cleanup(run)
+    task = run.launch("幫我開小算盤")
+    assert wait_until(lambda: task.done) and task.state == "failed"
+    assert wait_until(lambda: any(e["type"] == "narration" for e in events))
+    assert [e["scene"] for e in events if e["type"] == "narration"] == ["failure"]
+
+
 def test_launch_after_shutdown_only_queues():
     run = runner(Tools(), plan_of(APP))
     run.shutdown(timeout=0.1)
