@@ -1,7 +1,7 @@
 """旁白導演（計畫 docs/plans/active/v1_0_chat_agent.md §5；N1～N10）：假時鐘、假 speak，不起執行緒"""
 import pytest
 
-from mac_ai.router.background.narrator import FIXED_FAIL, FIXED_OK, Narrator, TalkerGate
+from mac_ai.router.background.narrator import FIXED_EMPTY, FIXED_FAIL, FIXED_OK, Narrator, TalkerGate
 from mac_ai.router.background.tasks import EventBus, Promises, TaskManager
 from support.clock import Clock
 
@@ -263,3 +263,11 @@ def test_agent_origin_empty_uses_the_empty_scene():
     rig.tm.transition(t, "succeeded", "empty")
     rig.at(0)
     assert rig.scenes == ["empty"] and rig.spoken[0][2]["utterance"] == "你今天好嗎"
+
+
+def test_agent_origin_empty_with_chat_failure_sends_the_fixed_line():
+    # 2026-12-16 S-2：以前 Chat 失敗就什麼都不送，使用者只聽過開場
+    rig = Rig(reply=None)
+    t = rig.tm.create("你今天好嗎")
+    rig.tm.transition(t, "succeeded", "empty")
+    assert rig.at(0) == 1 and rig.sent[0]["text"] == FIXED_EMPTY and rig.sent[0]["scene"] == "empty"

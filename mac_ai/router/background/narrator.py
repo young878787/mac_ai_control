@@ -6,7 +6,7 @@
 - 合併：同一次 tick 裡能講的、不同任務、事件時間相差 NARRATE_MERGE_S 內的合成一則（merged）。
 - 讓位：前景 Chat 持有 TalkerGate 時不講；progress 等超過 NARRATE_TTL_S 就丟掉，其他不過期。
 - 結果類：計畫裡有 read_screen／web_answer 的直接送工具結果、local_miss 直接送「找不到」，都不呼叫 Chat；
-  Chat 失敗（speak 回 None）時終態改送固定文字，保證結果一定會出現。"""
+  Chat 失敗（speak 回 None）時終態改送固定文字（含 empty），保證結果一定會出現。"""
 import threading
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
@@ -16,6 +16,7 @@ from mac_ai.router.background.tasks import Task, TaskEvent
 
 FIXED_OK = "✅ 背景完成"
 FIXED_FAIL = "❌ 背景沒完成"
+FIXED_EMPTY = "小幫手看完，這件事用不著動電腦。"  # origin=agent 的 EMPTY：Chat 失敗也要有回音（計畫 2026-12-15-chat-agent-handoff S-2）
 NARRATION_SCENES = ("progress", "slow", "result", "failure", "empty", "unmet", "merged")  # narration 事件的 scene（desktop/shared/contract.js 鏡像）
 _TERMINAL_SCENES = frozenset({"result", "failure", "empty", "unmet"})
 _MERGE_WORDS = {"progress": "卡了一下", "slow": "還沒好", "result": "成了", "failure": "沒成"}
@@ -193,13 +194,15 @@ class Narrator:
 
     @staticmethod
     def _fixed(batch: List[Item]) -> Optional[str]:
-        """Chat 失敗時：終態送固定文字（結果一定要出現）；進度、slow、沒有事實的 empty 不送"""
+        """Chat 失敗時：終態送固定文字（結果一定要出現，empty 也是：使用者只聽過開場，不能之後就沉默）；進度、slow 不送"""
         lines = []
         for i in batch:
             if i.scene == "result":
                 lines.append(f"{FIXED_OK}：{i.fact}" if i.fact else FIXED_OK)
             elif i.scene in ("failure", "unmet"):
                 lines.append(f"{FIXED_FAIL}：{i.fact or i.task.intent}")
+            elif i.scene == "empty":
+                lines.append(FIXED_EMPTY)
         return "；".join(lines) or None
 
     def _send(self, batch: List[Item], scene: str, text: str, now: float) -> int:

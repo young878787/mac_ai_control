@@ -354,7 +354,7 @@ stateDiagram-v2
 | # | 情境 | 通過標準 |
 |---|---|---|
 | C1 | 純聊天，第一關 EMPTY，台詞沒有提議詞 | Agent 呼叫 1；`run_tool` 0；旁白 0；提議 0 |
-| C2 | 「幫我看一下備忘錄寫了什麼」 | `origin="agent"`、opening；第一關計畫 `control_mac_app(Notes)`→`read_screen` 依序執行；終態直接送 `read_screen` 回覆；第二關 0 次 |
+| C2 | 「幫我看一下備忘錄寫了什麼」 | `origin="agent"`、opening；照第一關的計畫執行（至少 `control_mac_app(Notes)`；Agent 排了 `read_screen` 才看畫面，程式不補步驟，使用者 2026-12-16 決定）；排了 `read_screen` 時終態直接送它的回覆；第二關 0 次 |
 | C3 | 「好無聊喔」，Chat「我想打開你備忘錄偷看」，第一關 EMPTY，第二關排出 Notes→`read_screen` | 任務 `awaiting`、`run_tool` 0；UI `task` 事件含「打開 Notes、看畫面」；第二關的 user 訊息含 `## 它剛提議` 與台詞（I8） |
 | C4 | C3 之後說「可以啊」 | 照提議的計畫執行（Agent 規劃次數不增加）；Chat opening 1 次；result 旁白 1 則 |
 | C5 | C3 之後說「不要」 | 任務 `cancelled`（declined）、`run_tool` 0；這一句走 G1 → Chat reply |
@@ -409,6 +409,8 @@ Agent 的判斷在離線測試裡由劇本決定；測試驗的是「有紀錄�
 | R0 | 跑完（2026-12-16，180/180 HTTP 200、length 0、p50 0.6 s、p95 2.6 s），**等使用者決定是否繼續 P2** | 第一關請求 57/60（≥ 54）、純聊天改變狀態 2/30（≤ 3）；第二關 26/30（≥ 24）；重啟要重做 21/30（≥ 24，**未過**）、無關的話 3/30（≤ 3，剛好）。重做的 9 次未達成裡 6 次（R03、R07）排的就是打開 Calendar，被判錯是因為「行事曆」不在詞庫別名（`_mentioned` 只看 `MAC_APP_ALIASES`，這台電腦靠已安裝 App 的中文名稱對到 Calendar）；照語意算 27/30。真正沒排出的：R05「是不是卡住了？」2 次、R02 1 次。無關的話誤排：R14 web_answer、R15 靜音、R17 調亮。紀錄 `logs/agent_perception_probe/20261216-104540.jsonl` |
 | R0 後修正 | 完成（2026-12-16，使用者要求） | ① 判定：`slow_path.named_in`（重啟的對象檢查，認已安裝 App 的顯示名稱），probe 改用它，上一輪離線重算重做 27/30。② `## 上次沒做成` 加 `last_plan`、提示詞改成照整件事重排（上一輪「整件事」0/6）。③ 提示詞放寬：追問、催促、抱怨那件事沒有結果也算要重做。④ `agent.ThinAgentFSM`：同一份計畫裡連續相同的步驟最多留 `AGENT_REPEAT_LIMIT`－1 個（R0 的「調亮 3 格」排三次，第 3 步被斷路器擋下、整個任務判失敗），跨計畫的重複照舊熔斷；U7 改寫。②③ 要重跑 R0 重啟組驗證 |
 | R0 重啟組重跑 | 完成（2026-12-16，60/60 HTTP 200、length 0、p50 0.6 s、p95 1.4 s） | 要重做 28/30（≥ 24，前一輪照新判定 27/30）、無關的話 0/30（≤ 3，前一輪 3/30）；依句型 請求 11/12、提問 9/9、否定 8/9。「整件事」仍 0/6：有 `last_plan` 也只重排打開 Calendar、不接 `read_screen`。同一個習慣也出現在第一關（B01「幫我看一下備忘錄寫了什麼」2/3 只開 Notes）與第二關（P01 2/3、P07 3/3 只開 App），不是重啟獨有；**等使用者決定要不要處理**。紀錄 `logs/agent_perception_probe/20261216-114002.jsonl` |
+| 決定 | 2026-12-16 | 打開 App 之後要不要看畫面：照 Agent 的計畫執行，不改提示詞、程式不補步驟（C2 改成「至少開 App」）；開始 P2 |
+| P2 | 完成（2026-12-16） | S-2 `narrator.FIXED_EMPTY`；S-3 關閉中 `TaskRunner.launch` 回 None、前景 `NO_NEW_TASK_REPLY`（既有 `test_launch_after_shutdown_only_queues` 鎖的就是這個缺口，改寫成 `test_launch_after_shutdown_creates_nothing`）；S-4 `AGENT_TASK_DEADLINE_S`（90 秒，從開始執行起算，排隊不算；`awaiting` 不算的部分等 P5）＋`ThinAgentFSM._preempted`，期限到了放掉 AgentPool 的位置；S1～S3 轉通過 |
 | P2 | 沒狀態修正 | S-2 EMPTY 保底、S-3 關閉中、S-4 期限、S4 補旁白 | S1～S5 轉通過；`pytest tests/unit/agent tests/flow/agent tests/runtime/test_task_runner.py` |
 | P3 | 本機解耦＋確定性分流 | `LOCAL_PRIMARY_TOOLS` 過濾（只在有雲端時）；`cloud_lanes` 只看原句；`reference` 併入；刪 `reply_check` | C11～C14；沒雲端的既有測試全過（A6） |
 | P4 | 既有測試改寫清單 | 把 §5 列的既有測試逐條寫「改成什麼、為什麼」給使用者確認（含 M2 主測試、混合劇本） | 使用者確認後才進 P5 |

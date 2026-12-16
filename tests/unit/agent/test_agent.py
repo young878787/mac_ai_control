@@ -280,3 +280,31 @@ def test_describe_examples():
     assert describe("system_power_action", {"action": "sleep"}, True) == "讓電腦睡著了"
     assert describe("set_system_volume", {"mute": True}, False) == "沒能把聲音關掉"
     assert {n for n, s in AGENT_TOOL_SPECS.items() if s.yield_to_replan} == {"read_screen", "web_answer"}
+
+
+# ---------- 期限搶先結束（計畫 2026-12-15-chat-agent-handoff S-4：task_runner 在 FSM 之外判 FAILED） ----------
+def test_plan_returning_after_the_task_was_failed_outside_stops_quietly():
+    rig = Rig([[SAFARI]])
+    real = rig.plan
+
+    def late(task, replan):
+        rig.tm.transition(task, "failed", fact=None)  # 規劃期間期限到了
+        return real(task, replan)
+    rig.fsm._plan = late
+    rig.run()
+    assert rig.fsm.done and rig.ran == [] and rig.task.state == "failed"
+    assert [e.kind for e in rig.events] == ["created", "failed"]
+
+
+def test_step_finishing_after_the_task_was_failed_outside_is_recorded_without_transitions():
+    rig = Rig([[SAFARI, VOL]])
+    real = rig.execute
+
+    def late(task, name, args):
+        rig.tm.transition(task, "failed", fact=None)
+        return real(task, name, args)
+    rig.fsm.tick()  # 規劃
+    rig.fsm._execute = late
+    rig.run()
+    assert rig.fsm.done and rig.ran == [SAFARI] and rig.task.calls == [(*SAFARI, True)]
+    assert [e.kind for e in rig.events][-1] == "failed"

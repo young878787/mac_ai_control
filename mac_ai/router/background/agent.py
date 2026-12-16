@@ -202,7 +202,7 @@ class ThinAgentFSM:
         return self.phase == "done"
 
     def tick(self) -> None:
-        if self.done:
+        if self.done or self._preempted():
             return
         if self.task.cancel_requested:
             return self._finish("cancelled", "cancelled", self._fact())
@@ -217,7 +217,11 @@ class ThinAgentFSM:
         try:
             plan = self._plan(self.task, self._replan_input)
         except Exception as e:
+            if self._preempted():
+                return
             return self._fail("plan_error", f"規劃失敗（{type(e).__name__}）")
+        if self._preempted():  # 規劃期間期限到了：任務已經被判 FAILED，這份計畫不用了
+            return
         self.plans += 1
         self.breaker.spend(plan)
         if plan.finish_reason == "length":
@@ -271,6 +275,9 @@ class ThinAgentFSM:
             with self._locks(spec.resources if spec else frozenset()):
                 ok, result = self._execute(self.task, name, args)
             why = None
+            if self._preempted():  # 這一步執行期間期限到了：動作已經發生，只記進 calls，不再轉換狀態
+                self.task.calls.append((name, args, ok))
+                return
         self._queue.pop(0)
         if why is None:  # 被否決的沒有執行，不算進任務的 calls
             self.task.calls.append((name, args, ok))
@@ -296,6 +303,13 @@ class ThinAgentFSM:
             return self._enter_replan(self._observations)
         self._failed = None
         self._finish("succeeded", "succeeded", self._fact())
+
+    def _preempted(self) -> bool:
+        """任務在 FSM 之外被結束（task_runner 的期限到了強制 FAILED）：FSM 收工，不再轉換狀態"""
+        if self.task.done:
+            self.phase, self._queue = "done", []
+            return True
+        return False
 
     # ---- 重新規劃與終態 ----
     def _can_replan(self) -> bool:

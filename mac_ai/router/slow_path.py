@@ -389,6 +389,7 @@ def cloud_lanes(utterance: str, calls: List[Tuple[str, dict]], error: bool, reje
 
 TASK_STATUS_REPLY = "背景還在做：{}"  # 任務控制的 Chat 失敗時（照看板實際狀態）
 TASK_CANCEL_REPLY = "好，「{}」停下來了。"
+NO_NEW_TASK_REPLY = "現在收不了新工作"  # 關閉中走到 Agent 線：不建任務、不開口說接下（S-3）
 
 
 def launch_agent(lane: str, utterance: str, ctx: ExecContext, step: dict, guard: Optional[str], targets: Set[str],
@@ -402,6 +403,9 @@ def launch_agent(lane: str, utterance: str, ctx: ExecContext, step: dict, guard:
     task = runner.launch(utterance, origin, front_app=front.app if front else None, local_miss=local_miss, front=front_hint(ctx),
                          done=list(ctx.calls), blocked=frozenset(fastpath_tools(ctx)), targets=set(targets),
                          web=search_client.available(), guard=guard, said=ctx.normalized or utterance)
+    if task is None:  # 關閉中：不呼叫 Chat（不說已經接下）
+        step["route"] = "agent"
+        return _fallback(NO_NEW_TASK_REPLY, ctx)
     step["task_id"], step["route"] = task.id, "agent"
     fact = "；".join(agent.describe(n, a, ok) for n, a, ok in ctx.calls if n != "chat_reply") if lane == "reply_check" else ""
     board = [b for b in runner.tm.board() if b["task_id"] != task.id]

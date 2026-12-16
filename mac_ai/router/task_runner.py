@@ -105,9 +105,12 @@ class TaskRunner:
             yield
 
     # ---- 啟動 ----
-    def launch(self, intent: str, origin: str = "agent", front_app: Optional[str] = None, **info) -> tasks.Task:
+    def launch(self, intent: str, origin: str = "agent", front_app: Optional[str] = None, **info) -> Optional[tasks.Task]:
         """建立任務並交給 AgentPool（立刻回來）。info：slow_path 的 agent_* 要的欄位（local_miss、front、done、blocked、targets、web、guard）；
-        front_app：啟動時的前景 App（front_action 的視窗漂移檢查）。滿了就排隊（queued 事件）"""
+        front_app：啟動時的前景 App（front_action 的視窗漂移檢查）。滿了就排隊（queued 事件）。
+        關閉中（shutdown 之後）不建任務、回 None：排進去也永遠不會開始，前景不能說已經接下（計畫 2026-12-15-chat-agent-handoff S-3）"""
+        if self._stopping.is_set():
+            return None
         self.tm.forget_done()  # 前面幾句的 attach_promise 都已經做完（command_worker 單執行緒）
         info.setdefault("web", True)
         task = self.tm.create(intent, origin, utterance=intent, front_app=front_app, **info)
@@ -131,6 +134,7 @@ class TaskRunner:
         return self._execute(ctx, name, args)
 
     def _start(self, task: tasks.Task) -> None:
+        task.extra["started_t"] = self.clock()  # 期限從開始執行起算（排隊的時間不算）
         if not self.threaded:
             return
         thread = threading.Thread(target=self._run_task, args=(task,), name=f"agent-{task.id}", daemon=True)
@@ -152,8 +156,9 @@ class TaskRunner:
 
     def _finished(self, task: tasks.Task) -> None:
         with self._lock:
-            if task in self._running:
-                self._running.remove(task)
+            if task not in self._running:  # 期限到了已經先放掉位置，執行緒收尾時不再放一次
+                return
+            self._running.remove(task)
             nxt = self._queued.pop(0) if self._queued and not self._stopping.is_set() else None
             if nxt is not None:
                 self._running.append(nxt)
@@ -173,9 +178,22 @@ class TaskRunner:
         return slow_path.narration_text(scene, ts, board=self.tm.board(), **kw)
 
     def narrate(self) -> int:
-        """旁白一輪：promises 逾時發 slow、導演講能講的；回傳送出的則數"""
+        """旁白一輪：期限到了的任務判 FAILED、promises 逾時發 slow、導演講能講的；回傳送出的則數"""
+        self._enforce_deadline()
         self.promises.poll()
         return self.narrator.tick()
+
+    def _enforce_deadline(self) -> None:
+        """開始執行超過 AGENT_TASK_DEADLINE_S 還沒結束：取消、fail_reason=deadline、強制 FAILED（終態旁白照常講失敗），並放掉 AgentPool 的位置。
+        卡在雲端或工具裡的執行緒回來時 FSM 看到任務已結束就收工（ThinAgentFSM._preempted）"""
+        now = self.clock()
+        with self._lock:
+            due = [t for t in self._running if not t.done and now - t.extra.get("started_t", now) >= config.AGENT_TASK_DEADLINE_S]
+        for task in due:
+            self.tm.cancel(task.id)
+            task.extra["fail_reason"] = "deadline"
+            self._force(task, "failed")
+            self._finished(task)
 
     def _narrate_loop(self) -> None:
         while not self._stopping.wait(NARRATE_POLL_S):

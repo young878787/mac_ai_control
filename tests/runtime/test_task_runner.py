@@ -191,11 +191,33 @@ def test_s4_thread_exception_fails_the_task_and_narrates(cleanup):
     assert [e["scene"] for e in events if e["type"] == "narration"] == ["failure"]
 
 
-def test_launch_after_shutdown_only_queues():
-    run = runner(Tools(), plan_of(APP))
+# ---------- S-4：期限（真執行緒；計畫 2026-12-15-chat-agent-handoff） ----------
+def test_deadline_fails_a_stuck_task_frees_its_slot_and_the_thread_ends_quietly(cleanup, monkeypatch):
+    monkeypatch.setattr(task_runner.config, "AGENT_TASK_DEADLINE_S", 0.3)
+    stuck, events, logs = threading.Event(), [], []
+    tools = Tools()
+    run = TaskRunner(emit=events.append, plan=lambda info, rp: info["plan"](info, rp), preflight=passthrough, execute=tools,
+                     fallback=lambda info: [], speak=lambda scene, ts, **k: f"{scene}:{ts[0].intent}", read_front_app=lambda: None,
+                     log=logs.append, max_concurrent=1)
+    cleanup(run)
+    a = run.launch("卡在雲端", plan=plan_of(APP, gate=stuck))
+    b = run.launch("排隊中", plan=plan_of(WEB))
+    assert b.state == "queued"
+    assert wait_until(lambda: a.done) and a.state == "failed" and a.extra["fail_reason"] == "deadline"
+    assert wait_until(lambda: b.done) and b.kind == "succeeded"  # 位置放掉了：排隊的接著做，不用等卡住的雲端回來
+    assert wait_until(lambda: any(a.id in e["task_ids"] for e in events if e["type"] == "narration"))  # 失敗旁白（可能和 b 的結果合併）
+    assert [e["scene"] for e in events if e["type"] == "narration" and a.id in e["task_ids"]] in (["failure"], ["merged"])
+    stuck.set()  # 雲端終於回來：FSM 看到任務已結束就收工
+    assert wait_until(lambda: not run._threads[a.id].is_alive())
+    assert [u for u, *_ in tools.log] == ["排隊中"] and logs == []
+
+
+def test_launch_after_shutdown_creates_nothing():
+    # 2026-12-16 S-3：以前會排進佇列、永遠不會開始（前景卻說已經接下）
+    events = []
+    run = runner(Tools(), plan_of(APP), events)
     run.shutdown(timeout=0.1)
-    task = run.launch("太晚了")
-    assert task.state == "queued" and not run._threads
+    assert run.launch("太晚了") is None and not run._threads and run.tm.board() == [] and events == []
 
 
 # ---------- Hook 接線（ManualRunner） ----------
