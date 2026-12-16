@@ -507,6 +507,70 @@ Agent 的判斷在離線測試裡由劇本決定；測試驗的是「有紀錄�
 |---|---|---|
 | P0 | 完成（2026-12-16） | `invariants.py` 開 I1、I2、I4、I7。I2 的 cancelled 任務：終態旁白 0 則、前景「算了」恰好 1 次。I4 的提問句先照現行守門解讀成「前景不執行會改變狀態的工具」（§6.1 字面「run_tool 0 次」與現行提問句可執行唯讀工具衝突；使用者 2026-12-16 同意此解讀）。W1～W3、X1、X2、S1～S3 xfail；X4、S4、S5 在現行程式已通過，寫成一般測試 |
 | P1 | 腳本與語料草稿完成，使用者 2026-12-16 確認語料、同意跑 R0 | `bench/agent_perception_probe.py`：提示詞草稿 `DRAFT_PROPOSAL`、`DRAFT_RETRY`（接在「# 輸入說明」最後）；`--dry` 只印訊息不呼叫雲端；預設 60 句 × 3 次＝180 次呼叫。§3.2 的分流規則下，第一關 30 句有 21 句是 `origin=chat`（例如「把音量調到二十」沒有被 `has_action_cue` 認出）；只影響看不看得到電源工具 |
+| P3 | 完成（2026-12-16） | `config.LOCAL_PRIMARY_TOOLS`、`LOCAL_MAX_CALLS`；`slow_path.local_primary`（有雲端＋有 runner 時才過濾，沒有 runner 只有測試，照舊）；`cloud_lanes(utterance, guard, local_miss, blocked)` 只看原句，回 opening／answer／chat_agent；`reference` 仍不呼叫本機 LLM、直接 opening；刪 `reply_check`（companion 場景、`CLAIM_SCENES`、bench 兩支）。另：任務剛啟動時 reply 場景也擋完成宣稱（`check_claims=True`，C16）。既有測試照 §10.1 改寫（使用者 2026-12-16 同意，電源工具選 (a)）；M2 的 2-1、2-6 換句子，沒有雲端基線只重錄這兩句的句子文字。新增 C11～C14、`local_primary` 表。`docs/flows/slow-path.md` 重畫、main-flow、ARCHITECTURE 同步 |
+
+### 10.1 P4：既有測試改寫清單（使用者 2026-12-16 同意；電源工具選 (a) 接受）
+
+P3 之後失敗的既有測試，逐條寫改成什麼、為什麼。「換句子」都先用 `pre_check` 確認過：Fast Path 不命中、`guard` 是 None、`has_action_cue` 是 False。
+
+**A. `tests/flow/slow/test_route_lanes.py`**
+
+| 測試 | 改成 | 為什麼 |
+|---|---|---|
+| `test_lanes_when_the_local_model_picked_nothing`（10 組） | 改名 `test_lanes_only_look_at_the_utterance`，用新簽名。表：「謝謝你喔，你好棒」→ chat_agent；「誰發明了電話」→ chat_agent；＋local_miss → opening；＋guard=reference → opening；「幫我打開那個」→ opening；「看一下畫面上寫什麼」→ opening；「台積電今天股價多少」→ **answer**（原本 opening）；同句＋這一句已用過網路類 → chat_agent。刪掉 error、rejected、dropped 三組 | §3.2：本機的輸出（LLMError、被拒、提問句丟光）不再影響分線 |
+| 新增（不是改寫） | C11 本機選 `control_mac_app` → 本機執行、Chat 0、Agent 0；C12 參數化（`read_screen`、網頁搜尋、`chat_reply`＋`control_mac_app`、3 個呼叫、有被拒）→ 本機 0 次、走 Agent；C13 沒有雲端選 `read_screen` → 照舊執行；C14 reference → 本機 LLM 0、origin=agent；`local_primary` 純函式表 | P3 的驗收 |
+
+**B. `tests/flow/slow/test_route_cloud.py`**
+
+| 測試 | 改成 | 為什麼 |
+|---|---|---|
+| `test_cloud_request_shape` | 「今天心情不錯」現在是 origin=chat，規劃請求的 `tools` 改成比對 origin=chat 看得到的工具（沒有電源工具）；其他斷言不變 | 原本本機 LLMError → opening；現在只看原句 |
+| `test_site_open_end_to_end_cloud_and_local_run_the_same_command` | 雲端那半不變；本機那半改在**沒有雲端**時跑（本機選同一個呼叫 → 開同一個首頁） | C12：有雲端時本機的網頁搜尋不執行；「同一套驗證」的意思保留在沒雲端的路徑 |
+| `test_local_action_runs_before_the_cloud_and_there_is_one_result` | 改名 `test_local_choice_with_chat_reply_runs_nothing_and_goes_to_the_agent`：Chat 呼叫時 `sh` 還是空的、`route=="agent"`、`lane=="chat_agent"`；Agent 的 user 訊息沒有「## 本機已用過的工具」 | §3.1：本機選了 `chat_reply` 就整份不執行 |
+| `test_local_llm_tool_is_blocked_for_the_cloud` | 改成：本機選 DIM＋`chat_reply` → 前景 osascript 0 次；Agent 調暗 1 次；`cloud_blocked` 是空的 | 有雲端時本機只在「全部做完」時執行，不會再升級，所以不會有「本機用過、雲端不能再用」；`blocked` 只剩 Fast Path 的工具（M2 的 2-2 鎖住） |
+| `test_search_page_already_opened_blocks_web_answer` | 改成前一個子句由 **Fast Path** 開搜尋頁（`ctx.calls` 先放一筆 Fast Path 的 `web_search_or_open_url`），本機沒選工具，Agent 的 `web_answer` 被封鎖 | 同上：封鎖的來源只剩 Fast Path |
+
+**C. `tests/flow/slow/test_route_multistep.py`**
+
+| 測試 | 改成 | 為什麼 |
+|---|---|---|
+| `test_tools_and_chat_run_in_listed_order` | 拆兩個：沒有雲端 → 本機照順序執行 Slack（照舊）；有雲端 → 前景 `sh==[]`、Chat reply 1 次、Agent 開 Slack | §3.1 |
+
+**D. `tests/unit/agent/test_companion.py`**
+
+| 測試 | 改成 | 為什麼 |
+|---|---|---|
+| `test_every_scene_formats_and_fills_the_optional_fact` | 刪掉 `scene_sentence("reply_check")` 那一行 | 場景刪除 |
+| `test_message_has_no_markup_tool_names_numbers_urls_paths_or_status_marks` | 場景 `reply_check` 換成 `cancelled`（同樣帶 fact，檢查內容不變） | 同上 |
+
+**E. `tests/flow/agent/test_route_tasks.py`**
+
+| 測試 | 改成 | 為什麼 |
+|---|---|---|
+| `test_s2_local_action_then_agent_blocked_and_reply_check_with_the_fact` | 改名 `test_s2_local_choice_with_chat_reply_is_dropped_and_the_agent_does_it`：本機 0 次；句子有動作詞 → opening、origin=agent；Agent 調暗 1 次 → result 旁白 1 則；刪「已經辦妥」斷言 | §3.1、刪 reply_check |
+| `test_s25_action_cue_launches_a_chat_origin_task` | 語意反過來：改名 `test_s25_action_cue_launches_an_agent_origin_task`，`lane=="opening"`、origin=agent、一建立就上看板 | §3.2：有動作詞 → origin=agent（原本本機選 `chat_reply` 才是 origin=chat） |
+| `test_s26_chat_origin_empty_without_promise_is_silent` | 句子「幫我整理一下心情」（有動作詞）換成「今天心情不太好」，預期不變 | 換句子保留「origin=chat 的 EMPTY 安靜結束」 |
+| `test_s27_promise_then_empty_speaks_unmet_once`、`test_s33_…still_speaks_unmet` | 同上換句子；場景 `["reply_check", "unmet"]` → `["reply", "unmet"]` | 刪 reply_check。**P5 會再改**：承諾變提議（awaiting），不送 unmet |
+| `test_chat_origin_task_cannot_use_power_tools` | 句子「幫我整理一下然後休息」換成「累死了，好想睡覺」 | 保留 origin=chat 的電源遮罩 |
+| `test_s21_s31_cancel_words_without_a_visible_task_go_the_usual_way[True]` | 句子換成「今天心情不太好」 | 原句有動作詞，現在是 origin=agent、看得到，「算了」變成任務控制。P6（W-3）會再改這條 |
+| `test_s30_chat_text_never_runs_a_tool` | 「好無聊喔」現在會建 origin=chat 任務：`ran==[]` 不變；任務 1 個（origin=chat）；前景照顯示 Chat 的台詞（不再換成 `NO_ACTION_REPLY`）；Agent EMPTY → unmet 1 則 | §3.2：承諾不再換固定句；Q8 純聊天也跑第一關。**P5 會再改**成提議 |
+
+**F. M2 主測試：`tests/support/corpus/agent_main_cases.py`＋`tests/flow/agent/test_agent_main.py`**（`bench/agent_main.py` 在 P9 跟著改）
+
+| 輪 | 改成 | 為什麼 |
+|---|---|---|
+| 全部 | **任務編號往後移**：純聊天句現在也建 origin=chat 任務（Agent EMPTY、安靜）。案例 1：1-1 #1、1-2 #2、1-6 #3、1-7 #4；案例 2：2-1 #1、2-2 #2、2-4 #3、2-6 #4；案例 3：3-1 #1、3-2 #2、3-6 #3、3-7 #4 | Q8 |
+| 1-1、1-6 | lane `chat` → `chat+agent`、`task=(n, "chat")`、`agent=([],)`；檢查改成「Agent 1（EMPTY）、Chat 1（reply）、工具 0、旁白 0」 | Q8 |
+| 2-1 | 句子「好無聊喔，整理一下我的心情好了」（有動作詞，現在會變 origin=agent＋opening）換成「好無聊喔，心情好悶」；`chat` 的 `reply_check` 鍵改 `reply`；scene `reply` | 保留這輪的用意（Chat 自己起意承諾 → 沒有能動手的地方）；P5／P9 再改成提議 |
+| 2-4 | lane `chat` → `chat+agent`、`agent=([],)`；檢查「沒有進行中的任務 → chat+agent，不是 cancelled 場景」 | Q8 |
+| 2-6 | 句子「累死了，整理一下就要去睡了」換成「累死了，等一下就要去睡了」；`reply_check` → `reply` | 保留 origin=chat 的電源遮罩（原句有動作詞，現在是 origin=agent、看得到電源工具，見下方確認事項） |
+| 3-6 | lane `fast+chat` → 新增 `fast+chat+agent`、`agent=([],)`；檢查「Chat 1、Agent 1；提問句 PREFLIGHT 不放行改變狀態的工具」 | 提問句也走複雜路線（§2 流程圖）；P7 有可重啟紀錄時再改 |
+| 3-1、3-2、3-7 | 只改任務編號 | 原本就是 chat_agent |
+
+**確認事項**
+
+1. 上面的改寫清單是否同意（特別是 F 的 M2 主測試：任務編號、2-1 與 2-6 換句子、3-6 新增 `fast+chat+agent`）。
+2. **電源工具的曝光**：§3.2 讓「有動作詞」直接決定 origin=agent，而 origin=agent 看得到 `system_power_action`。實測 `validate_calls` 對「累死了，整理一下就要去睡了」「幫我整理一下然後休息」的 `sleep` 都放行，Agent 若排了睡眠就會執行。P3 之前同一句若本機選 `chat_reply` 會是 origin=chat（遮罩電源）；本機什麼都沒選時本來就是 origin=agent，所以不是新的路，但變常見了。選項：(a) 接受，照 Agent 判斷（M2 2-6 換句子）；(b) 另加守門：`system_power_action` 要原句明說睡眠／鎖定才放行（新規則，範圍擴大，要補測試與 ADR）。
 
 ## 11. 風險與假設
 

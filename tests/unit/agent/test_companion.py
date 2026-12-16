@@ -119,7 +119,6 @@ def test_every_scene_formats_and_fills_the_optional_fact():
     for scene in companion.SCENES:
         s = companion.scene_sentence(scene, fact="打開了 Safari", n=8, utterance="原句", items="甲；乙")
         assert "{" not in s and "}" not in s
-    assert "這句裡有件事它已經辦妥" not in companion.scene_sentence("reply_check")
     assert companion.scene_sentence("failure") == "背景那件事沒成。它面子有點掛不住，但沒做到就是沒做到；要怪也只能怪電腦或網路。"
     assert companion.scene_sentence("slow", n=8).startswith("背景那件事弄了 8 秒還沒好。")
 
@@ -139,7 +138,7 @@ def test_note_goes_before_the_scene():
 def test_message_has_no_markup_tool_names_numbers_urls_paths_or_status_marks():
     turns = [{"user_text": "打開 https://example.com/a?b=1 <b>", "chat_reply": "✅ 好啦 #1"}]
     actions = [{"intent": "找 ~/Documents/報告.pdf", "fact_summary": "❌ 在 /Users/owo/x.txt 找不到", "status": "failed", "origin": "task"}]
-    msg = _msg("reply_check", utterance="幫我開 http://foo.test 跟 /Users/owo/a", fact="⚠️ 開了 https://bar.test",
+    msg = _msg("cancelled", utterance="幫我開 http://foo.test 跟 /Users/owo/a", fact="⚠️ 開了 https://bar.test",
                chat_turns=turns, actions=actions, va=(2.0, 8.0))
     for bad in ("<", ">", "#", "http", "/Users/", "~/", "✅", "❌", "⚠", "名稱對照", "目前視窗", "截圖", "畫面", "2.0", "8.0"):
         assert bad not in msg, bad

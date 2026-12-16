@@ -16,7 +16,7 @@ flowchart TD
     Worker -- "dict" --> Choice["process_choice → pick_choice"]
     ProcessVoice --> Norm["normalize_utterance"] --> Split["split_clauses"] --> Match{"逐子句<br/>FastPathMatcher.match"}
     Match -- "命中" --> Fast["fast 步驟 → pipeline._run_match → run_tool"]
-    Match -- "未命中" --> Slow["slow 段 → execute_slow_path_llm<br/>本機 LLM 先，needs_cloud 才上雲端<br/>動作交給背景 Agent（agent-tasks.md）"]
+    Match -- "未命中" --> Slow["slow 段 → execute_slow_path_llm<br/>本機 LLM 先，有雲端時只做初級工具<br/>其他交給背景 Agent（agent-tasks.md）"]
     Fast -- "find_file 0 筆且沒有本機證據" --> Escalate["轉交：瀏覽器在前景 → context_search<br/>否則 Slow Path local_miss"]
     Fast --> Run["actions.run_tool → _dispatch"]
     Slow --> Run
@@ -108,7 +108,7 @@ flowchart TD
      - `remember_home`（「我住 X」，已在背景記下居住地）→ `ctx.escalate`（kind chat）→ `slow_path.chat_lane`：同一步只聊天，不帶工具（見 G）
      - `web_answer` 沒有雲端（不論有沒有搜尋金鑰）→ `ctx.escalate`（kind slow）→ `_escalate_to_llm` 用 `match(answer=False)` 重比：命中就走舊路線（開網頁、找檔案），沒命中交給本機 Slow Path
    - **task** → `pipeline._task_control`：status → `chat_lane("status", board)`（Chat 照看板實際狀態說，失敗回 `TASK_STATUS_REPLY`）；cancel → `TaskManager.cancel(最新的進行中任務)`（下一次 tick 前生效，做完的不復原）→ `chat_lane("cancelled")`（失敗回 `TASK_CANCEL_REPLY`）。不呼叫 Agent、不執行任何電腦操作。
-   - **slow** → `execute_slow_path_llm`（送原句，不是 canonicalize 後的）：本機 LLM 先規劃並執行，`needs_cloud` 成立才上雲端，雲端不能再用這一句前面 Fast 步驟與本機用過的工具；沒有雲端時回錯誤，不改用本機模型聊天（見 D，[0037](../decisions/0037-three-tier-routing.md)）
+   - **slow** → `execute_slow_path_llm`（送原句，不是 canonicalize 後的）：本機 LLM 先規劃，有雲端時只執行初級工具、其他交給雲端（`needs_cloud` 只在沒有雲端的路徑），雲端不能再用這一句前面 Fast 步驟用過的工具；沒有雲端時回錯誤，不改用本機模型聊天（見 D，[0037](../decisions/0037-three-tier-routing.md)）
      - LLMError → `_recover_slow_segment`：`match(candidates=True)` 有候選才執行，否則回「AI 無法使用」
    - `step["status"] = _step_status`：`ctx.status` 優先，再看結果字串前綴（❌⚠️ → exec_failed、⏭️ → skipped）。
    - fast 步驟成功、沒有轉交、而且有分類結果 → `record_explicit_search`（明說範圍的找／搜尋記一筆統計，見 I）。
@@ -208,13 +208,13 @@ flowchart TD
 
 階段：入口由比對階段（純函式）或雲端規劃決定；搜尋、回答與來源追問是執行階段（`command_worker` 執行緒）。決策見 [0022](../decisions/0022-web-answer.md)、[0023](../decisions/0023-query-routing.md)。
 
-兩條入口：會變的事實與查／找＋問句由 Fast Path 直接產生 `web_answer`（不經規劃）；其他問句在本機 LLM 升級到雲端後（`needs_cloud`），由 `cloud_lanes` 的 answer 線或背景 Agent 選（Agent 沒明說要開的開網頁類一律改成 `web_answer`）；同一句已經開過搜尋頁時 `web_answer` 被封鎖（網路查詢類算同一個工具）。`match()` 不看金鑰，缺金鑰怎麼退回由 `web_answer` 執行時決定（見 I）。
+兩條入口：會變的事實與查／找＋問句由 Fast Path 直接產生 `web_answer`（不經規劃）；其他問句在本機 LLM 沒有完整做完（有雲端時本機只做初級工具，`slow_path.local_primary`）之後，由 `cloud_lanes`（只看原句）的 answer 線或背景 Agent 選（Agent 沒明說要開的開網頁類一律改成 `web_answer`）；同一句已經開過搜尋頁時 `web_answer` 被封鎖（網路查詢類算同一個工具）。`match()` 不看金鑰，缺金鑰怎麼退回由 `web_answer` 執行時決定（見 I）。
 
 ```mermaid
 flowchart TD
     FastHit["Fast Path：會變的事實、查／找＋問句"] --> Brave
-    Question["Fast Path 沒命中、守門沒擋的問句<br/>本機 LLM 判斷不了才升級"] --> Lanes{"cloud_lanes"}
-    Lanes -- "本機只選 chat_reply、原句是會變的事實（answer 線）" --> Brave
+    Question["Fast Path 沒命中、守門沒擋的問句<br/>本機不是只做初級工具就交給雲端"] --> Lanes{"cloud_lanes"}
+    Lanes -- "原句是會變的事實（answer 線）" --> Brave
     Lanes -- "其他" --> AgentPlan[["背景 Agent 規劃（工具含 web_answer）<br/>空計畫且是會變的事實：agent_fallback 補 web_answer"]]
     AgentPlan -- "web_answer 或開網頁類" --> Validate{"validate_calls：查與開（explicit_open）"}
     Validate -- "原句明說要開" --> OpenPage["web_search_or_open_url → 開 Google 頁"]

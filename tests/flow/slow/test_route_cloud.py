@@ -148,7 +148,7 @@ def test_cloud_request_shape(cloud, runner):
     assert "今天心情不錯" in chat["messages"][1]["content"] and "默默記下" not in chat["messages"][1]["content"]  # 「我住 X」的 note 不附在別的句子上
     assert "<note>" not in json.dumps(chat, ensure_ascii=False)
     assert plan["model"] == "TEST-LLM" and plan["reasoning_effort"] == config.AGENT_REASONING_EFFORT
-    assert plan["tools"] == cloud_client.agent_tools(False) and plan["max_tokens"] == config.AGENT_MAX_TOKENS
+    assert plan["tools"] == cloud_client.agent_tools(False, "chat") and plan["max_tokens"] == config.AGENT_MAX_TOKENS  # 沒有動作詞：origin=chat
     assert plan["messages"][0] == {"role": "system", "content": cloud_client.AGENT_SYSTEM_PROMPT}
     assert plan["messages"][1]["content"].startswith(slow_path.build_user_message("今天心情不錯"))  # 背景規劃：原句在最前面、不改字
 
@@ -537,7 +537,7 @@ def test_site_open_never_changes_what_was_already_allowed():
     assert _validate("幫我找一下台北天氣", "台北天氣")[0] == [("web_search_or_open_url", {"query": "台北天氣"})]
 
 
-def test_site_open_end_to_end_cloud_and_local_run_the_same_command(cloud, local, sh, runner):
+def test_site_open_end_to_end_cloud_and_local_run_the_same_command(cloud, local, sh, runner, monkeypatch):
     call = tc("web_search_or_open_url", {"query": YT_DEEP})
     cloud.reply = Script(agent=[[call]])
     r.process_voice_command("去 YouTube 看影片")
@@ -546,9 +546,10 @@ def test_site_open_end_to_end_cloud_and_local_run_the_same_command(cloud, local,
     assert cloud_cmds == [["open", "https://www.youtube.com"]]
     sh.clear()
     sent = len(cloud.requests)  # 開場、規劃、結果旁白
+    monkeypatch.setattr(cloud_client, "available", lambda: False)  # 有雲端時本機的網頁搜尋不執行（計畫 2026-12-15 §3.1），同一套驗證改在沒雲端時比
     local.plan = {"tool_calls": [call]}  # 本機選了同一個呼叫：同一套驗證，開同一個首頁
     r.process_voice_command("去 YouTube 看影片")
-    assert [c for c in sh if c[0] == "open"] == cloud_cmds and len(cloud.requests) == sent  # 本機完成，沒有再上雲端
+    assert [c for c in sh if c[0] == "open"] == cloud_cmds and len(cloud.requests) == sent
 
 
 def test_negated_site_sentence_never_opens_anything(cloud, local, sh):
@@ -674,20 +675,20 @@ def test_local_done_never_calls_the_cloud(cloud, local, sh):
     assert any(c[0] == "osascript" for c in sh) and step["status"] == "ok"
 
 
-def test_local_action_runs_before_the_cloud_and_there_is_one_result(cloud, local, sh, runner):
+def test_local_choice_with_chat_reply_runs_nothing_and_goes_to_the_agent(cloud, local, sh, runner):
     from mac_ai import assistant
     local.plan = {"tool_calls": [tc("control_mac_app", {"app_name": "Safari", "action": "open"}), tc("chat_reply")]}
     seen_at_cloud = []
     script = cloud.reply = Script(chat=[lambda body: seen_at_cloud.append(list(sh)) or "早安～今天也加油喔"])
     out = r.process_voice_command("弄個瀏覽器出來然後跟我說聲早安")
     (step,) = out["steps"]
-    assert seen_at_cloud == [[["open", "-a", "Safari"]]] and len(script.bodies["chat"]) == 1  # 前景 Chat 呼叫時 Safari 已經開了
-    assert step["route"] == "agent" and step["needs_cloud"] is True and out["replies"] == ["早安～今天也加油喔"]
+    assert seen_at_cloud == [[]] and len(script.bodies["chat"]) == 1  # 本機選了 chat_reply：整份不執行（計畫 2026-12-15 §3.1）
+    assert step["route"] == "agent" and step["lane"] == "chat_agent" and out["replies"] == ["早安～今天也加油喔"]
     event = assistant.result_event("x", out)
     assert event["type"] == "result" and event["replies"] == ["早安～今天也加油喔"] and event["ok"] is True
     runner.finish()
     (plan,) = script.bodies["agent"]
-    assert "## 本機已用過的工具\ncontrol_mac_app" in plan["messages"][1]["content"]  # 同一句本機已用過的工具，背景不再用
+    assert "## 本機已用過的工具" not in plan["messages"][1]["content"]
 
 
 def test_local_llm_unavailable_escalates_and_tools_are_not_blocked(cloud, sh, monkeypatch, runner):
@@ -725,14 +726,14 @@ def test_fast_path_tool_is_blocked_for_the_cloud_but_others_run(cloud, local, sh
     assert out["replies"] == ["好喔～"] and task.kind == "succeeded"
 
 
-def test_local_llm_tool_is_blocked_for_the_cloud(cloud, local, sh, runner):
-    local.plan = {"tool_calls": [DIM, tc("chat_reply")]}
+def test_local_tool_with_chat_reply_is_left_to_the_agent(cloud, local, sh, runner):
+    local.plan = {"tool_calls": [DIM, tc("chat_reply")]}  # 有雲端時本機只在全部做完時執行，不會「本機用過、雲端不能再用」
     cloud.reply = Script(agent=[[DIM]], chat=["眼睛要休息喔"])
     out = r.process_voice_command(BRIGHT)
-    assert len([c for c in sh if c[0] == "osascript"]) == 1 and out["replies"] == ["眼睛要休息喔"]
+    assert [c for c in sh if c[0] == "osascript"] == [] and out["replies"] == ["眼睛要休息喔"]
     runner.finish()
     (task,) = runner.tasks
-    assert task.extra["cloud_blocked"] == ["adjust_screen_brightness"] and len([c for c in sh if c[0] == "osascript"]) == 1
+    assert not task.extra.get("cloud_blocked") and len([c for c in sh if c[0] == "osascript"]) == 1
 
 
 def test_failed_fast_path_tool_is_blocked_too(cloud, local, sh, runner):
@@ -746,12 +747,14 @@ def test_failed_fast_path_tool_is_blocked_too(cloud, local, sh, runner):
 
 def test_search_page_already_opened_blocks_web_answer(cloud, local, sh, monkeypatch, runner):
     monkeypatch.setenv("BRAVE_API_KEY", "BSA-TEST-x")
-    local.plan = {"tool_calls": [tc("web_search_or_open_url", {"query": "周杰倫"}), tc("chat_reply")]}
     script = cloud.reply = Script(agent=[[tc("web_answer", {"query": "周杰倫"})]], chat=["他是歌手～"])
-    r.execute_slow_path_llm("幫我搜尋周杰倫，順便聊聊他", {}, ExecContext(runner=runner))
+    ctx = ExecContext(runner=runner)
+    ctx.calls.append(("web_search_or_open_url", {"query": "周杰倫"}, True))  # 前一個子句由 Fast Path 開了搜尋頁（封鎖的來源只剩 Fast Path）
+    r.execute_slow_path_llm("幫我搜尋周杰倫，順便聊聊他", {}, ctx)
     runner.finish()
     (task,) = runner.tasks
-    assert [c[0] for c in sh] == ["open"] and task.extra["cloud_blocked"] == ["web_answer"] and len(script.bodies["chat"]) == 1
+    assert sh == [] and task.extra["cloud_blocked"] == ["web_answer"] and task.kind == "empty"
+    assert len(script.bodies["chat"]) == 2  # 有動作詞＝origin=agent：開場＋empty 旁白
 
 
 def test_text_only_changing_fact_is_not_rerouted_to_web_answer_after_a_search(cloud, local, sh):

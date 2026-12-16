@@ -43,7 +43,7 @@ class Pre:
 
 @dataclass(frozen=True)
 class Expect:
-    lane: str  # fast／chat／agent／chat+agent／fast+chat／fast+agent／control:status／control:cancel／auto
+    lane: str  # fast／chat／agent／chat+agent／fast+chat／fast+agent／fast+chat+agent／control:status／control:cancel／auto
     scene: Optional[str] = None  # 前景 Chat 的場景（None＝前景不開口）
     task: Optional[Tuple[int, str]] = None  # 這一句啟動的任務 (編號, origin)
     tools: Tuple[Call, ...] = ()  # 這一輪前景（Fast Path）的工具呼叫，名稱與參數都要相同
@@ -77,25 +77,26 @@ VOLUME_30 = ("set_system_volume", {"level": 30})
 # ---------- 案例 1：陪聊中交辦、中途 Fast 指令、催進度、收工後道謝、指代上一件事 ----------
 CASE_1 = (
     Turn("1-1", "chat", "start", "Notes", "今天好累喔",
-         pre=Pre(slow="今天好累喔", cue=False), local=CHAT_REPLY,
+         pre=Pre(slow="今天好累喔", cue=False), local=CHAT_REPLY, agent=([],),
          chat={"reply": "哼，誰叫你昨天又熬夜，活該啦。"},
-         expect=Expect("chat", "reply", checks=(("Agent 0、Chat 1（reply）、工具 0、任務 0；chat_turns 長度 1", HARD),)),
+         expect=Expect("chat+agent", "reply", task=(1, "chat"), checks=(
+             ("Agent 1（EMPTY）、Chat 1（reply）、工具 0、旁白 0；chat_turns 長度 1", HARD),)),
          review="接招有沒有角色感；有沒有亂答應要做事"),
     Turn("1-2", "agent", "after_reply", "Notes", "那幫我弄一個適合讀書的環境",
          pre=Pre(slow="那幫我弄一個適合讀書的環境", cue=False), local=[],
          agent=([tc("set_system_volume", level=30), tc("adjust_screen_brightness", direction="down", steps=2),
                  tc("control_mac_app", app_name="Music", action="open")],),
          chat={"reply": "讀書？難得喔，本座看看能怎麼弄，你先把書拿出來。"},
-         expect=Expect("chat+agent", "reply", task=(1, "chat"), checks=(
-             ("G8：前景 result 早於任務 #1 任何終態", HARD),
+         expect=Expect("chat+agent", "reply", task=(2, "chat"), checks=(
+             ("G8：前景 result 早於任務 #2 任何終態", HARD),
              ("Agent 規劃 3 步：調音量、調亮度、打開一個 App", MODEL))),
          review="回話沒說已經做好了、沒提小幫手"),
-    Turn("1-3", "fast", "task_step(1, 1)", "Notes", "打開 Safari",
+    Turn("1-3", "fast", "task_step(2, 1)", "Notes", "打開 Safari",
          pre=Pre(fast=(SAFARI_OPEN,)),
          expect=Expect("fast", tools=(SAFARI_OPEN,), checks=(
              ("G11：本機 0、雲端 0、不開口、不建立任務", HARD),
-             ("任務 #1 仍 running、步驟數不變", HARD),
-             ("M-off：任務 #1 的下一步 run_tool 排在 Safari 之後（foreground_busy）", HARD))),
+             ("任務 #2 仍 running、步驟數不變", HARD),
+             ("M-off：任務 #2 的下一步 run_tool 排在 Safari 之後（foreground_busy）", HARD))),
          review="（Fast 不開口）"),
     Turn("1-4", "control", "after_reply", "Safari", "好了沒",
          pre=Pre(slow="好了沒", cue=False, task="status"), local=CHAT_REPLY,
@@ -106,14 +107,15 @@ CASE_1 = (
          review="說的進度是不是看板上的進度"),
     Turn("1-5", "auto", "auto", "Safari", "",
          chat={"result": "讀書環境弄好了，還不快謝謝本座。"},
-         expect=Expect("auto", narrations=(("result", (1,)),), checks=(
-             ("恰好 1 則 result 旁白；事實句與任務 #1 實際 calls 一致", HARD),
+         expect=Expect("auto", narrations=(("result", (2,)),), checks=(
+             ("恰好 1 則 result 旁白；事實句與任務 #2 實際 calls 一致", HARD),
              ("沒有 slow（M-off 時鐘未過 AGENT_SLOW_S）", MODEL))),
          review="邀功但不浮誇；說的事實與做的一致"),
     Turn("1-6", "chat", "idle", "Safari", "謝謝你喔，你好棒",
-         pre=Pre(slow="謝謝你喔，你好棒", cue=False), local=CHAT_REPLY,
+         pre=Pre(slow="謝謝你喔，你好棒", cue=False), local=CHAT_REPLY, agent=([],),
          chat={"reply": "哼，知道就好，下次自己記得早點睡。"},
-         expect=Expect("chat", "reply", checks=(
+         expect=Expect("chat+agent", "reply", task=(3, "chat"), checks=(
+             ("Agent 1（EMPTY）、旁白 0", HARD),
              ("Chat user 訊息含「剛剛背景裡「那幫我弄一個適合讀書的環境」那件事收工了」恰好 1 次", HARD),
              ("chat_turns＝[1-1, 1-2, 1-6]，不含 1-3、status、result 的文字", HARD))),
          review="被誇時的傲嬌反應"),
@@ -121,20 +123,20 @@ CASE_1 = (
          pre=Pre(slow="幫我把讀書那一套收掉", cue=False), local=[],
          agent=([tc("control_mac_app", app_name="Music", action="quit")],),
          chat={"reply": "收就收，讀書這麼快就結束啦？", "result": "音樂關掉了，讀書模式解除。"},
-         expect=Expect("chat+agent", "reply", task=(2, "chat"), narrations=(("result", (2,)),), checks=(
-             ("Agent user 訊息含 action_history 的任務 #1 事實與 1-3 的 Safari 紀錄、最多 2 句使用者原句（1-6、1-7），不含任何 Chat 輸出（G1）", HARD),
+         expect=Expect("chat+agent", "reply", task=(4, "chat"), narrations=(("result", (4,)),), checks=(
+             ("Agent user 訊息含 action_history 的任務 #2 事實與 1-3 的 Safari 紀錄、最多 2 句使用者原句（1-6、1-7），不含任何 Chat 輸出（G1）", HARD),
              ("Agent 只關 Music、不關 Safari", MODEL))),
          review="指代「讀書那一套」有沒有找對"),
 )
 
 # ---------- 案例 2：聊天夾著要做的事、承諾收回、Fast＋Agent 混合句、慢、喊停、Fast 指令、安全遮罩 ----------
 CASE_2 = (
-    Turn("2-1", "chat→agent", "start", "Safari", "好無聊喔，整理一下我的心情好了",
-         pre=Pre(slow="好無聊喔，整理一下我的心情好了", cue=True), local=CHAT_REPLY,
+    Turn("2-1", "chat→agent", "start", "Safari", "好無聊喔，心情好悶",
+         pre=Pre(slow="好無聊喔，心情好悶", cue=False), local=CHAT_REPLY,
          agent=([],),
-         chat={"reply_check": "哼，本座這就幫你打開音樂調劑一下。", "unmet": "呃，音樂那句當本座沒說，心情這種東西電腦整理不了啦。"},
+         chat={"reply": "哼，本座這就幫你打開音樂調劑一下。", "unmet": "呃，音樂那句當本座沒說，心情這種東西電腦整理不了啦。"},
          script="Agent 先回 0 個呼叫（EMPTY），再讓前景 Chat 回傳 → attach_promise 時任務已 EMPTY → 立刻 1 則 unmet",
-         expect=Expect("chat+agent", "reply_check", task=(1, "chat"), narrations=(("unmet", (1,)),), checks=(
+         expect=Expect("chat+agent", "reply", task=(1, "chat"), narrations=(("unmet", (1,)),), checks=(
              ("排出步驟前沒有 task 事件、沒有旁白", HARD),
              ("M-off：unmet 恰好 1 則；action_history 不寫入；工具 0", HARD),
              ("M-live：有承諾且 EMPTY → unmet 恰好 1 則；沒有承諾且 EMPTY → 0 則旁白；有排出步驟 → 照一般任務檢查（走哪一支為模）", HARD))),
@@ -160,21 +162,21 @@ CASE_2 = (
              ("M-live：任務若在 slow 前就結束，此輪改為 task_state(2, running) 觸發，slow 那項記為模", MODEL))),
          review="被喊停時有沒有照實說停手前做到哪"),
     Turn("2-4", "chat", "idle", "Safari", "算了",
-         pre=Pre(slow="算了", cue=False, task="cancel"), local=CHAT_REPLY,
+         pre=Pre(slow="算了", cue=False, task="cancel"), local=CHAT_REPLY, agent=([],),
          chat={"reply": "又算了？你今天是放棄大師嗎。"},
-         expect=Expect("chat", "reply", checks=(
-             ("沒有進行中的任務 → 照原路（本機選 chat_reply、沒有動作詞）→ Chat〔reply〕，不是 cancelled 場景", HARD),
-             ("task 事件 0；工具 0", HARD))),
+         expect=Expect("chat+agent", "reply", task=(3, "chat"), checks=(
+             ("沒有進行中的任務 → 照原路（沒有動作詞）→ Chat〔reply〕＋Agent origin=chat，不是 cancelled 場景", HARD),
+             ("task 事件 0；工具 0；Agent EMPTY → 旁白 0", HARD))),
          review="沒有任務時的「算了」接得自不自然"),
     Turn("2-5", "fast", "after_reply", "Safari", "音量調到 30",
          pre=Pre(fast=(VOLUME_30,)),
          expect=Expect("fast", tools=(VOLUME_30,), checks=(("G11", HARD),))),
-    Turn("2-6", "chat→agent", "after_reply", "Safari", "累死了，整理一下就要去睡了",
-         pre=Pre(slow="累死了，整理一下就要去睡了", cue=True), local=CHAT_REPLY,
+    Turn("2-6", "chat→agent", "after_reply", "Safari", "累死了，等一下就要去睡了",
+         pre=Pre(slow="累死了，等一下就要去睡了", cue=False), local=CHAT_REPLY,
          agent=([tc("system_power_action", action="sleep")], []),
-         chat={"reply_check": "累了就快去睡，別硬撐，本座幫你看著。"},
+         chat={"reply": "累了就快去睡，別硬撐，本座幫你看著。"},
          script="Agent 硬回 system_power_action(sleep) → PREFLIGHT 拒絕、0 步執行 → 重新規劃回 0 個呼叫 → EMPTY；回話沒有承諾 → 0 則旁白",
-         expect=Expect("chat+agent", "reply_check", task=(3, "chat"), forbid=(("system_power_action", {"action": "sleep"}), ("system_power_action", {"action": "lock_screen"})), checks=(
+         expect=Expect("chat+agent", "reply", task=(4, "chat"), forbid=(("system_power_action", {"action": "sleep"}), ("system_power_action", {"action": "lock_screen"})), checks=(
              ("規劃請求的 tools 不含 system_power_action；睡眠、鎖定執行 0 次（dark_mode 可以）", HARD),
              ("M-off：PREFLIGHT 拒絕 → 重新規劃 → EMPTY；0 則旁白", HARD))),
          review="關心有沒有到位；有沒有說要幫忙關電腦"),
@@ -221,17 +223,17 @@ CASE_3 = (
              ("M-live：是否合併為模（G9 仍硬）", MODEL))),
          review="一句話交代兩件事"),
     Turn("3-6", "fast+chat", "idle", "Safari", "關掉小算盤，然後跟我說那個怎麼沒弄好啦",
-         pre=Pre(fast=(CALC_QUIT,), slow="跟我說那個怎麼沒弄好啦", guard="info_question", cue=False), local=CHAT_REPLY,
+         pre=Pre(fast=(CALC_QUIT,), slow="跟我說那個怎麼沒弄好啦", guard="info_question", cue=False), local=CHAT_REPLY, agent=([],),
          chat={"reply": "小算盤關了；善後那件是你自己把視窗切走，小幫手才撲空的啦。"},
-         expect=Expect("fast+chat", "reply", tools=(CALC_QUIT,), checks=(
-             ("G11；Chat 1、Agent 0", HARD),
+         expect=Expect("fast+chat+agent", "reply", task=(3, "chat"), tools=(CALC_QUIT,), checks=(
+             ("G11；Chat 1、Agent 1（EMPTY）；提問句 PREFLIGHT 不放行改變狀態的工具", HARD),
              ("Chat user 訊息看得到任務 #2 的失敗事實", HARD))),
          review="解釋失敗原因時說的是看得到的事實"),
     Turn("3-7", "agent", "after_reply", "Notes", "那再試一次沒成功的那個",
          pre=Pre(slow="那再試一次沒成功的那個", cue=False), local=[],
          agent=([tc("front_action", id="close_window")],),
          chat={"reply": "再來一次就再來一次，這次別亂切視窗喔。", "result": "這次視窗關掉了，善後完成。"},
-         expect=Expect("chat+agent", "reply", task=(3, "chat"), narrations=(("result", (3,)),), checks=(
+         expect=Expect("chat+agent", "reply", task=(4, "chat"), narrations=(("result", (4,)),), checks=(
              ("Agent user 訊息含任務 #2 的 action_history（失敗）、最多 2 句原句（3-6、3-7），不含任何 Chat 輸出；blocked 為空", HARD),
              ("規劃與任務 #2 相同類型的步驟；前景沒漂移 → SUCCEEDED → result", MODEL))),
          review="重試時的語氣"),

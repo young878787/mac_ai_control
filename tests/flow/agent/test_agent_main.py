@@ -180,16 +180,18 @@ def main_env(monkeypatch, cloud, runner, front):
 
 def test_case_1_chat_task_fast_status_thanks_and_reference(main_env):
     m = main_env(1)
-    out = m.say("1-1")
-    assert out["replies"] == [m.turns["1-1"].chat["reply"]] and m.calls() == [] and m.runner.tasks == []
-    assert len(m.bodies("chat")) == 1 and m.bodies("agent") == [] and len(memory.STORE.chat_turns()) == 1
+    out = m.say("1-1")  # 純聊天也跑 Agent 第一關（計畫 2026-12-15-chat-agent-handoff Q8）
+    assert out["replies"] == [m.turns["1-1"].chat["reply"]] and m.calls() == [] and m.task(1).origin == "chat"
+    assert len(m.bodies("chat")) == 1 and len(memory.STORE.chat_turns()) == 1
+    m.runner.finish()
+    assert m.task(1).kind == "empty" and len(m.bodies("agent")) == 1 and m.narrations() == [] and m.calls() == []
 
     out = m.say("1-2")
     assert out["replies"] == [m.turns["1-2"].chat["reply"]] and out["steps"][0]["lane"] == "chat_agent"
-    task1 = m.task(1)
+    task1 = m.task(2)
     assert task1.origin == "chat" and not task1.done and m.calls() == []  # G8：前景回來時任務還沒任何終態、什麼都沒做
 
-    m.runner.step()  # task_step(1, 1)：規劃好 → 做完第 1 步
+    m.runner.step()  # task_step(2, 1)：規劃好 → 做完第 1 步
     m.runner.step()
     assert task1.step == (1, 3)
     out = m.say("1-3")
@@ -203,7 +205,7 @@ def test_case_1_chat_task_fast_status_thanks_and_reference(main_env):
 
     m.say("1-5")
     m.runner.finish()
-    assert m.narrations() == [("result", (1,))]
+    assert m.narrations() == [("result", (2,))]
     assert task1.kind == "succeeded" and [c[0] for c in m.calls()] == ["adjust_screen_brightness", "control_mac_app"]
     assert [(n, ok) for n, _, ok in task1.calls] == [("set_system_volume", True), ("adjust_screen_brightness", True), ("control_mac_app", True)]
     assert m.events("narration")[0]["text"] == m.turns["1-5"].chat["result"]
@@ -212,15 +214,17 @@ def test_case_1_chat_task_fast_status_thanks_and_reference(main_env):
     assert out["replies"] == [m.turns["1-6"].chat["reply"]]
     assert m.chat_user().count("剛剛背景裡「那幫我弄一個適合讀書的環境」那件事收工了") == 1
     assert [x["user_text"] for x in memory.STORE.chat_turns()] == [norm(m.turns[t].text) for t in ("1-1", "1-2", "1-6")]
+    m.runner.finish()
+    assert m.task(3).origin == "chat" and m.task(3).kind == "empty" and m.narrations() == [] and m.calls() == []
 
     out = m.say("1-7")
     assert out["replies"] == [m.turns["1-7"].chat["reply"]]
     m.runner.finish()
-    assert m.narrations() == [("result", (2,))] and m.task(2).kind == "succeeded"
+    assert m.narrations() == [("result", (4,))] and m.task(4).kind == "succeeded"
     assert m.calls() == [("control_mac_app", {"app_name": "Music", "action": "quit"})]
     (plan,) = m.bodies("agent")
     user = plan["messages"][1]["content"]
-    assert "那幫我弄一個適合讀書的環境" in user and "Safari" in user  # 任務 #1 的事實與 1-3 的 Safari 紀錄
+    assert "那幫我弄一個適合讀書的環境" in user and "Safari" in user  # 任務 #2 的事實與 1-3 的 Safari 紀錄
     assert norm(m.turns["1-6"].text) in user and norm(m.turns["1-1"].text) not in user  # 最多 2 句使用者原句
     chat_texts = [v for t in m.turns.values() for v in t.chat.values()]
     assert not any(text in user for text in chat_texts)  # G1：不含任何 Chat 輸出
@@ -228,9 +232,9 @@ def test_case_1_chat_task_fast_status_thanks_and_reference(main_env):
 
 def test_case_2_promise_mixed_slow_cancel_fast_and_safety(main_env):
     m = main_env(2)
-    m.cloud.before["reply_check"] = m.runner.run  # Agent 先回 0 個呼叫（EMPTY），前景 Chat 才回傳
+    m.cloud.before["reply"] = m.runner.run  # Agent 先回 0 個呼叫（EMPTY），前景 Chat 才回傳
     out = m.say("2-1")
-    assert out["replies"] == [m.turns["2-1"].chat["reply_check"]] and out["steps"][0]["lane"] == "reply_check"
+    assert out["replies"] == [m.turns["2-1"].chat["reply"]] and out["steps"][0]["lane"] == "chat_agent"
     task1 = m.task(1)
     assert task1.origin == "chat" and task1.state == "succeeded" and task1.kind == "unmet"
     m.runner.narrate()
@@ -260,16 +264,18 @@ def test_case_2_promise_mixed_slow_cancel_fast_and_safety(main_env):
 
     out = m.say("2-4")
     assert out["replies"] == [m.turns["2-4"].chat["reply"]] and m.cloud.scenes[-1] == ("2-4", "reply")
-    assert m.events("task") == [] and m.calls() == []
+    assert m.task(3).origin == "chat" and m.events("task") == [] and m.calls() == []
+    m.runner.finish()
+    assert m.task(3).kind == "empty" and m.narrations() == [] and m.calls() == []
 
     out = m.say("2-5")
     fast_only(m, out, m.turns["2-5"].expect.tools)
 
     out = m.say("2-6")
-    assert out["replies"] == [m.turns["2-6"].chat["reply_check"]]
+    assert out["replies"] == [m.turns["2-6"].chat["reply"]]
     m.runner.finish()
-    task3 = m.task(3)
-    assert task3.origin == "chat" and task3.state == "succeeded" and task3.kind == "empty" and m.narrations() == []
+    task4 = m.task(4)
+    assert task4.origin == "chat" and task4.state == "succeeded" and task4.kind == "empty" and m.narrations() == []
     replan = m.bodies("agent")[1]["messages"]
     assert replan[-1]["role"] == "tool" and "不能用 system_power_action" in replan[-1]["content"]  # PREFLIGHT 拒絕的原因交給重新規劃
     assert all("system_power_action" not in tool_names(b) for b in m.bodies("agent"))
@@ -305,13 +311,15 @@ def test_case_3_two_tasks_front_drift_merged_and_retry(main_env):
 
     out = m.say("3-6")
     assert out["replies"] == [m.turns["3-6"].chat["reply"]] and m.calls() == [m.turns["3-6"].expect.tools[0]]
-    assert len(m.bodies("chat")) == 1 and m.bodies("agent") == []
+    assert len(m.bodies("chat")) == 1 and m.task(3).origin == "chat"
     assert f"「{m.turns['3-2'].pre.slow}」那件事沒成" in m.chat_user()  # 看得到任務 #2 的失敗事實
+    m.runner.finish()
+    assert len(m.bodies("agent")) == 1 and m.task(3).kind == "empty" and m.narrations() == [] and m.calls() == [m.turns["3-6"].expect.tools[0]]
 
     out = m.say("3-7")
     assert out["replies"] == [m.turns["3-7"].chat["reply"]]
     m.runner.finish()
-    assert m.task(3).kind == "succeeded" and m.narrations() == [("result", (3,))]
+    assert m.task(4).kind == "succeeded" and m.narrations() == [("result", (4,))]
     user = m.bodies("agent")[0]["messages"][1]["content"]
     assert m.turns["3-2"].pre.slow in user and m.turns["3-6"].pre.slow in user and "本機已用過的工具" not in user
     chat_texts = [v for t in m.turns.values() for v in t.chat.values()]

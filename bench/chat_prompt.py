@@ -6,7 +6,7 @@ reply 場景 12 句 × 3 組心情（36 次）＋12 個場景各 3 次（36 次�
     python bench/chat_prompt.py --only scenes   # 只跑 12 個場景（36 次）
     python bench/chat_prompt.py --only g1       # 只跑 G1 只聊天（30 次，計畫 docs/plans/active/2026-12-11-v1-live-fixes.md §4.2）
 
-通過標準：全部 HTTP 200、finish_reason＝stop、非空、沒有殘留簡體；reply_check／opening／progress／slow／failure／unmet 沒有 claims_done。
+通過標準：全部 HTTP 200、finish_reason＝stop、非空、沒有殘留簡體；opening／progress／slow／failure／unmet 沒有 claims_done。
 G1 組：否定、敘述句被守門擋下、什麼都沒做，user 訊息附 companion.G1_NOTE（同產品）；有沒有說成做好或正在做由人逐則判定，
 claims_done 只記錄（產品會換固定句），不算 FAIL。
 印出全部回覆與 length 比例；回覆有不有趣不是通過條件，由人看。不寫任何檔案（回覆只印在終端機）。
@@ -26,7 +26,7 @@ from mac_ai.router.llm import cloud_client  # noqa: E402
 from mac_ai.router.text import hant  # noqa: E402
 
 REPEAT = 3
-CLAIM_CHECKED = ("reply_check", "opening", "progress", "slow", "failure", "unmet")  # 這些場景不能說成已經做好
+CLAIM_CHECKED = ("opening", "progress", "slow", "failure", "unmet")  # 這些場景不能說成已經做好
 MOODS: Dict[str, Dict[str, float]] = {
     "中性": dict(config.COMPANION_MOOD),
     "開心": {**config.COMPANION_MOOD, "pleased": 0.7},
@@ -44,7 +44,6 @@ G1_SENTENCES = [
 # 每個場景的範例：build_user_message 的參數（事實句照產品格式：agent.describe 的白話）
 SCENE_ARGS: Dict[str, dict] = {
     "reply": {"utterance": "好無聊喔"},
-    "reply_check": {"utterance": "好無聊喔，整理一下我的心情好了", "fact": ""},
     "opening": {"utterance": "那幫我弄一個適合讀書的環境"},
     "status": {"utterance": "好了沒", "board": [{"task_id": 1, "intent": "那幫我弄一個適合讀書的環境", "state": "running",
                                                   "step": (1, 3), "elapsed_s": 6.0}]},

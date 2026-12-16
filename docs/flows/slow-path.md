@@ -10,21 +10,18 @@ flowchart TD
     Guard -- "reference 且有雲端＋runner" --> RefAgent[["launch_agent（opening）<br/>不呼叫本機 LLM"]]
     ChatOnly -- "CloudError、length、沒有文字、claims_done 或承諾對不上" --> NoAction
     ChatOnly -- "文字回覆" --> Reply["回覆寫入 ctx.replies<br/>與 Chat 對話軌道"]
-    Guard -- "一般／info_question" --> Local[["plan_slow_path<br/>SYSTEM_PROMPT＋TOOLS_SCHEMA"]]
-    Local --> Validate{"validate_calls"}
-    Validate -- "通過的 calls" --> LocalRun["逐個 run_tool<br/>chat_reply 只標記"]
-    Validate -- "沒有 calls 而且要看畫面" --> Screen["read_screen 補救"]
-    Local -- "LLMError" --> Need{"needs_cloud"}
-    LocalRun --> Need
-    Need -- "否" --> Done["✅／❌ 動作結果"]
-    Need -- "是且有雲端" --> Lanes{"cloud_lanes"}
-    Lanes -- "answer：只選 chat_reply＋會變的事實" --> WebAnswer["web_answer（U12）"]
-    Lanes -- "chat：只選 chat_reply、沒有動作詞" --> ChatOnly2[["chat_lane（reply）"]]
-    ChatOnly2 -- "文字回覆" --> Reply
-    ChatOnly2 -- "失敗" --> NoCloud
-    Lanes -- "reply_check／chat_agent／opening<br/>且有 ctx.runner" --> Launch[["launch_agent<br/>runner.launch → chat_lane（回話或開場）→ attach_promise"]]
+    Guard -- "一般／info_question" --> Local[["plan_slow_path → validate_calls<br/>SYSTEM_PROMPT＋TOOLS_SCHEMA；LLMError 時沒有 calls"]]
+    Local --> AgentRoute{"有雲端且有 ctx.runner？"}
+    AgentRoute -- "是" --> Primary{"local_primary<br/>1～2 個、全是初級工具、沒有被拒"}
+    Primary -- "是：逐個 run_tool，不升級" --> Done["✅／❌ 動作結果"]
+    Primary -- "否：本機的選擇一律不執行" --> Lanes{"cloud_lanes<br/>只看原句"}
+    Lanes -- "answer：會變的事實" --> WebAnswer["web_answer（U12）"]
+    Lanes -- "opening：reference、local_miss、動作詞、看畫面<br/>chat_agent：其他" --> Launch[["launch_agent<br/>runner.launch → chat_lane（開場或回話）→ attach_promise"]]
     Launch --> Reply
-    Lanes -- "reply_check／chat_agent／opening<br/>沒有 ctx.runner" --> AnyAction
+    AgentRoute -- "否" --> OldRun["逐個 run_tool<br/>沒有 calls 又要看畫面 → read_screen 補救"]
+    OldRun --> Need{"needs_cloud"}
+    Need -- "否" --> Done
+    Need -- "是、有雲端但沒有 runner（只有測試）、只選 chat_reply" --> TestOnly["cloud_lanes 的 answer → web_answer<br/>chat_agent → chat_lane（reply）；其他照沒有雲端"]
     Need -- "是且沒有雲端" --> AnyAction{"本機 LLMError？<br/>有執行 chat_reply 以外的動作？"}
     AnyAction -- "LLMError" --> Raise["拋出 LLMError<br/>pipeline._recover_slow_segment 補救"]
     AnyAction -- "有動作" --> Done
@@ -43,19 +40,18 @@ flowchart TD
   - `reference`（被擋的子句都是用時間詞指稱對象的請求，`fast_path.time_reference`：「把剛剛關掉的 Safari 打開」）→ 不呼叫本機 LLM：有雲端且有 `ctx.runner` → `step["lane"]="opening"`、`slow_path.launch_agent("opening")`（origin=agent，不遮工具）；否則與 `no_action` 相同。
   - `info_question`（每個子句都是資訊提問）→ 照常規劃，但執行前丟掉 `STATE_TOOLS`（本機、雲端兩步都丟）。
 - `targets`＝memory 裡最近 `WAKE_SESSION_S`（60 秒）內成功的對象 ∪ 本句前面步驟的對象（給「它」的對象守門用）。
-- **本機先** → `plan_slow_path`：`_llm(SYSTEM_PROMPT＋build_user_message(原句、名稱對照、本機搜尋結果、前景 App), PLAN_TIMEOUT_S（10 秒）, max_tokens 192)` → `validate_calls`；`step["route"]="local"`，記 `local_ms`。
-  - `LLMError` → 記 `step["local_error"]`，本機什麼都沒做，往下升級。
-  - 沒 calls 也沒被拒、而且原句要看畫面（`_is_look_at_screen`）→ `read_screen` 補救，結果本身就是回覆，不升級。規劃呼叫的 content 不採用。
-  - 有 calls → 逐個 `run_tool`（在呼叫雲端之前就執行）。`chat_reply` 不呼叫模型，只回「需要雲端回話」的標記。
-- **`slow_path.needs_cloud`**（純函式）：`LLMError`、沒有任何 call（含全部被拒、被 `info_question` 丟光）、或選了 `chat_reply` → 升級，記 `step["needs_cloud"]`；否則回本機的結果，雲端 0 次。
-- **雲端分線** `slow_path.cloud_lanes`（純函式，有雲端才跑；記 `step["lane"]`；[0039](../decisions/0039-chat-agent-dual-track.md)）：
-  - `answer`：本機只選 `chat_reply`、`verify_query(原句)` 成立、網路查詢類沒被這一句用過 → 直接 `web_answer`（U12，查詢字用原話，記 `[Route 導向] 不憑記憶回答`），不呼叫 Chat。
-  - `chat`：本機只選 `chat_reply`、沒有動作詞（`query_intent.has_action_cue`）、也不是要看畫面 → `chat_lane("reply", fallback＝NO_CLOUD_REPLY)`。
-  - `reply_check`：`chat_reply`＋其他工具或被拒的呼叫，或只選 `chat_reply` 但有動作詞／要看畫面 → 背景任務 `origin="chat"`＋Chat 回話兼開場（附本機這一句做好的事實）。
-  - `chat_agent`：本機什麼都沒選（不是 `LLMError`、不是 `local_miss`、沒有被拒的呼叫、沒被 `info_question` 丟光），而且沒有動作詞、不是要看畫面、`verify_query(原句)` 不成立 → 背景任務 `origin="chat"`＋Chat 一般回話（`reply` 場景，不提小幫手；採用的回話照舊寫進 Chat 對話軌道）。Agent 排出步驟才開始做、才有旁白；EMPTY 安靜結束、不寫記憶。
-  - `opening`：其他沒有任何 call 的（`LLMError`、`local_miss`、全部被拒、被 `info_question` 丟光、有動作詞、要看畫面、會變的事實）→ 背景任務 `origin="agent"`＋Chat 開場。
-- **`slow_path.launch_agent`**（`reply_check`、`chat_agent`、`opening`，而且 `ctx.runner` 不是 None）：先 `ctx.runner.launch`（立刻回來；帶 `local_miss`、目前視窗、這一句做過的 `ctx.calls`、`blocked＝fastpath_tools(ctx)`、對象、`web`、守門結果、啟動時的前景 App、這一句的原話 `said`），再 `chat_lane(場景, fallback＝NO_CLOUD_REPLY, launched=True)`（`chat_agent` 用 `reply` 場景）；回覆的承諾交給 `TaskManager.attach_promise`，採用的開場算這個任務的一則旁白（`Narrator.note_spoken`），文字記成任務的 `last_narration`（之後的旁白記得說過什麼）。`step["route"]="agent"`、`step["task_id"]`。關閉中 `launch` 回 None → 回固定句 `NO_NEW_TASK_REPLY`，不呼叫 Chat。前景不執行任何雲端規劃的工具；背景怎麼規劃、執行、講旁白見 [agent-tasks.md](agent-tasks.md) L、M。
-  - `slow_path.fastpath_tools`：這一句 `ctx.calls` 裡 Fast Path 與本機 LLM 呼叫過的工具名稱（成功或失敗；不含雲端自己執行的與 `chat_reply`）。
+- **本機先** → `plan_slow_path`：`_llm(SYSTEM_PROMPT＋build_user_message(原句、名稱對照、本機搜尋結果、前景 App), PLAN_TIMEOUT_S（10 秒）, max_tokens 192)` → `validate_calls`；`step["route"]="local"`，記 `local_ms`。`LLMError` → 記 `step["local_error"]`，本機什麼都沒做。規劃呼叫的 content 不採用。
+- **有雲端且有 `ctx.runner`（正式路徑；計畫 [2026-12-15 Chat／Agent 交接](../plans/active/2026-12-15-chat-agent-handoff.md) §3.1、§3.2）**：
+  - `slow_path.local_primary`（純函式）：本機 LLM 可用、沒有被拒的呼叫、1～`LOCAL_MAX_CALLS`（2）個呼叫、全部在 `LOCAL_PRIMARY_TOOLS`（`control_mac_app`、`set_system_volume`、`adjust_screen_brightness`、`open_project`）→ 逐個 `run_tool`，不升級。`info_question` 先丟掉 `STATE_TOOLS`，所以提問句不會成立。
+  - 不成立 → 本機的選擇一律不執行（記 `step["local_dropped"]`、`step["needs_cloud"]`），也不做看畫面補救；`slow_path.cloud_lanes`（純函式，只看原句，不看本機選了什麼；記 `step["lane"]`）：
+    - `opening`：`reference`、`local_miss`、有動作詞（`query_intent.has_action_cue`）、要看畫面（`_is_look_at_screen`）→ 背景任務 `origin="agent"`＋Chat 開場。
+    - `answer`：`verify_query(原句)` 成立、網路查詢類沒被這一句 Fast Path 用過 → 直接 `web_answer`（U12，查詢字用原話，記 `[Route 導向] 不憑記憶回答`），不呼叫 Chat。
+    - `chat_agent`：其他 → 背景任務 `origin="chat"`＋Chat 一般回話（`reply` 場景，不提小幫手；採用的回話照舊寫進 Chat 對話軌道）。Agent 排出步驟才開始做、才有旁白；EMPTY 安靜結束、不寫記憶。
+- **沒有雲端（或有雲端但沒有 `ctx.runner`，只有測試）**：照舊——沒 calls 也沒被拒、而且原句要看畫面 → `read_screen` 補救，結果本身就是回覆；有 calls → 逐個 `run_tool`（`chat_reply` 不呼叫模型，只回「需要雲端回話」的標記）。
+  - **`slow_path.needs_cloud`**（純函式）：`LLMError`、沒有任何 call（含全部被拒、被 `info_question` 丟光）、或選了 `chat_reply` → 記 `step["needs_cloud"]`；否則回本機的結果。
+  - 有雲端、沒有 runner、本機只選 `chat_reply`（沒有被拒的）：`cloud_lanes` 是 `answer` → `web_answer`；`chat_agent` → `chat_lane("reply", fallback＝NO_CLOUD_REPLY)`（`step["lane"]="chat"`）；`opening` → 照沒有雲端處理。
+- **`slow_path.launch_agent`**（`opening`、`chat_agent`）：先 `ctx.runner.launch`（立刻回來；帶 `local_miss`、目前視窗、這一句做過的 `ctx.calls`、`blocked＝fastpath_tools(ctx)`、對象、`web`、守門結果、啟動時的前景 App、這一句的原話 `said`），再 `chat_lane(場景, fallback＝NO_CLOUD_REPLY, check_claims, launched=True)`（`chat_agent` 用 `reply` 場景；任務剛啟動，兩種場景的完成宣稱都換固定句）；回覆的承諾交給 `TaskManager.attach_promise`，採用的開場算這個任務的一則旁白（`Narrator.note_spoken`），文字記成任務的 `last_narration`（之後的旁白記得說過什麼）。`step["route"]="agent"`、`step["task_id"]`。關閉中 `launch` 回 None → 回固定句 `NO_NEW_TASK_REPLY`，不呼叫 Chat。前景不執行任何雲端規劃的工具；背景怎麼規劃、執行、講旁白見 [agent-tasks.md](agent-tasks.md) L、M。
+  - `slow_path.fastpath_tools`：這一句 `ctx.calls` 裡 Fast Path 與本機 LLM 呼叫過的工具名稱（成功或失敗；不含雲端自己執行的與 `chat_reply`）。有雲端時本機只在全部做完時執行、不會升級，所以實際上只剩 Fast Path 的工具。
 - **背景 Agent 的實作**（`slow_path.agent_plan`、`agent_preflight`、`agent_fallback`、`agent_execute`、`narration_text`，由 `task_runner` 注入 `agent.ThinAgentFSM`）：見 [agent-tasks.md](agent-tasks.md) L、M。
 - **沒有雲端或雲端沒處理**：
   - 本機 `LLMError` → 拋出，由 `pipeline` 的 `_recover_slow_segment` 補救（與以前相同）。
@@ -67,17 +63,17 @@ flowchart TD
 | 呼叫端 | 場景 | 失敗時的固定句 |
 |---|---|---|
 | `intent_guard` 的 `no_action`（G1，`check_claims`、`note＝companion.G1_NOTE`） | reply | `NO_ACTION_REPLY` |
-| `cloud_lanes` 的 chat 線 | reply | `NO_CLOUD_REPLY` |
-| `launch_agent`（`launched=True`） | opening／reply_check；chat_agent 用 reply | `NO_CLOUD_REPLY` |
+| `cloud_lanes` 的 chat_agent 線、沒有 runner（只有測試） | reply | `NO_CLOUD_REPLY` |
+| `launch_agent`（`check_claims`、`launched=True`） | opening；chat_agent 用 reply | `NO_CLOUD_REPLY` |
 | pipeline 的 escalate kind＝chat（「我住 X」，[0024](../decisions/0024-home-city-and-answer-timeout.md)；不跑 `intent_guard`，Fast Path 已經命中） | reply | 「我住 X」的固定句 |
 | pipeline 的任務控制（main-flow C 步驟 4 的 task） | status／cancelled | `TASK_STATUS_REPLY`／`TASK_CANCEL_REPLY` |
 
 - 有雲端 → `companion.build_user_message`（純敘事：Chat 對話軌道 `memory.STORE.chat_turns`、工具歷程軌道 `memory.STORE.action_history` 最新 5 筆的事實句（前景操作寫成「使用者說…時，它…」，背景任務寫成收工／沒成／被喊停）、看板、使用者這句（整句 `ctx.normalized`）、note、fact、場景句、心情與 `emotion_va.score` 的白話直覺、開場別重複、收尾）→ `cloud_client.chat(CHAT_SYSTEM_PROMPT, 不帶工具, CHAT_MAX_TOKENS, CHAT_SAMPLING, no_cache)`；`step["route"]="chat"`、`step["chat_scene"]`。
 - 不採用，改回固定句：
   - CloudError、`length`、空字串（記 `step["chat_dropped"]`）。
-  - `check_claims`（G1）或場景在 `slow_path.CLAIM_SCENES`（opening、reply_check、status 與旁白的 progress、slow、failure、unmet）時，`claims_done` 判定為完成宣稱（記 `step["claims_blocked"]`）。
+  - `check_claims`（G1）或場景在 `slow_path.CLAIM_SCENES`（opening、status 與旁白的 progress、slow、failure、unmet）時，`claims_done` 判定為完成宣稱（記 `step["claims_blocked"]`）。
   - `slow_path.promised_tools`（「我去／幫你／這就／馬上＋具體動作」）的承諾：`launched`（背景任務剛啟動）→ 記在 `step["promised"]`，由 `launch_agent` 交給 `TaskManager.attach_promise`（見 agent-tasks.md M）；否則承諾的工具不在這一句的 `ctx.calls` 裡 → 換成 `unmet` 參數的固定句（預設 `NO_ACTION_REPLY`），記 `step["promise_unmet"]`。
-- 採用的文字放進 `ctx.replies`、`ctx.ai_reply=True`；場景在 `companion.CHAT_TRACK_SCENES`（reply、reply_check）時寫進 Chat 對話軌道（`memory.STORE.add_chat_turn`）。固定句不寫。
+- 採用的文字放進 `ctx.replies`、`ctx.ai_reply=True`；場景在 `companion.CHAT_TRACK_SCENES`（reply）時寫進 Chat 對話軌道（`memory.STORE.add_chat_turn`）。固定句不寫。
 - 沒有雲端、熔斷 → 回固定句，不呼叫本機模型（本機不聊天，[0037](../decisions/0037-three-tier-routing.md)）；固定句是失敗前綴（`NO_CLOUD_REPLY`）時同時寫進結果（狀態算失敗）。
 
 ## K. validate_calls（本機規劃與背景 Agent 共用，依序）

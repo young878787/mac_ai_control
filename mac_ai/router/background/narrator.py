@@ -111,7 +111,7 @@ class Narrator:
         return None  # created、queued、planned、step、replanning：不講；cancelled：前景的 cancelled 場景講過了
 
     def note_spoken(self, task_id: int) -> None:
-        """前景開場（opening／reply_check）也算這個任務的一則旁白（節流用）"""
+        """前景開場（opening）也算這個任務的一則旁白（節流用）"""
         with self._lock:
             self._said.setdefault(task_id, _Said()).last_t = self.clock()
 

@@ -175,26 +175,81 @@ def test_without_cloud_nothing_changes(chatty, ran, sh):
     assert out["replies"] == [slow_path.NO_CLOUD_REPLY.format("好無聊喔")] and "chat_scene" not in out["steps"][0]
 
 
-# ---------- 本機什麼都沒選：chat_agent（只聊天＋Agent 靜默判斷）或照舊 opening ----------
+# ---------- 分線只看原句（計畫 2026-12-15-chat-agent-handoff §3.2）----------
 THANKS = "謝謝你喔，你好棒"
 
 
 @pytest.mark.parametrize("text, kw, lane", [
     (THANKS, {}, "chat_agent"),
     ("誰發明了電話", {}, "chat_agent"),
-    (THANKS, {"error": True}, "opening"),
     (THANKS, {"local_miss": {"query": "x"}}, "opening"),
-    (THANKS, {"rejected": ["control_mac_app"]}, "opening"),
-    (THANKS, {"dropped": True}, "opening"),
+    (THANKS, {"guard": "reference"}, "opening"),
     ("幫我打開那個", {}, "opening"),
     ("看一下畫面上寫什麼", {}, "opening"),
-    ("台積電今天股價多少", {}, "opening"),
-    ("台積電今天股價多少", {"blocked": {"web_answer"}}, "opening"),
+    ("台積電今天股價多少", {}, "answer"),
+    ("台積電今天股價多少", {"blocked": {"web_answer"}}, "chat_agent"),
 ])
-def test_lanes_when_the_local_model_picked_nothing(text, kw, lane):
-    args = {"error": False, "rejected": [], "local_miss": None, "blocked": set(), **kw}
-    dropped = args.pop("dropped", False)
-    assert slow_path.cloud_lanes(text, [], args["error"], args["rejected"], args["local_miss"], args["blocked"], dropped=dropped) == lane
+def test_lanes_only_look_at_the_utterance(text, kw, lane):
+    args = {"guard": None, "local_miss": None, "blocked": set(), **kw}
+    assert slow_path.cloud_lanes(text, args["guard"], args["local_miss"], args["blocked"]) == lane
+
+
+DIM = tc("adjust_screen_brightness", {"direction": "down", "steps": 3})
+VOL = tc("set_system_volume", {"level": 30})
+SAFARI = tc("control_mac_app", {"app_name": "Safari", "action": "open"})
+BRIGHT = "螢幕太亮了眼睛好痛"
+
+
+def _c(name, args):
+    return (name, args)
+
+
+@pytest.mark.parametrize("calls, error, rejected, ok", [
+    ([_c("adjust_screen_brightness", {})], False, [], True),
+    ([_c("adjust_screen_brightness", {}), _c("set_system_volume", {})], False, [], True),
+    ([_c("adjust_screen_brightness", {})] * 3, False, [], False),
+    ([], False, [], False),
+    ([_c("chat_reply", {})], False, [], False),
+    ([_c("control_mac_app", {}), _c("chat_reply", {})], False, [], False),
+    ([_c("read_screen", {})], False, [], False),
+    ([_c("control_mac_app", {})], False, ["x"], False),
+    ([], True, [], False),
+])
+def test_local_primary_only_takes_one_or_two_primary_tools(calls, error, rejected, ok):
+    assert slow_path.local_primary(calls, error, rejected) is ok
+
+
+def test_c11_local_primary_tool_runs_without_chat_or_agent(cloud, ran, sh, runner, monkeypatch):
+    FakeLLM(plan=[DIM]).install(monkeypatch)
+    cloud.reply = script = Script()
+    out = r.process_voice_command(BRIGHT)
+    assert ran == [("adjust_screen_brightness", {"direction": "down", "steps": 3})] and runner.tasks == []
+    assert script.bodies == {"agent": [], "chat": [], "answer": []} and "needs_cloud" not in out["steps"][0]
+
+
+@pytest.mark.parametrize("plan", [[tc("read_screen", "{}")], [tc("web_search_or_open_url", {"query": "護眼"})],
+                                  [tc("chat_reply", "{}"), SAFARI], [DIM, VOL, SAFARI], [tc("not_a_tool")]])
+def test_c12_with_cloud_other_local_choices_never_run_and_go_to_the_agent(cloud, ran, sh, runner, monkeypatch, plan):
+    FakeLLM(plan=plan).install(monkeypatch)
+    cloud.reply = Script(agent=[[]], chat=["哼"])
+    out = r.process_voice_command(BRIGHT)
+    (step,) = out["steps"]
+    assert ran == [] and step["route"] == "agent" and step["needs_cloud"] is True and len(runner.tasks) == 1
+
+
+def test_c13_without_cloud_local_read_screen_still_runs(ran, sh, runner, monkeypatch):
+    FakeLLM(plan=[tc("read_screen", "{}")]).install(monkeypatch)
+    r.process_voice_command("看一下畫面上寫什麼")
+    assert ran == [("read_screen", {})] and runner.tasks == []
+
+
+def test_c14_reference_skips_the_local_model_and_opens_an_agent_task(cloud, ran, sh, runner, monkeypatch):
+    local = FakeLLM(plan=[SAFARI]).install(monkeypatch)
+    cloud.reply = Script(agent=[[]], chat=["哼，本座去找"])
+    out = r.process_voice_command("把剛剛關掉的 Safari 打開")
+    (step,) = out["steps"]
+    assert local.calls == [] and ran == [] and step["guard"] == "reference" and step["lane"] == "opening"
+    assert runner.tasks[0].origin == "agent"
 
 
 @pytest.fixture

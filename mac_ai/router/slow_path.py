@@ -3,8 +3,8 @@ import json
 import re
 import time
 from typing import Dict, List, Optional, Sequence, Set, Tuple
-from mac_ai.config import (AGENT_CHAT_CONTEXT_TURNS, AGENT_MAX_TOKENS, AGENT_REASONING_EFFORT, CHAT_MAX_TOKENS, CHAT_SAMPLING, COMPANION_MOOD, PLAN_TIMEOUT_S,
-                           WARMUP_TIMEOUT_S)
+from mac_ai.config import (AGENT_CHAT_CONTEXT_TURNS, AGENT_MAX_TOKENS, AGENT_REASONING_EFFORT, CHAT_MAX_TOKENS, CHAT_SAMPLING, COMPANION_MOOD,
+                           LOCAL_MAX_CALLS, LOCAL_PRIMARY_TOOLS, PLAN_TIMEOUT_S, WARMUP_TIMEOUT_S)
 from mac_ai.router.background import agent
 from mac_ai.router.chat import companion, emotion_va, memory
 from mac_ai.router.llm import cloud_client
@@ -368,23 +368,23 @@ def plan_slow_path(utterance: str, meta: Optional[dict] = None, local_miss: Opti
     return calls, message.get("content"), rejected
 
 
-def cloud_lanes(utterance: str, calls: List[Tuple[str, dict]], error: bool, rejected: Sequence[str], local_miss: Optional[dict],
-                blocked: Set[str], dropped: bool = False) -> str:
-    """升級到雲端之後走哪一線（純函式，計畫 §2.1；G1、我住 X 在這之前就交給 Chat）：
-    answer＝本機只選 chat_reply、問的是會變的事實（U12，直接 web_answer）；chat＝只選 chat_reply、沒有動作詞（Chat 回話）；
-    reply_check＝chat_reply＋其他工具或被拒的呼叫、或只選 chat_reply 但有動作詞／要看畫面（Agent origin=chat＋Chat 回話兼開場）；
-    chat_agent＝本機什麼都沒選、沒有動作詞、不是要看畫面、不是會變的事實（Chat 一般回話＋Agent origin=chat 靜默判斷）；
-    opening＝其他沒選到工具的：全部被拒、被提問守門丟光（dropped）、LLMError、local_miss、有動作詞（Agent origin=agent＋Chat 開場）"""
+def local_primary(calls: List[Tuple[str, dict]], error: bool, rejected: Sequence[str]) -> bool:
+    """有雲端時本機這一次規劃能不能執行（純函式，計畫 §3.1）：本機 LLM 可用、沒有被拒的呼叫、1～LOCAL_MAX_CALLS 個呼叫、
+    全部在初級工具白名單（LOCAL_PRIMARY_TOOLS，chat_reply 不在）。不成立就整份不執行"""
+    return not error and not rejected and 0 < len(calls) <= LOCAL_MAX_CALLS and all(n in LOCAL_PRIMARY_TOOLS for n, _ in calls)
+
+
+def cloud_lanes(utterance: str, guard: Optional[str], local_miss: Optional[dict], blocked: Set[str]) -> str:
+    """有雲端、本機沒做完的句子走哪一線（純函式，只看原句，不看本機選了什麼，計畫 §3.2；G1 在這之前就交給 Chat）：
+    opening＝reference、本機搜尋 0 筆轉交（local_miss）、有動作詞、要看畫面（Agent origin=agent＋Chat 開場）；
+    answer＝會變的事實（U12）、這一句還沒用過網路類工具（直接 web_answer）；
+    chat_agent＝其他（Chat 一般回話＋Agent origin=chat 靜默判斷）"""
     text = utterance.strip()
-    quiet = not has_action_cue(text) and not _is_look_at_screen(text)
-    fact_query = bool(verify_query(text, canonicalize_clause(text)))
-    if error or local_miss is not None or not calls:
-        return "chat_agent" if not (error or local_miss is not None or rejected or dropped or fact_query) and quiet else "opening"
-    if any(n != "chat_reply" for n, _ in calls) or rejected:
-        return "reply_check"
-    if fact_query and "web" not in _kinds(blocked):
+    if guard == "reference" or local_miss is not None:
+        return "opening"
+    if verify_query(text, canonicalize_clause(text)) and "web" not in _kinds(blocked):
         return "answer"
-    return "chat" if quiet else "reply_check"
+    return "opening" if has_action_cue(text) or _is_look_at_screen(text) else "chat_agent"
 
 
 TASK_STATUS_REPLY = "背景還在做：{}"  # 任務控制的 Chat 失敗時（照看板實際狀態）
@@ -394,8 +394,8 @@ NO_NEW_TASK_REPLY = "現在收不了新工作"  # 關閉中走到 Agent 線：�
 
 def launch_agent(lane: str, utterance: str, ctx: ExecContext, step: dict, guard: Optional[str], targets: Set[str],
                  local_miss: Optional[dict]) -> List[str]:
-    """先啟動背景 Agent（ctx.runner.launch，立刻回來），再呼叫一次前景 Chat：opening（origin=agent）、reply_check（origin=chat，
-    附本機這一句做好的事實）或 chat_agent（origin=chat，一般聊天的 reply 場景，不提小幫手）。Chat 的承諾交給 attach_promise；
+    """先啟動背景 Agent（ctx.runner.launch，立刻回來），再呼叫一次前景 Chat：opening（origin=agent）或
+    chat_agent（origin=chat，一般聊天的 reply 場景，不提小幫手）。任務剛啟動，兩種場景的完成宣稱都換固定句；Chat 的承諾交給 attach_promise；
     採用的開場算這個任務的一則旁白（節流，也記成任務的 last_narration）。Agent 不能再用這一句 fastpath 用過的工具（blocked）"""
     runner = ctx.runner
     front = front_context(ctx, used=False)
@@ -407,11 +407,10 @@ def launch_agent(lane: str, utterance: str, ctx: ExecContext, step: dict, guard:
         step["route"] = "agent"
         return _fallback(NO_NEW_TASK_REPLY, ctx)
     step["task_id"], step["route"] = task.id, "agent"
-    fact = "；".join(agent.describe(n, a, ok) for n, a, ok in ctx.calls if n != "chat_reply") if lane == "reply_check" else ""
     board = [b for b in runner.tm.board() if b["task_id"] != task.id]
     logs = [f"🧵 背景任務 #{task.id}（{origin}）"]
-    scene = "reply" if lane == "chat_agent" else lane
-    logs += chat_lane(scene, utterance, ctx, step, NO_CLOUD_REPLY.format(utterance), fact=fact, board=board, launched=True)
+    scene = "opening" if lane == "opening" else "reply"
+    logs += chat_lane(scene, utterance, ctx, step, NO_CLOUD_REPLY.format(utterance), check_claims=True, board=board, launched=True)
     if step.get("promised"):
         runner.tm.attach_promise(task.id, frozenset(step["promised"]))
     if ctx.ai_reply:
@@ -428,7 +427,7 @@ def _run_cloud_tool(name: str, args: dict, ctx: ExecContext) -> str:
 
 
 # 這些場景的 Chat 文字有完成宣稱（claims_done）就不採用（計畫 §10.0.2 G4）：結果還沒出來、或沒做成
-CLAIM_SCENES = frozenset({"opening", "reply_check", "status", "progress", "slow", "failure", "unmet"})
+CLAIM_SCENES = frozenset({"opening", "status", "progress", "slow", "failure", "unmet"})
 
 
 def _chat_text(user: str, step: dict) -> Optional[str]:
@@ -455,11 +454,11 @@ def chat_lane(scene: str, utterance: str, ctx: ExecContext, step: dict, fallback
               check_claims: bool = False, unmet: str = NO_ACTION_REPLY, fact: str = "", board: Optional[Sequence[dict]] = None,
               launched: bool = False) -> List[str]:
     """前景 Chat（計畫 §6）：companion 組成純敘事的 user 訊息，不帶工具呼叫雲端一次，文字只拿來顯示、永遠不進路由。
-    note：程式已經在背景做了、或沒做的事（敘事句）；fact：reply_check／cancelled 場景的事實；board：即時看板（None＝有背景就照實拿）。
+    note：程式已經在背景做了、或沒做的事（敘事句）；fact：cancelled 場景的事實；board：即時看板（None＝有背景就照實拿）。
     沒有雲端、CloudError、length、空字串 → fallback（固定句，本機不聊天）；
     check_claims（G1）或 CLAIM_SCENES：回覆聲稱已經執行（claims_done）→ fallback；
     回覆承諾的動作（promised_tools）：launched（背景任務剛啟動）→ 記在 step["promised"] 交給 TaskManager.attach_promise；
-    否則不在這一句執行過的呼叫裡 → unmet。reply／reply_check 採用的文字寫進 Chat 對話軌道（memory.add_chat_turn）"""
+    否則不在這一句執行過的呼叫裡 → unmet。reply 採用的文字寫進 Chat 對話軌道（memory.add_chat_turn）"""
     ctx.utterance = utterance
     if not cloud_client.available():
         step.setdefault("route", "local")
@@ -618,6 +617,7 @@ def agent_execute(ctx: ExecContext, name: str, args: dict) -> Tuple[bool, str]:
 def execute_slow_path_llm(utterance: str, timing: Optional[dict] = None, ctx: Optional[ExecContext] = None,
                           local_miss: Optional[dict] = None) -> List[str]:
     """slow 段（ADR 0037）：本機 LLM 先規劃並執行；needs_cloud 成立才升級到雲端，雲端不能再用這一句 fastpath 用過的工具。
+    有雲端（且有背景 Agent）時本機只做初級工具（local_primary），其他選擇一律不執行，分線只看原句（cloud_lanes，計畫 2026-12-15-chat-agent-handoff §3）。
     沒有雲端或雲端失敗時不改用本機模型聊天：本機有執行動作就照常回報，什麼都沒做就回 NO_CLOUD_REPLY（狀態算失敗）。
     若傳入 timing，回填 local_ms、cloud_ms、llm_ms（兩者合計）、llm（server timings）、validate_ms。
     本機 LLM 不可用、雲端也沒處理時拋出原本的 LLMError，由呼叫端補救（與以前相同）。
@@ -629,7 +629,8 @@ def execute_slow_path_llm(utterance: str, timing: Optional[dict] = None, ctx: Op
     if guard is not None:
         step["guard"] = guard
     targets = memory.STORE.targets() | memory.targets_of(ctx.calls) if guard != "no_action" else set()  # 「它」可以指的對象：最近幾輪＋這一句前面幾步
-    if guard == "reference" and ctx.runner is not None and cloud_client.available():  # 不給本機模型，直接交給背景 Agent
+    agent_route = ctx.runner is not None and cloud_client.available()  # 有雲端的正式路徑（main.py 一定有 runner）
+    if guard == "reference" and agent_route:  # 不給本機模型，直接交給背景 Agent
         step["lane"] = "opening"
         return ["🛡️ 用時間詞指稱對象，交給背景 Agent"] + launch_agent("opening", utterance, ctx, step, guard, targets, None)
     if guard in ("no_action", "reference"):  # G1：不呼叫本機 LLM、不執行任何工具；有雲端時只聊天，沒有回固定句
@@ -657,6 +658,15 @@ def execute_slow_path_llm(utterance: str, timing: Optional[dict] = None, ctx: Op
             calls = [(n, a) for n, a in calls if n not in STATE_TOOLS]
             step["guard_dropped"] = [n for n, _ in dropped]
             logs.append(f"🛡️ 提問句不執行會改變狀態的動作：{', '.join(f'{n}({a})' for n, a in dropped)}")
+    if agent_route and not local_primary(calls, error is not None, rejected):  # 本機的選擇一律不執行，走雲端（計畫 §3.1）
+        if calls:
+            step["local_dropped"] = [n for n, _ in calls]
+            logs.append(f"🛡️ 有雲端，本機只做初級工具，不執行：{', '.join(f'{n}({a})' for n, a in calls)}")
+        step["needs_cloud"] = True
+        lane = step["lane"] = cloud_lanes(utterance, guard, local_miss, fastpath_tools(ctx))
+        if lane == "answer":
+            return logs + _answer(utterance, ctx, step)
+        return logs + launch_agent(lane, utterance, ctx, step, guard, targets, local_miss)
     if error is None and not calls and not rejected and _is_look_at_screen(utterance):
         return logs + [f"[Slow Path - 補救] read_screen({{}}) -> {run_tool('read_screen', {}, ctx)}"]
     for name, args in calls:  # 本機先：動作在呼叫雲端之前就發生
@@ -664,18 +674,14 @@ def execute_slow_path_llm(utterance: str, timing: Optional[dict] = None, ctx: Op
     if not needs_cloud(calls, error is not None):
         return logs
     step["needs_cloud"] = True
-    if cloud_client.available():
-        lane = step["lane"] = cloud_lanes(utterance, calls, error is not None, rejected, local_miss, fastpath_tools(ctx),
-                                          dropped=bool(step.get("guard_dropped")))
-        if lane == "answer":  # U12：會變的事實不憑記憶回答
-            query = verify_query(utterance.strip(), canonicalize_clause(utterance.strip()))
-            note, args = f"[Route 導向] 不憑記憶回答：「{query}」→ web_answer", {"query": query}
-            step["route"], step["reroutes"] = "cloud", list(step.get("reroutes") or []) + [note]
-            return logs + [note, f"[Slow Path - 雲端] web_answer({args}) -> {_run_cloud_tool('web_answer', args, ctx)}"]
-        if lane == "chat":
+    if cloud_client.available() and calls and not rejected and all(n == "chat_reply" for n, _ in calls):  # 沒有背景 Agent（只有測試）：只選 chat_reply 時照舊
+        lane = cloud_lanes(utterance, guard, local_miss, fastpath_tools(ctx))
+        if lane == "answer":
+            step["lane"] = lane
+            return logs + _answer(utterance, ctx, step)
+        if lane == "chat_agent":
+            step["lane"] = "chat"
             return logs + chat_lane("reply", utterance, ctx, step, NO_CLOUD_REPLY.format(utterance))
-        if ctx.runner is not None:
-            return logs + launch_agent(lane, utterance, ctx, step, guard, targets, local_miss)
     if error is not None:
         raise error
     if any(n != "chat_reply" for n, _ in calls):  # 本機已經執行的動作照常回報，不另外聊天
@@ -686,6 +692,14 @@ def execute_slow_path_llm(utterance: str, timing: Optional[dict] = None, ctx: Op
     ctx.replies.append(text)
     ctx.results.append(text)  # 這一步的結果是失敗（UI 顯示錯誤泡泡）
     return logs + [text]
+
+
+def _answer(utterance: str, ctx: ExecContext, step: dict) -> List[str]:
+    """U12：會變的事實不憑記憶回答，直接 web_answer"""
+    query = verify_query(utterance.strip(), canonicalize_clause(utterance.strip()))
+    note, args = f"[Route 導向] 不憑記憶回答：「{query}」→ web_answer", {"query": query}
+    step["route"], step["reroutes"] = "cloud", list(step.get("reroutes") or []) + [note]
+    return [note, f"[Slow Path - 雲端] web_answer({args}) -> {_run_cloud_tool('web_answer', args, ctx)}"]
 
 
 def warmup_llm() -> Optional[float]:

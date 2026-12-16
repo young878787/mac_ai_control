@@ -68,47 +68,46 @@ def test_opening_chat_failure_falls_back_and_task_still_runs(cloud, silent, ran,
     assert runner.tasks[0].kind == "succeeded"
 
 
-# ---------- S2：chat_reply＋本機動作 ----------
-def test_s2_local_action_then_agent_blocked_and_reply_check_with_the_fact(cloud, ran, runner, monkeypatch):
+# ---------- S2：chat_reply＋本機動作（有雲端時本機整份不執行，計畫 2026-12-15-chat-agent-handoff §3.1） ----------
+def test_s2_local_choice_with_chat_reply_is_dropped_and_the_agent_does_it(cloud, ran, runner, monkeypatch):
     FakeLLM(plan=[tc("chat_reply", "{}"), DIM], chat="不該出現").install(monkeypatch)
-    cloud.reply = script = Script(agent=[[DIM]], chat=["螢幕本座調暗了，還有什麼"])
+    cloud.reply = script = Script(agent=[[DIM]], chat=["交給本座", "螢幕本座調暗了"])
     out = r.process_voice_command(BRIGHT + "陪我聊聊")
     (step,) = out["steps"]
-    assert step["lane"] == "reply_check" and ran == ["adjust_screen_brightness"]  # 本機先做
-    user = script.bodies["chat"][0]["messages"][1]["content"]
-    assert "已經辦妥：把螢幕調暗了" in user
-    assert runner.finish() == []  # Agent 想再調一次 → 被封鎖略過 → EMPTY：安靜結束
+    assert step["lane"] == "opening" and step["local_dropped"] == ["chat_reply", "adjust_screen_brightness"] and ran == []
+    assert runner.finish() == ["螢幕本座調暗了"]
     (task,) = runner.tasks
-    assert task.origin == "chat" and task.kind == "empty" and task.extra["cloud_blocked"] == ["adjust_screen_brightness"]
-    assert ran == ["adjust_screen_brightness"] and [x["origin"] for x in memory.STORE.action_history()] == ["fast"]
-    assert "## 本機已用過的工具\nadjust_screen_brightness" in script.bodies["agent"][0]["messages"][1]["content"]
+    assert task.origin == "agent" and task.kind == "succeeded" and not task.extra.get("cloud_blocked")
+    assert ran == ["adjust_screen_brightness"] and _scenes(script) == ["opening", "result"]
+    assert "## 本機已用過的工具" not in script.bodies["agent"][0]["messages"][1]["content"]
 
 
-# ---------- S25～S27：只有 chat_reply＋動作詞（投機式背景規劃） ----------
+# ---------- S25～S27：只有 chat_reply；有動作詞 → origin=agent，沒有 → origin=chat（分線只看原句，計畫 2026-12-15 §3.2） ----------
+QUIET = "今天心情不太好"  # 沒有動作詞、Fast Path 未命中
 @pytest.fixture
 def chatty(monkeypatch):
     return FakeLLM(plan=[tc("chat_reply", "{}")], chat="不該出現").install(monkeypatch)
 
 
-def test_s25_action_cue_launches_a_chat_origin_task(cloud, chatty, ran, runner):
+def test_s25_action_cue_launches_an_agent_origin_task(cloud, chatty, ran, runner):
     cloud.reply = script = Script(agent=[[DIM]], chat=["哼，本座看看", "暗下來了吧"])
     out = r.process_voice_command("幫我整理一下螢幕亮度")
-    assert out["steps"][0]["lane"] == "reply_check" and out["replies"] == ["哼，本座看看"] and script.bodies["agent"] == []
-    assert runner.finish() == ["暗下來了吧"]
-    assert runner.tasks[0].origin == "chat" and ran == ["adjust_screen_brightness"]
+    assert out["steps"][0]["lane"] == "opening" and out["replies"] == ["哼，本座看看"] and script.bodies["agent"] == []
+    assert runner.tasks[0].origin == "agent" and runner.tm.board()  # 一建立就上看板
+    assert runner.finish() == ["暗下來了吧"] and ran == ["adjust_screen_brightness"]
 
 
 def test_s26_chat_origin_empty_without_promise_is_silent(cloud, chatty, ran, runner):
     cloud.reply = Script(agent=[[]], chat=["哼，本座看看"])
-    r.process_voice_command("幫我整理一下心情")
+    r.process_voice_command(QUIET)
     assert runner.finish() == [] and runner.of("task") == [] and memory.STORE.action_history() == []
 
 
 def test_s27_promise_then_empty_speaks_unmet_once(cloud, chatty, ran, runner):
     cloud.reply = script = Script(agent=[[]], chat=["本座這就幫你打開", "呃，那句其實沒什麼好開的"])
-    out = r.process_voice_command("幫我整理一下心情")
+    out = r.process_voice_command(QUIET)
     assert out["steps"][0]["promised"] and runner.tasks[0].promised
-    assert runner.finish() == ["呃，那句其實沒什麼好開的"] and _scenes(script) == ["reply_check", "unmet"]
+    assert runner.finish() == ["呃，那句其實沒什麼好開的"] and _scenes(script) == ["reply", "unmet"]
 
 
 def test_s33_task_empty_before_the_reply_returns_still_speaks_unmet(cloud, chatty, ran, runner):
@@ -117,13 +116,13 @@ def test_s33_task_empty_before_the_reply_returns_still_speaks_unmet(cloud, chatt
         assert runner.tasks[0].kind == "empty"
         return "本座這就幫你打開"
     cloud.reply = script = Script(agent=[[]], chat=[reply_after_the_agent_finished, "好啦，那句沒東西可開"])
-    r.process_voice_command("幫我整理一下心情")
-    assert runner.finish() == ["好啦，那句沒東西可開"] and _scenes(script) == ["reply_check", "unmet"]
+    r.process_voice_command(QUIET)
+    assert runner.finish() == ["好啦，那句沒東西可開"] and _scenes(script) == ["reply", "unmet"]
 
 
 def test_chat_origin_task_cannot_use_power_tools(cloud, chatty, ran, runner):
     cloud.reply = script = Script(agent=[[tc("system_power_action", {"action": "sleep"})]] * 2)
-    r.process_voice_command("幫我整理一下然後休息")
+    r.process_voice_command("累死了，好想睡覺")
     runner.finish()
     names = {t["function"]["name"] for t in script.bodies["agent"][0]["tools"]}
     assert "system_power_action" not in names and "dark_mode" in names and ran == []
@@ -168,7 +167,7 @@ def test_s20_cancel_stops_the_task_and_no_terminal_narration(cloud, silent, ran,
 def test_s21_s31_cancel_words_without_a_visible_task_go_the_usual_way(cloud, chatty, ran, runner, launch):
     cloud.reply = Script(agent=[[]], chat=["本座看看"] * launch + ["哼，算了就算了"])
     if launch:  # S31：origin=chat 的任務還沒排出步驟 → 照沒有任務處理
-        r.process_voice_command("幫我整理一下心情")
+        r.process_voice_command(QUIET)
         assert runner.tasks and not runner.tasks[0].planned
     out = r.process_voice_command("算了")
     (step,) = out["steps"]
@@ -196,6 +195,9 @@ def test_s29_fast_path_never_talks_or_launches(cloud, ran, runner, sh):
 
 
 def test_s30_chat_text_never_runs_a_tool(cloud, chatty, ran, runner):
-    cloud.reply = Script(chat=["好啦，本座這就幫你打開 Chrome"])
+    cloud.reply = Script(agent=[[]], chat=["好啦，本座這就幫你打開 Chrome", "呃，Chrome 那句當本座沒說"])
     out = r.process_voice_command("好無聊喔")
-    assert runner.tasks == [] and ran == [] and out["replies"] == [slow_path.NO_ACTION_REPLY]  # 承諾沒執行的動作 → 不採用
+    assert ran == [] and out["replies"] == ["好啦，本座這就幫你打開 Chrome"]  # 承諾不再換成固定句（計畫 2026-12-15 §3.2）
+    (task,) = runner.tasks
+    assert task.origin == "chat"  # 純聊天也跑 Agent 第一關（Q8）
+    assert runner.finish() == ["呃，Chrome 那句當本座沒說"] and ran == [] and task.kind == "empty"

@@ -51,6 +51,9 @@ AGENT_REPEAT_LIMIT = 3  # 同一組 (tool, args) 連續第幾次就熔斷
 AGENT_MAX_CONCURRENT = 2  # 背景任務最多幾個同時跑（AgentPool）；第 3 個以後排隊（queued）
 AGENT_SLOW_S = 4.0  # 背景任務過了這麼久還沒結束就發一次 slow（origin=agent 從建立起算，origin=chat 從排出步驟起算）
 AGENT_TASK_DEADLINE_S = 90.0  # 背景任務從開始執行起最多這麼久，超過就取消並判 FAILED（fail_reason=deadline），旁白照常講失敗（計畫 2026-12-15-chat-agent-handoff S-4）
+# 有雲端時本機 LLM 只做初級工具：最多 LOCAL_MAX_CALLS 個呼叫、全部在白名單、全部通過驗證才執行，其他一律不執行、交給雲端（計畫 2026-12-15-chat-agent-handoff §3.1）
+LOCAL_PRIMARY_TOOLS = frozenset({"control_mac_app", "set_system_volume", "adjust_screen_brightness", "open_project"})
+LOCAL_MAX_CALLS = 2
 NARRATE_TASK_GAP_S = 8.0  # 同一個任務兩則旁白（含前景開場）至少隔幾秒；期間的進度合併（slow 也等）
 NARRATE_MERGE_S = 1.5  # 這麼近的時間內、不同任務的旁白合成一則（merged）
 NARRATE_TTL_S = 3.0  # 進度旁白（progress）等前景講完等太久就丟掉；slow、結果、失敗、unmet 不過期

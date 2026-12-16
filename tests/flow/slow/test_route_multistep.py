@@ -18,6 +18,7 @@ from mac_ai.router.llm import llm_client
 from mac_ai.router.macos import proc
 from mac_ai.router.text import lexicon
 from support.expect import APP, CHROME, MUTE, SEARCH, VOL, VSCODE
+from support.fakes.cloud_script import Script
 from support.fakes.llm import FakeLLM, forbid_llm, llm_always, tc
 from support.real import REAL_URLOPEN
 from support.fakes.screen import Screen
@@ -379,12 +380,21 @@ def test_duplicate_chat_reply_calls_the_cloud_once(monkeypatch, sh, cloud):
     assert len(cloud.requests) == 1 and out["replies"] == ["這是回覆"]
 
 
-def test_tools_and_chat_run_in_listed_order(monkeypatch, sh, installed_apps, cloud, runner):
+def test_tools_and_chat_run_in_listed_order_without_cloud(monkeypatch, sh, installed_apps):
     installed_apps({"slack": "Slack"})
     FakeLLM(plan=[tc("control_mac_app", '{"app_name":"Slack","action":"open"}'), tc("chat_reply", "{}")]).install(monkeypatch)
-    cloud.reply = {"content": "嗨～"}
+    r.process_voice_command("我想用 Slack 聊天並且跟我說聲嗨")
+    assert sh == [APP("Slack")]
+
+
+def test_tools_with_chat_reply_go_to_the_agent_with_cloud(monkeypatch, sh, installed_apps, cloud, runner):
+    installed_apps({"slack": "Slack"})
+    FakeLLM(plan=[tc("control_mac_app", '{"app_name":"Slack","action":"open"}'), tc("chat_reply", "{}")]).install(monkeypatch)
+    cloud.reply = Script(agent=[[tc("control_mac_app", {"app_name": "Slack", "action": "open"})]], chat=["嗨～", "Slack 開了"])
     out = r.process_voice_command("我想用 Slack 聊天並且跟我說聲嗨")
-    assert sh == [APP("Slack")] and out["replies"] == ["嗨～"]
+    assert sh == [] and out["replies"] == ["嗨～"]  # 本機選了 chat_reply：整份不執行（計畫 2026-12-15 §3.1）
+    runner.finish()
+    assert sh == [APP("Slack")]
 
 
 def test_hanging_command_times_out_instead_of_blocking(monkeypatch):

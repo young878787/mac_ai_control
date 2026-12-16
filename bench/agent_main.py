@@ -47,7 +47,7 @@ FAKE_PID = 4242
 HOME = str(Path.home())
 LOCAL_PROPS = {t["function"]["name"]: set(t["function"]["parameters"].get("properties", {})) for t in TOOLS_SCHEMA}
 TOOL_NAMES = {t["function"]["name"] for t in cloud_client.agent_tools(True)} | {"chat_reply", "site_search", "context_search"}
-CLAIM_SCENES = {"opening", "reply_check", "status", "progress", "slow", "failure", "unmet"}
+CLAIM_SCENES = {"opening", "status", "progress", "slow", "failure", "unmet"}
 TERMINAL_SCENES = {"result", "failure", "empty", "merged"}
 
 
@@ -285,7 +285,7 @@ def check_run(run: Run) -> Checks:
     # G2：旁白不進對話軌
     allowed = {r["content"].strip() for r in chats if r["scene"] in companion.CHAT_TRACK_SCENES and r.get("content")}
     bad = [t["chat_reply"] for t in run.chat_turns if t["chat_reply"] not in allowed]
-    c.add("全體", "G2 chat_turns 只有 reply／reply_check 的回覆", not bad, actual=bad)
+    c.add("全體", "G2 chat_turns 只有 reply 的回覆", not bad, actual=bad)
     # G3：Chat 請求乾淨
     dirty = []
     for r in chats:
@@ -367,7 +367,7 @@ def _lane(out: dict) -> str:
     s = slow[-1]
     if s.get("task_control"):
         return f"control:{s['task_control']}"
-    lane = {"opening": "agent", "reply_check": "chat+agent", "chat_agent": "chat+agent", "chat": "chat", "answer": "chat"}.get(s.get("lane"), s.get("lane") or "local")
+    lane = {"opening": "agent", "chat_agent": "chat+agent", "chat": "chat", "answer": "chat"}.get(s.get("lane"), s.get("lane") or "local")
     return ("fast+" if any(x["kind"] == "fast" for x in steps) else "") + lane
 
 
