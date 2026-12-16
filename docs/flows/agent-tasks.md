@@ -108,7 +108,7 @@ flowchart TD
 ```
 
 1. Hook 依優先序：safety（0，否決權）、front（1，否決權）、board（10）、promises（20）、memory（30）、narrate（90）。一個 Hook 拋例外只記 log，其他照跑、任務不中斷。
-2. board：`origin="chat"` 的任務排出步驟（或停在 `awaiting`）前不送 UI（還不知道要不要做事）；送出的 `task` 事件帶 `task_id`、原句、狀態、`step`（`tasks.shown_step`：進行中是正在做第幾步，終態是最後做的那一步；共幾步）、經過秒數。
+2. board：`origin="chat"` 的任務排出步驟（或停在 `awaiting`）前不送 UI（還不知道要不要做事）；送出的 `task` 事件帶 `task_id`、原句、狀態、`step`（`tasks.shown_step`：進行中是正在做第幾步，終態是最後做的那一步；共幾步）、經過秒數、事實句（`awaiting` 時是計畫，`agent.plan_fact`）。桌面狀態列對 `awaiting` 顯示「等你點頭：計畫」，不顯示步數。
 3. promises：`origin="agent"` 從建立、`origin="chat"` 從排出步驟、提議從核准起算，過了 `AGENT_SLOW_S`（4 秒）還沒結束發一次 slow；`awaiting` 期間不計時。
 4. memory：終態（succeeded／failed／cancelled；EMPTY 寫成 `status="empty"`，Chat 看到「小幫手看過，沒找到能動手的地方」）寫進工具歷程軌道（`origin="task"`），Agent 與 Chat 下一次都看得到；一直看不到的任務（`origin="chat"` 沒排出步驟就結束：EMPTY、靜默取消）不寫，但 Chat 提議過的 EMPTY 要寫；作廢的提議（declined）不寫；旁白不寫進任何記憶軌道。
 5. narrate：門檻（progress 的 salience ≥ 0.5；每個任務 progress／slow／終態各一則）、節流 `NARRATE_TASK_GAP_S`（8 秒，含前景開場；終態不等）、同一個任務一輪最多一則進度類、不同任務 `NARRATE_MERGE_S`（1.5 秒）內的合成一則 merged。

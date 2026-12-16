@@ -60,8 +60,8 @@ function applyLive({ partial }) {
   live.textContent = partial ? `🎙️ ${partial}` : '';
 }
 
-// ---------- 任務狀態列：聊天室上方，每個任務一行（原句、第 i／n 步、經過秒數）；沒有任務就隱藏 ----------
-const STATE_LABEL = { created: '排隊中', queued: '排隊中', running: '進行中', slow: '進行中（較慢）', succeeded: '完成', failed: '失敗', cancelled: '取消' };
+// ---------- 任務狀態列：聊天室上方，每個任務一行（原句、第 i／n 步、經過秒數）；等點頭的顯示「等你點頭：計畫」；沒有任務就隱藏 ----------
+const STATE_LABEL = { created: '排隊中', queued: '排隊中', running: '進行中', slow: '進行中（較慢）', awaiting: '等你點頭', succeeded: '完成', failed: '失敗', cancelled: '取消' };
 let taskList = [], taskAt = 0;   // 秒數是收到當下的值；之後用本機時間補上，讓數字每秒跳動
 function applyTasks(tasks) {
   taskList = tasks; taskAt = performance.now();
@@ -72,9 +72,10 @@ function renderTasks() {
   taskBar.replaceChildren(...taskList.map((t) => {
     const done = TASK_TERMINAL_STATES.includes(t.state);
     const secs = done ? t.elapsed_s : t.elapsed_s + (performance.now() - taskAt) / 1000;
-    const prog = [t.step ? `第 ${t.step[0]}／${t.step[1]} 步` : '', STATE_LABEL[t.state] || ''].filter(Boolean).join(' · ');
-    const row = el('div', `task${done ? ' done' : ''}`);
-    row.append(el('span', 'intent', t.intent), el('span', 'prog', prog), el('span', 'sec', `${Math.round(secs)} 秒`));
+    const ask = t.state === 'awaiting';   // 還沒開始做：不顯示步數，原句換成要做的事
+    const prog = [t.step && !ask ? `第 ${t.step[0]}／${t.step[1]} 步` : '', STATE_LABEL[t.state] || ''].filter(Boolean).join(' · ');
+    const row = el('div', `task${done ? ' done' : ''}${ask ? ' ask' : ''}`);
+    row.append(el('span', 'intent', ask && t.fact ? `等你點頭：${t.fact}` : t.intent), el('span', 'prog', ask ? '' : prog), el('span', 'sec', `${Math.round(secs)} 秒`));
     return row;
   }));
 }

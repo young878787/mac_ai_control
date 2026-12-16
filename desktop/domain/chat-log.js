@@ -25,12 +25,13 @@ function cleanSteps(steps) {
   }));
 }
 
-/** 整理 task 事件：任務編號、狀態、原句不對就整則丟掉；步驟與秒數不對就當作沒有；其他欄位不看 */
+/** 整理 task 事件：任務編號、狀態、原句不對就整則丟掉；步驟、秒數、事實句不對就當作沒有；其他欄位不看 */
 function cleanTask(ev) {
   if (!Number.isInteger(ev.task_id) || !TASK_STATES.includes(ev.state) || typeof ev.intent !== 'string') return null;
   const step = Array.isArray(ev.step) && ev.step.length === 2 && ev.step.every(v => Number.isInteger(v) && v >= 0) ? [...ev.step] : null;
   return { task_id: ev.task_id, intent: clip(ev.intent, 200), state: ev.state, step,
-    elapsed_s: Number.isFinite(ev.elapsed_s) && ev.elapsed_s >= 0 ? ev.elapsed_s : 0 };
+    elapsed_s: Number.isFinite(ev.elapsed_s) && ev.elapsed_s >= 0 ? ev.elapsed_s : 0,
+    fact: typeof ev.fact === 'string' && ev.fact ? clip(ev.fact, 200) : null };   // 等點頭（awaiting）時是計畫的事實句
 }
 
 /** 助手回覆的本文：有 replies 用 replies（完整，不截斷）；否則把各步驟的記錄接起來；都沒有就是「完成」 */
@@ -144,7 +145,7 @@ export function createChat() {
       if (!t) return [];
       const old = s.tasks.get(t.task_id);
       const next = { ...t, doneAt: TASK_TERMINAL_STATES.includes(t.state) ? now : null };
-      const changed = !old || JSON.stringify([old.intent, old.state, old.step, old.elapsed_s]) !== JSON.stringify([t.intent, t.state, t.step, t.elapsed_s]);
+      const changed = !old || JSON.stringify([old.intent, old.state, old.step, old.elapsed_s, old.fact]) !== JSON.stringify([t.intent, t.state, t.step, t.elapsed_s, t.fact]);
       s.tasks.set(t.task_id, next);   // 已在表內的 key 不會改變順序
       while (s.tasks.size > TASKS_MAX) s.tasks.delete(s.tasks.keys().next().value);   // 超過上限丟最舊的
       if (changed) s.rev++;
@@ -186,7 +187,7 @@ export function createChat() {
     },
     isOpen: () => s.open,
     snapshot() {
-      const tasks = [...s.tasks.values()].map(({ task_id, intent, state, step, elapsed_s }) => ({ task_id, intent, state, step, elapsed_s }));
+      const tasks = [...s.tasks.values()].map(({ task_id, intent, state, step, elapsed_s, fact }) => ({ task_id, intent, state, step, elapsed_s, fact }));
       return { rev: s.rev, entries: s.entries.slice(), pending: s.pending, partial: s.partial, open: s.open, auto: s.auto, tasks };
     },
   };

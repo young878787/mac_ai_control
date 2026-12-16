@@ -258,7 +258,7 @@ test('task：更新任務狀態列（快照多一個 tasks）；內容沒變 rev
   const r0 = c.snapshot().rev;
   c.handle(task(), T0);
   let s = c.snapshot();
-  assert.deepEqual(s.tasks, [{ task_id: 7, intent: '幫我整理巴哈熱門', state: 'running', step: [1, 3], elapsed_s: 2.5 }]);
+  assert.deepEqual(s.tasks, [{ task_id: 7, intent: '幫我整理巴哈熱門', state: 'running', step: [1, 3], elapsed_s: 2.5, fact: null }]);
   assert.ok(s.rev > r0);
   const r1 = s.rev;
   c.handle(task(), T0 + 1);
@@ -290,7 +290,7 @@ test('task：終態先留在狀態列，收到後 5 秒由 tick 移除（恰好 
 test('task：未知欄位不報錯、不進快照；elapsed_s 不是數字當 0；step 格式不對當沒有', () => {
   const c = createChat();
   c.handle(task({ state: 'queued', step: 'bad', elapsed_s: 'x', weird: { a: 1 }, extra: 1 }), T0);
-  assert.deepEqual(c.snapshot().tasks, [{ task_id: 7, intent: '幫我整理巴哈熱門', state: 'queued', step: null, elapsed_s: 0 }]);
+  assert.deepEqual(c.snapshot().tasks, [{ task_id: 7, intent: '幫我整理巴哈熱門', state: 'queued', step: null, elapsed_s: 0, fact: null }]);
 });
 
 test('task：格式不對整則略過（task_id 不是整數、state 不認得、intent 不是字串、沒有欄位）', () => {
@@ -315,4 +315,23 @@ test('task：原句限長 200 字；超過 8 個任務丟最舊的；hello（重
   c.handle({ type: 'hello', paused: false, remaining_s: 0 }, T0 + 1);
   assert.deepEqual(c.snapshot().tasks, []);
   assert.equal(c.snapshot().rev, r + 1);
+});
+
+test('task：等點頭（awaiting）帶計畫的事實句；事實句變了 rev 加一；核准後回 running、作廢是 cancelled 終態照樣移除；事實句不是字串或空字串當沒有、限長 200 字', () => {
+  const c = createChat();
+  c.handle(task({ task_id: 3, intent: '好無聊喔', state: 'awaiting', step: [1, 2], fact: '打開 Notes、看畫面' }), T0);
+  assert.deepEqual(c.snapshot().tasks, [{ task_id: 3, intent: '好無聊喔', state: 'awaiting', step: [1, 2], elapsed_s: 2.5, fact: '打開 Notes、看畫面' }]);
+  const r = c.snapshot().rev;
+  c.handle(task({ task_id: 3, intent: '好無聊喔', state: 'awaiting', step: [1, 2], fact: '打開 Notes' }), T0 + 1);
+  assert.equal(c.snapshot().rev, r + 1);
+  c.handle(task({ task_id: 3, intent: '好無聊喔', state: 'running', step: [1, 2], fact: null }), T0 + 2);
+  assert.deepEqual([c.snapshot().tasks[0].state, c.snapshot().tasks[0].fact], ['running', null]);
+  c.handle(task({ task_id: 4, state: 'awaiting', fact: 5 }), T0 + 3);
+  c.handle(task({ task_id: 5, state: 'awaiting', fact: '' }), T0 + 3);
+  c.handle(task({ task_id: 6, state: 'awaiting', fact: '步'.repeat(500) }), T0 + 3);
+  assert.deepEqual(c.snapshot().tasks.slice(1, 3).map(t => t.fact), [null, null]);
+  assert.equal(c.snapshot().tasks[3].fact.length, 200);
+  c.handle(task({ task_id: 4, state: 'cancelled', step: null }), T0 + 4);
+  c.tick(T0 + 4 + TASK_LINGER_MS);
+  assert.deepEqual(c.snapshot().tasks.map(t => t.task_id), [3, 5, 6]);
 });
