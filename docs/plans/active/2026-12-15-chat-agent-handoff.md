@@ -406,6 +406,7 @@ Agent 的判斷在離線測試裡由劇本決定；測試驗的是「有紀錄�
 |---|---|---|---|
 | P0 | 重現 | `tests/support/invariants.py`（先只開 I1、I2、I4、I7，掛在既有 fixture）＋ §6.2 W1～W3、X1、X2、X4、S1～S5 寫成 `xfail(strict=True)`；**不改產品程式** | `pytest tests/flow/agent tests/flow/slow/test_route_lanes.py tests/runtime/test_task_runner.py`：既有全過、新的全部 xfail；`pytest` 0 failed |
 | P1 | R0 閘門（真雲端，有費用） | `bench/agent_perception_probe.py`：第一關、第二關、重啟判斷的 Agent 提示詞草稿；R0 混合語料先給使用者確認（重啟組 20 句由我寫草稿、使用者修改，E2），確認後才跑 | 數字交給使用者決定要不要繼續 P2 以後；不過就停下 |
+| R0 | 跑完（2026-12-16，180/180 HTTP 200、length 0、p50 0.6 s、p95 2.6 s），**等使用者決定是否繼續 P2** | 第一關請求 57/60（≥ 54）、純聊天改變狀態 2/30（≤ 3）；第二關 26/30（≥ 24）；重啟要重做 21/30（≥ 24，**未過**）、無關的話 3/30（≤ 3，剛好）。重做的 9 次未達成裡 6 次（R03、R07）排的就是打開 Calendar，被判錯是因為「行事曆」不在詞庫別名（`_mentioned` 只看 `MAC_APP_ALIASES`，這台電腦靠已安裝 App 的中文名稱對到 Calendar）；照語意算 27/30。真正沒排出的：R05「是不是卡住了？」2 次、R02 1 次。無關的話誤排：R14 web_answer、R15 靜音、R17 調亮。紀錄 `logs/agent_perception_probe/20261216-104540.jsonl` |
 | P2 | 沒狀態修正 | S-2 EMPTY 保底、S-3 關閉中、S-4 期限、S4 補旁白 | S1～S5 轉通過；`pytest tests/unit/agent tests/flow/agent tests/runtime/test_task_runner.py` |
 | P3 | 本機解耦＋確定性分流 | `LOCAL_PRIMARY_TOOLS` 過濾（只在有雲端時）；`cloud_lanes` 只看原句；`reference` 併入；刪 `reply_check` | C11～C14；沒雲端的既有測試全過（A6） |
 | P4 | 既有測試改寫清單 | 把 §5 列的既有測試逐條寫「改成什麼、為什麼」給使用者確認（含 M2 主測試、混合劇本） | 使用者確認後才進 P5 |
@@ -500,8 +501,8 @@ Agent 的判斷在離線測試裡由劇本決定；測試驗的是「有紀錄�
 
 | 階段 | 狀態 | 備註 |
 |---|---|---|
-| P0 | 完成（2026-12-16） | `invariants.py` 開 I1、I2、I4、I7。I2 的 cancelled 任務：終態旁白 0 則、前景「算了」恰好 1 次。I4 的提問句先照現行守門解讀成「前景不執行會改變狀態的工具」（§6.1 字面「run_tool 0 次」與現行提問句可執行唯讀工具衝突，待使用者確認）。W1～W3、X1、X2、S1～S3 xfail；X4、S4、S5 在現行程式已通過，寫成一般測試 |
-| P1 | 腳本與語料草稿完成，**等使用者確認語料與是否付費跑 R0**（2026-12-16） | `bench/agent_perception_probe.py`：提示詞草稿 `DRAFT_PROPOSAL`、`DRAFT_RETRY`（接在「# 輸入說明」最後）；`--dry` 只印訊息不呼叫雲端；預設 60 句 × 3 次＝180 次呼叫。§3.2 的分流規則下，第一關 30 句有 21 句是 `origin=chat`（例如「把音量調到二十」沒有被 `has_action_cue` 認出）；只影響看不看得到電源工具 |
+| P0 | 完成（2026-12-16） | `invariants.py` 開 I1、I2、I4、I7。I2 的 cancelled 任務：終態旁白 0 則、前景「算了」恰好 1 次。I4 的提問句先照現行守門解讀成「前景不執行會改變狀態的工具」（§6.1 字面「run_tool 0 次」與現行提問句可執行唯讀工具衝突；使用者 2026-12-16 同意此解讀）。W1～W3、X1、X2、S1～S3 xfail；X4、S4、S5 在現行程式已通過，寫成一般測試 |
+| P1 | 腳本與語料草稿完成，使用者 2026-12-16 確認語料、同意跑 R0 | `bench/agent_perception_probe.py`：提示詞草稿 `DRAFT_PROPOSAL`、`DRAFT_RETRY`（接在「# 輸入說明」最後）；`--dry` 只印訊息不呼叫雲端；預設 60 句 × 3 次＝180 次呼叫。§3.2 的分流規則下，第一關 30 句有 21 句是 `origin=chat`（例如「把音量調到二十」沒有被 `has_action_cue` 認出）；只影響看不看得到電源工具 |
 
 ## 11. 風險與假設
 
