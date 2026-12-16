@@ -110,6 +110,10 @@ class Preflight:
     rejected: Dict[int, str] = field(default_factory=dict)
 
 
+def _key(name: str, args) -> str:
+    return json.dumps([name, args], ensure_ascii=False, sort_keys=True)
+
+
 class Breaker:
     """斷路器（護欄 3）：length → 這份計畫不執行；completion_tokens 合計超過預算 → 不再重新規劃；同一組 (tool, args) 連續第 N 次 → 執行前熔斷"""
 
@@ -128,7 +132,7 @@ class Breaker:
 
     def allow(self, name: str, args: dict) -> bool:
         """要執行這一步前呼叫：允許就記下（連續相同的次數＋1）"""
-        key = json.dumps([name, args], ensure_ascii=False, sort_keys=True)
+        key = _key(name, args)
         streak = self._streak + 1 if key == self._last else 1
         if streak >= self.repeat_limit:
             return False
@@ -165,7 +169,7 @@ class ThinAgentFSM:
     """PLANNING → PREFLIGHT → EXECUTING ⇄ REPLANNING → 終態（SUCCEEDED／FAILED／CANCELLED／EMPTY）。
     tick() 每次推進一個單位：規劃（含 preflight）、執行一步、或重新規劃；終態後 tick() 不做事。
     fallback：第一份計畫是空的時候補的步驟（U12 補 web_answer、要看畫面補 read_screen；由上層依原句判斷），沒有就 EMPTY。
-    task.extra：fail_reason（length／budget／repeat／plan_error／rejected／step）、truncated、reply（yield 工具的結果）"""
+    task.extra：fail_reason（length／budget／repeat／plan_error／rejected／step）、truncated、collapsed（連續重複丟掉的步數）、reply（yield 工具的結果）"""
 
     def __init__(self, task: Task, tm: TaskManager, plan: PlanFn, preflight: PreflightFn, execute: ExecuteFn,
                  fallback: Optional[FallbackFn] = None, locks: Callable[[FrozenSet[str]], ContextManager] = _no_lock,
@@ -223,6 +227,7 @@ class ThinAgentFSM:
             calls = list(self._fallback(self.task))
         if not calls:
             return self._conclude()
+        calls = self._collapse(calls)
         if len(calls) > self.max_steps:
             self.task.extra["truncated"] = self.task.extra.get("truncated", 0) + len(calls) - self.max_steps
             calls = calls[:self.max_steps]
@@ -238,6 +243,20 @@ class ThinAgentFSM:
             return self._conclude()
         self._queue, self._observations = list(check.calls), []
         self.phase = "executing"
+
+    def _collapse(self, calls: List[Call]) -> List[Call]:
+        """同一份計畫裡連續相同的 (tool, args) 最多留 repeat_limit－1 個，多的丟掉（記在 extra["collapsed"]）：
+        模型用重複呼叫加量（「調亮 3 格」排三次）不是迴圈，不該讓斷路器把整個任務判失敗；寧可少做。跨計畫的重複照舊由斷路器熔斷"""
+        keep = max(1, self.breaker.repeat_limit - 1)
+        out: List[Call] = []
+        run = 0
+        for call in calls:
+            run = run + 1 if out and _key(*out[-1]) == _key(*call) else 1
+            if run <= keep:
+                out.append(call)
+        if len(out) < len(calls):
+            self.task.extra["collapsed"] = self.task.extra.get("collapsed", 0) + len(calls) - len(out)
+        return out
 
     # ---- 執行一步 ----
     def _step_tick(self) -> None:

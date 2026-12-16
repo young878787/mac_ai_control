@@ -138,9 +138,21 @@ def test_u6_over_budget_never_replans():
     assert rig.fsm.plans == 1 and rig.task.extra["fail_reason"] == "budget" and rig.task.state == "failed"
 
 
-def test_u7_same_call_a_third_time_in_a_row_trips_before_running():
+def test_u7_repeats_inside_one_plan_are_collapsed_instead_of_failing():
+    # 2026-12-16 R0：「調亮 3 格」排三次，第 3 步被斷路器擋下、整個任務判失敗（螢幕其實調亮兩次）→ 規劃時就丟掉多的
     rig = Rig([[VOL, VOL, VOL, SAFARI]]).run()
+    assert rig.ran == [VOL, VOL, SAFARI] and rig.task.kind == "succeeded" and rig.task.extra["collapsed"] == 1
+    assert rig.events[1].kind == "planned" and rig.events[1].step == (0, 3)
+
+
+def test_u7_same_call_a_third_time_across_a_replan_still_trips_before_running():
+    rig = Rig([[VOL], [VOL], [VOL]], fail=[failing(VOL)], max_replans=2).run()  # 失敗後每次重新規劃都排同一步：跨計畫的重複照舊熔斷
     assert rig.ran == [VOL, VOL] and rig.task.extra["fail_reason"] == "repeat" and rig.task.state == "failed"
+
+
+def test_collapse_keeps_non_consecutive_repeats():
+    rig = Rig([[VOL, SAFARI, VOL, VOL, VOL]]).run()
+    assert rig.ran == [VOL, SAFARI, VOL, VOL] and rig.task.extra["collapsed"] == 1
 
 
 def test_breaker_only_counts_consecutive_repeats():
