@@ -364,6 +364,15 @@ def explicit_open(text: str) -> bool:
     return bool(_EXPLICIT_OPEN_RE.search(text))
 
 
+# Chat 的台詞有沒有提議要動手（計畫 2026-12-15-chat-agent-handoff §3.3）：「我想／我來／讓我／要不要我／我幫你／我去…」後面幾個字內接動作詞。
+# 只是省錢的前置篩選（通過才多一次 Agent 第二關），真正要不要排步驟由 Agent 判斷；「不幫你」「沒幫你」不算
+_PROPOSAL_RE = re.compile(r"(?<![不沒別])(?:" + _alt(QUERY_CUES["proposal_lead"]) + r")[^，,。！!？?]{0,6}?(?:" + _alt(QUERY_CUES["proposal_action"]) + ")")
+
+
+def proposal_cue(text: str) -> bool:
+    return bool(_PROPOSAL_RE.search(text))
+
+
 def task_intent(text: str) -> Optional[str]:
     """整句（去掉句尾語氣詞與標點）是任務查詢 → "status"、取消 → "cancel"，其餘 None"""
     s = _TASK_TAIL_RE.sub("", text.strip())

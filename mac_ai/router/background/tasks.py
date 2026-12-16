@@ -13,16 +13,17 @@ from typing import Callable, Dict, FrozenSet, List, Literal, Optional, Tuple
 from mac_ai import config
 from mac_ai.router.chat import memory
 
-State = Literal["created", "queued", "running", "slow", "succeeded", "failed", "cancelled"]
-TERMINAL: FrozenSet[str] = frozenset({"succeeded", "failed", "cancelled"})  # EMPTY＝succeeded＋kind「empty」
+State = Literal["created", "queued", "running", "slow", "awaiting", "succeeded", "failed", "cancelled"]
+TERMINAL: FrozenSet[str] = frozenset({"succeeded", "failed", "cancelled"})  # EMPTY＝succeeded＋kind「empty」；提議作廢＝cancelled＋kind「declined」
 _NEXT: Dict[str, FrozenSet[str]] = {
-    "created": frozenset({"queued", "running", "slow"}) | TERMINAL,
+    "created": frozenset({"queued", "running", "slow", "awaiting"}) | TERMINAL,  # created→awaiting：origin=chat 第一關沒排出步驟、第二關排出提議
     "queued": frozenset({"running", "slow"}) | TERMINAL,
-    "running": frozenset({"running", "slow"}) | TERMINAL,  # running→running：planned、step、step_failed、replanning…
+    "running": frozenset({"running", "slow", "awaiting"}) | TERMINAL,  # running→running：planned、step、step_failed、replanning…
     "slow": frozenset({"running"}) | TERMINAL,
+    "awaiting": frozenset({"running", "queued", "cancelled"}),  # 提議等點頭：核准（approved，AgentPool 滿了先排隊）或作廢（declined，含逾時、關閉）
 }
 SALIENCE = {"created": 0.1, "planned": 0.2, "step": 0.2, "queued": 0.3, "slow": 0.6, "step_failed": 0.8, "preflight_rejected": 0.8,
-            "replanning": 0.2}  # 沒列到的（終態、unmet）＝1.0（旁白門檻 0.5，§5）
+            "replanning": 0.2, "awaiting": 0.2, "approved": 0.2}  # 沒列到的（終態）＝1.0（旁白門檻 0.5，§5）
 _MEMORY_STATUS = {"succeeded": "ok", "failed": "failed", "cancelled": "cancelled"}
 
 
@@ -35,7 +36,7 @@ class TaskEvent:
     task_id: int
     intent: str                      # 原句
     state: State
-    kind: str                        # created／queued／planned／step／step_failed／preflight_rejected／replanning／slow／succeeded／failed／cancelled／empty／unmet
+    kind: str                        # created／queued／planned／step／step_failed／preflight_rejected／replanning／slow／awaiting／approved／succeeded／failed／cancelled／empty／declined
     step: Optional[Tuple[int, int]]  # (i, n)
     tool: Optional[str]
     fact: Optional[str]              # 只放真的發生的事（不放網址、路徑、原始結果）
@@ -47,15 +48,14 @@ class TaskEvent:
 class Task:
     id: int
     intent: str
-    origin: Literal["agent", "chat"]  # chat：回話時投機啟動的；排出步驟前不顯示、不算進任務控制、不發 slow
+    origin: Literal["agent", "chat"]  # chat：回話時投機啟動的；排出步驟（或提議等點頭）前不顯示、不算進任務控制、不發 slow
     created_t: float
     state: State = "created"
     kind: str = "created"
     step: Optional[Tuple[int, int]] = None
     fact: str = ""
-    planned: bool = False
+    planned: bool = False  # 排出步驟或提議等點頭之後為 True（看得到）
     cancel_requested: bool = False
-    promised: FrozenSet[str] = frozenset()  # Chat 回話裡承諾的工具（attach_promise）
     calls: list = field(default_factory=list)  # 任務自己 ExecContext 的 calls（(name, args, ok)），終態交給 memory Hook
     last_narration: str = ""  # 旁白防重複用；不進任何記憶軌道
     extra: dict = field(default_factory=dict)  # 上層的附帶資料（blocked、啟動時的前景 App…）
@@ -132,7 +132,7 @@ class TaskManager:
                 task.step = step
             if fact:
                 task.fact = fact
-            if kind == "planned":
+            if kind == "planned" or state == "awaiting":
                 task.planned = True
             event = self._event(task, kind, tool, fact, salience)
         self.bus.emit(event, task)
@@ -147,22 +147,26 @@ class TaskManager:
             task.cancel_requested = True
             return True
 
-    def attach_promise(self, task_id: int, promised: FrozenSet[str]) -> None:
-        """前景回話帶了具體承諾（slow_path.promised_tools）：任務還在跑就記帳；已經先結束成 EMPTY → 立刻補發 unmet（承諾競態，§4.2）"""
-        if not promised:
-            return
+    def attach_chat_line(self, task_id: int, text: str) -> str:
+        """前景 Chat 的台詞裡有提議（slow_path 用 proposal_cue 篩過；計畫 2026-12-15-chat-agent-handoff §3.3）。回傳：
+        kept＝第一關還在跑：記下，第一關 EMPTY 時 FSM 直接進第二關；late＝第一關已經沒排出步驟（close_line 過）：呼叫端另建提議任務；
+        ignored＝已經排出步驟、已經結束（失敗）或找不到"""
         with self._lock:
             task = self._tasks.get(task_id)
-            if task is None:
-                return
-            if not task.done:
-                task.promised = frozenset(promised)
-                return
-            if task.kind != "empty":  # 計畫出來了、做的是別的事：結果旁白只說實際做了什麼（§6.6）
-                return
-            task.promised, task.kind = frozenset(promised), "unmet"
-            event = self._event(task, "unmet", None, None)
-        self.bus.emit(event, task)
+            if task is None or task.planned:
+                return "ignored"
+            if task.extra.get("line_closed"):
+                return "late"
+            if task.done:
+                return "ignored"
+            task.extra["chat_line"] = text
+            return "kept"
+
+    def close_line(self, task: Task) -> Optional[str]:
+        """第一關沒排出步驟時由 FSM 呼叫：取走已經到的台詞，之後到的台詞改走 late（與 attach_chat_line 在同一把鎖裡，不會漏接）"""
+        with self._lock:
+            task.extra["line_closed"] = True
+            return task.extra.pop("chat_line", None)
 
     def get(self, task_id: int) -> Optional[Task]:
         with self._lock:
@@ -212,7 +216,7 @@ def board_hook(emit: Callable[[dict], None], log_path: Optional[Path] = None) ->
             log_path.parent.mkdir(parents=True, exist_ok=True)
             with log_path.open("a", encoding="utf-8") as f:
                 f.write(line + "\n")
-        if task.visible and event.kind != "unmet":
+        if task.visible:
             emit({"type": "task", "task_id": event.task_id, "intent": event.intent, "state": event.state,
                   "step": list(shown_step(event.step, event.state) or []) or None, "fact": event.fact,
                   "elapsed_s": round(event.t - task.created_t, 1)})
@@ -220,7 +224,7 @@ def board_hook(emit: Callable[[dict], None], log_path: Optional[Path] = None) ->
 
 
 class Promises:
-    """promises Hook：origin=agent 自 created、origin=chat 自 planned 記帳；終態結清；
+    """promises Hook：origin=agent 自 created、origin=chat 自 planned 記帳，提議自核准（approved）起算；等點頭（awaiting）期間不計時；終態結清；
     poll() 由旁白執行緒定期呼叫，過了 AGENT_SLOW_S 還沒結清 → transition(slow)，每個任務最多一次"""
 
     def __init__(self, tm: TaskManager, slow_s: Optional[float] = None):
@@ -231,8 +235,10 @@ class Promises:
 
     def __call__(self, event: TaskEvent, task: Task) -> None:
         with self._lock:
-            if event.state in TERMINAL:
+            if event.state in TERMINAL or event.state == "awaiting":
                 self._open.pop(task.id, None)
+            elif event.kind == "approved":
+                self._open[task.id] = event.t
             elif (event.kind == "created" and task.origin == "agent") or (event.kind == "planned" and task.origin == "chat"):
                 self._open.setdefault(task.id, event.t)
 
@@ -252,9 +258,9 @@ class Promises:
 
 
 def memory_hook(store: Optional[memory.MemoryStore] = None) -> Hook:
-    """終態寫進工具／任務歷程軌道（origin=task），不寫 Chat 對話軌道；origin=chat 的 EMPTY 不寫"""
+    """終態寫進工具／任務歷程軌道（origin=task），不寫 Chat 對話軌道；origin=chat 的 EMPTY 與作廢的提議（declined）不寫"""
     def hook(event: TaskEvent, task: Task) -> None:
-        if event.state not in TERMINAL or event.kind == "unmet" or (task.origin == "chat" and event.kind == "empty"):
+        if event.state not in TERMINAL or event.kind == "declined" or (task.origin == "chat" and event.kind == "empty"):
             return
         (store or memory.STORE).add_action(task.intent, task.calls, fact_summary=task.fact,
                                            status=_MEMORY_STATUS[event.state], origin="task")

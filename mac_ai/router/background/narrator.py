@@ -17,8 +17,8 @@ from mac_ai.router.background.tasks import Task, TaskEvent
 FIXED_OK = "✅ 背景完成"
 FIXED_FAIL = "❌ 背景沒完成"
 FIXED_EMPTY = "小幫手看完，這件事用不著動電腦。"  # origin=agent 的 EMPTY：Chat 失敗也要有回音（計畫 2026-12-15-chat-agent-handoff S-2）
-NARRATION_SCENES = ("progress", "slow", "result", "failure", "empty", "unmet", "merged")  # narration 事件的 scene（desktop/shared/contract.js 鏡像）
-_TERMINAL_SCENES = frozenset({"result", "failure", "empty", "unmet"})
+NARRATION_SCENES = ("progress", "slow", "result", "failure", "empty", "merged")  # narration 事件的 scene（desktop/shared/contract.js 鏡像）
+_TERMINAL_SCENES = frozenset({"result", "failure", "empty"})
 _MERGE_WORDS = {"progress": "卡了一下", "slow": "還沒好", "result": "成了", "failure": "沒成"}
 
 
@@ -59,7 +59,7 @@ class _Said:
 
 
 # speak(scene, tasks, **kw) → Chat 的文字，或 None（CloudError、length、空字串、claims_done、承諾對不上都算失敗）。
-# kw：fact、n（slow 的秒數）、items（merged）、utterance（empty／unmet 的原句）、last_narration
+# kw：fact、n（slow 的秒數）、items（merged）、utterance（empty 的原句）、last_narration
 Speak = Callable[..., Optional[str]]
 
 
@@ -102,13 +102,9 @@ class Narrator:
             return "result"
         if kind == "failed":
             return "failure"
-        if kind == "empty":
-            if task.origin == "agent":
-                return "empty"
-            return "unmet" if task.promised else None  # origin=chat 已經回過話：安靜結束；回話先承諾了 → unmet（承諾後到的由 attach_promise 補發）
-        if kind == "unmet":
-            return "unmet"
-        return None  # created、queued、planned、step、replanning：不講；cancelled：前景的 cancelled 場景講過了
+        if kind == "empty":  # origin=chat 已經回過話：安靜結束（有提議也一樣，不主動更正；計畫 2026-12-15-chat-agent-handoff §3.2）
+            return "empty" if task.origin == "agent" else None
+        return None  # created、queued、planned、step、replanning、awaiting、approved：不講；cancelled：前景的 cancelled 場景講過了；declined：不出聲
 
     def note_spoken(self, task_id: int) -> None:
         """前景開場（opening）也算這個任務的一則旁白（節流用）"""
@@ -199,7 +195,7 @@ class Narrator:
         for i in batch:
             if i.scene == "result":
                 lines.append(f"{FIXED_OK}：{i.fact}" if i.fact else FIXED_OK)
-            elif i.scene in ("failure", "unmet"):
+            elif i.scene == "failure":
                 lines.append(f"{FIXED_FAIL}：{i.fact or i.task.intent}")
             elif i.scene == "empty":
                 lines.append(FIXED_EMPTY)

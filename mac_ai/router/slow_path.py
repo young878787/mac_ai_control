@@ -2,6 +2,7 @@
 import json
 import re
 import time
+from xml.sax.saxutils import escape
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 from mac_ai.config import (AGENT_CHAT_CONTEXT_TURNS, AGENT_MAX_TOKENS, AGENT_REASONING_EFFORT, CHAT_MAX_TOKENS, CHAT_SAMPLING, COMPANION_MOOD,
                            LOCAL_MAX_CALLS, LOCAL_PRIMARY_TOOLS, PLAN_TIMEOUT_S, WARMUP_TIMEOUT_S)
@@ -19,7 +20,7 @@ from mac_ai.router.intent import catalog
 from mac_ai.router.intent.fast_path import FastPathMatcher, Match, canonicalize_clause, negation_blocked, time_reference
 from mac_ai.router.text.lexicon import QUERY_CUES, _OPEN, _alias_index, _alt, _compact, build_hint_lines, project_index
 from mac_ai.router.llm.llm_client import LLMError, _llm, reset_llm_breaker
-from mac_ai.router.intent.query_intent import explicit_open, has_action_cue, verify_query
+from mac_ai.router.intent.query_intent import explicit_open, has_action_cue, proposal_cue, verify_query
 from mac_ai.router.llm.tools import validate_tool_call
 
 
@@ -395,7 +396,9 @@ NO_NEW_TASK_REPLY = "現在收不了新工作"  # 關閉中走到 Agent 線：�
 def launch_agent(lane: str, utterance: str, ctx: ExecContext, step: dict, guard: Optional[str], targets: Set[str],
                  local_miss: Optional[dict]) -> List[str]:
     """先啟動背景 Agent（ctx.runner.launch，立刻回來），再呼叫一次前景 Chat：opening（origin=agent）或
-    chat_agent（origin=chat，一般聊天的 reply 場景，不提小幫手）。任務剛啟動，兩種場景的完成宣稱都換固定句；Chat 的承諾交給 attach_promise；
+    chat_agent（origin=chat，一般聊天的 reply 場景，不提小幫手）。任務剛啟動，兩種場景的完成宣稱都換固定句；
+    origin=chat 時採用的台詞有提議（proposal_cue）→ 交給 TaskManager.attach_chat_line（Agent 第二關，計畫 2026-12-15-chat-agent-handoff §3.3），
+    第一關已經沒排出步驟就另建提議任務（runner.launch_proposal）。
     採用的開場算這個任務的一則旁白（節流，也記成任務的 last_narration）。Agent 不能再用這一句 fastpath 用過的工具（blocked）"""
     runner = ctx.runner
     front = front_context(ctx, used=False)
@@ -411,10 +414,30 @@ def launch_agent(lane: str, utterance: str, ctx: ExecContext, step: dict, guard:
     logs = [f"🧵 背景任務 #{task.id}（{origin}）"]
     scene = "opening" if lane == "opening" else "reply"
     logs += chat_lane(scene, utterance, ctx, step, NO_CLOUD_REPLY.format(utterance), check_claims=True, board=board, launched=True)
-    if step.get("promised"):
-        runner.tm.attach_promise(task.id, frozenset(step["promised"]))
+    if ctx.ai_reply and origin == "chat" and proposal_cue(ctx.replies[-1]):
+        step["proposal"] = runner.tm.attach_chat_line(task.id, ctx.replies[-1])
+        if step["proposal"] == "late":
+            runner.launch_proposal(task, ctx.replies[-1])
     if ctx.ai_reply:
         task.last_narration = ctx.replies[-1]  # 之後同一個任務的旁白（含 empty）記得前景說過什麼
+        runner.narrator.note_spoken(task.id)
+    return logs
+
+
+APPROVED_REPLY = "好，照剛剛說的做。"  # 核准提議時前景 Chat 失敗的固定句
+
+
+def approve_proposal(utterance: str, ctx: ExecContext, step: dict, task: agent.Task) -> List[str]:
+    """使用者對提議點頭（計畫 2026-12-15-chat-agent-handoff §3.4）：照已經驗過的計畫執行（runner.approve，不重新規劃），前景 Chat 用 opening 應一聲；
+    採用的台詞算這個任務的一則旁白。關閉中核准不了 → NO_NEW_TASK_REPLY"""
+    runner = ctx.runner
+    step["task_id"], step["route"] = task.id, "agent"
+    if not runner.approve(task):
+        return _fallback(NO_NEW_TASK_REPLY, ctx)
+    board = [b for b in runner.tm.board() if b["task_id"] != task.id]
+    logs = [f"▶️ 照提議執行背景任務 #{task.id}"] + chat_lane("opening", utterance, ctx, step, APPROVED_REPLY, board=board)
+    if ctx.ai_reply:
+        task.last_narration = ctx.replies[-1]
         runner.narrator.note_spoken(task.id)
     return logs
 
@@ -427,7 +450,7 @@ def _run_cloud_tool(name: str, args: dict, ctx: ExecContext) -> str:
 
 
 # 這些場景的 Chat 文字有完成宣稱（claims_done）就不採用（計畫 §10.0.2 G4）：結果還沒出來、或沒做成
-CLAIM_SCENES = frozenset({"opening", "status", "progress", "slow", "failure", "unmet"})
+CLAIM_SCENES = frozenset({"opening", "status", "progress", "slow", "failure"})
 
 
 def _chat_text(user: str, step: dict) -> Optional[str]:
@@ -457,8 +480,8 @@ def chat_lane(scene: str, utterance: str, ctx: ExecContext, step: dict, fallback
     note：程式已經在背景做了、或沒做的事（敘事句）；fact：cancelled 場景的事實；board：即時看板（None＝有背景就照實拿）。
     沒有雲端、CloudError、length、空字串 → fallback（固定句，本機不聊天）；
     check_claims（G1）或 CLAIM_SCENES：回覆聲稱已經執行（claims_done）→ fallback；
-    回覆承諾的動作（promised_tools）：launched（背景任務剛啟動）→ 記在 step["promised"] 交給 TaskManager.attach_promise；
-    否則不在這一句執行過的呼叫裡 → unmet。reply 採用的文字寫進 Chat 對話軌道（memory.add_chat_turn）"""
+    回覆承諾的動作（promised_tools）不在這一句執行過的呼叫裡 → unmet；launched（背景任務剛啟動）不檢查，提議由 launch_agent 交給 Agent 第二關。
+    reply 採用的文字寫進 Chat 對話軌道（memory.add_chat_turn）"""
     ctx.utterance = utterance
     if not cloud_client.available():
         step.setdefault("route", "local")
@@ -481,10 +504,8 @@ def chat_lane(scene: str, utterance: str, ctx: ExecContext, step: dict, fallback
     if (check_claims or scene in CLAIM_SCENES) and claims_done(text):
         step["claims_blocked"] = True
         return ["🛡️ 回覆聲稱已經執行，改用固定回覆"] + _fallback(fallback, ctx)
-    promised = promised_tools(text)
-    if promised and launched:
-        step["promised"] = sorted(promised)
-    elif promised and not promised & {n for n, _, _ in ctx.calls}:
+    promised = frozenset() if launched else promised_tools(text)
+    if promised and not promised & {n for n, _, _ in ctx.calls}:
         step["promise_unmet"] = sorted(promised)
         return ["🛡️ 回覆承諾的動作這一句沒有執行，改用固定回覆"] + _fallback(unmet, ctx)
     ctx.replies.append(text)
@@ -511,7 +532,7 @@ def narration_text(scene: str, tasks: Sequence[agent.Task], board: Sequence[dict
     if text is None or (scene in CLAIM_SCENES and claims_done(text)):
         return None
     promised = promised_tools(text)
-    if promised and scene in ("result", "failure", "empty", "unmet", "merged"):
+    if promised and scene in ("result", "failure", "empty", "merged"):
         done = {cloud_client.CLOUD_TOOL_TARGETS.get(n, n) for t in tasks for n, _, ok in t.calls if ok} | \
             {n for t in tasks for n, _, ok in t.calls if ok}
         if not promised & done:
@@ -522,7 +543,7 @@ def narration_text(scene: str, tasks: Sequence[agent.Task], board: Sequence[dict
 # ---------- 背景 Agent 的接線（計畫 §3.2；task_runner 注入 ThinAgentFSM）。info＝task.extra ----------
 def agent_user_message(info: dict) -> str:
     """Agent 的 user 訊息（§4.1 上下文隔離）：build_user_message（原句、名稱對照、本機搜尋結果、目前視窗）＋最近對話（工具歷程＋極少量使用者原句，
-    不含 Chat 回覆與旁白）＋本機已用過的工具＋今天日期（有 web_answer 時）"""
+    不含 Chat 回覆與旁白）＋本機已用過的工具＋今天日期（有 web_answer 時）；第二關另附 Chat 的提議台詞（## 它剛提議，只有這一關看得到台詞）"""
     user = build_user_message(info["utterance"], info.get("local_miss"), info.get("front"))
     recent = memory.STORE.render_agent(info.get("done"), user_turns=AGENT_CHAT_CONTEXT_TURNS - 1,  # 啟動這一句本身算一句
                                        skip=info.get("said", ""))
@@ -532,6 +553,8 @@ def agent_user_message(info: dict) -> str:
         user += "\n\n## 本機已用過的工具\n" + "、".join(sorted(info["blocked"]))
     if info.get("web"):
         user += "\n\n## 今天日期\n" + today_taipei()
+    if info.get("proposal"):
+        user += "\n\n## 它剛提議\n" + escape(info["proposal"])
     return user
 
 
@@ -564,7 +587,8 @@ def agent_plan(info: dict, replan: Optional[agent.Replan]) -> agent.Plan:
 
 
 def agent_preflight(info: dict, calls: List[Tuple[str, dict]]) -> agent.Preflight:
-    """PREFLIGHT：每一步各自過 validate_calls（agent 模式：查與開）＋提問守門；被封鎖的略過（記在 info["cloud_blocked"]），被拒的記原因（整份不執行）"""
+    """PREFLIGHT：每一步各自過 validate_calls（agent 模式：查與開）＋提問守門；被封鎖的略過（記在 info["cloud_blocked"]），被拒的記原因（整份不執行）。
+    第二關（提議）的原句檢查（明說要開、網址、對象守門）看提議的台詞：要打開什麼是台詞說的"""
     schemas = cloud_client.agent_schemas(info["web"])
     visible = agent.visible_tools("planning", info["origin"], web=info["web"])
     ok: List[Tuple[str, dict]] = []
@@ -574,8 +598,8 @@ def agent_preflight(info: dict, calls: List[Tuple[str, dict]]) -> agent.Prefligh
             rejected[i] = f"這個任務不能用 {name}"
             continue
         meta: dict = {}
-        passed, rej, reroutes = validate_calls([{"function": {"name": name, "arguments": args}}], info["utterance"], info.get("local_miss"),
-                                               meta, info.get("targets") or set(), schemas, info.get("blocked"))
+        passed, rej, reroutes = validate_calls([{"function": {"name": name, "arguments": args}}], info.get("proposal") or info["utterance"],
+                                               info.get("local_miss"), meta, info.get("targets") or set(), schemas, info.get("blocked"))
         if not rej and info.get("guard") == "info_question" and \
                 any(cloud_client.CLOUD_TOOL_TARGETS.get(n, n) in STATE_TOOLS for n, _ in passed):
             rej = [f"{name} 被略過：提問句不執行會改變狀態的動作"]

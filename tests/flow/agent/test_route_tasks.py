@@ -1,5 +1,5 @@
 """雲端分線的 Agent 線與任務控制（計畫 docs/plans/active/v1_0_chat_agent.md §2.1、§2.2、§6.6；S2、S3、S18～S21、S24～S27、S29～S31、S33）：
-前景先啟動背景任務再開口（不等 Agent）；好了沒／算了只在有進行中的任務時才算；承諾要對得上計畫"""
+前景先啟動背景任務再開口（不等 Agent）；好了沒／算了只在有進行中的任務時才算；Chat 台詞的提議只在第二關排出步驟、等點頭（計畫 2026-12-15-chat-agent-handoff §3.3）"""
 import pytest
 
 import mac_ai.router as r
@@ -82,7 +82,7 @@ def test_s2_local_choice_with_chat_reply_is_dropped_and_the_agent_does_it(cloud,
     assert "## 本機已用過的工具" not in script.bodies["agent"][0]["messages"][1]["content"]
 
 
-# ---------- S25～S27：只有 chat_reply；有動作詞 → origin=agent，沒有 → origin=chat（分線只看原句，計畫 2026-12-15 §3.2） ----------
+# ---------- S25～S27：只有 chat_reply；有動作詞 → origin=agent，沒有 → origin=chat（分線只看原句，計畫 2026-12-15 §3.2）；台詞的提議走第二關（§3.3） ----------
 QUIET = "今天心情不太好"  # 沒有動作詞、Fast Path 未命中
 @pytest.fixture
 def chatty(monkeypatch):
@@ -103,21 +103,22 @@ def test_s26_chat_origin_empty_without_promise_is_silent(cloud, chatty, ran, run
     assert runner.finish() == [] and runner.of("task") == [] and memory.STORE.action_history() == []
 
 
-def test_s27_promise_then_empty_speaks_unmet_once(cloud, chatty, ran, runner):
-    cloud.reply = script = Script(agent=[[]], chat=["本座這就幫你打開", "呃，那句其實沒什麼好開的"])
+def test_s27_proposal_with_nothing_concrete_ends_quietly(cloud, chatty, ran, runner):
+    cloud.reply = script = Script(agent=[[], []], chat=["本座這就幫你打開"])
     out = r.process_voice_command(QUIET)
-    assert out["steps"][0]["promised"] and runner.tasks[0].promised
-    assert runner.finish() == ["呃，那句其實沒什麼好開的"] and _scenes(script) == ["reply", "unmet"]
+    assert out["steps"][0]["proposal"] == "kept"
+    assert runner.finish() == [] and _scenes(script) == ["reply"] and len(script.bodies["agent"]) == 2  # 第二關也 EMPTY：不更正
 
 
-def test_s33_task_empty_before_the_reply_returns_still_speaks_unmet(cloud, chatty, ran, runner):
+def test_s33_task_empty_before_the_reply_returns_runs_the_second_pass_as_a_new_task(cloud, chatty, ran, runner):
     def reply_after_the_agent_finished(body):
         runner.run()  # 前景 Chat 還沒回來，背景已經排不出步驟（規劃不必等前景）
         assert runner.tasks[0].kind == "empty"
         return "本座這就幫你打開"
-    cloud.reply = script = Script(agent=[[]], chat=[reply_after_the_agent_finished, "好啦，那句沒東西可開"])
-    r.process_voice_command(QUIET)
-    assert runner.finish() == ["好啦，那句沒東西可開"] and _scenes(script) == ["reply", "unmet"]
+    cloud.reply = script = Script(agent=[[], []], chat=[reply_after_the_agent_finished])
+    out = r.process_voice_command(QUIET)
+    assert out["steps"][0]["proposal"] == "late"
+    assert runner.finish() == [] and _scenes(script) == ["reply"] and len(script.bodies["agent"]) == 2
 
 
 def test_chat_origin_task_cannot_use_power_tools(cloud, chatty, ran, runner):
@@ -195,9 +196,11 @@ def test_s29_fast_path_never_talks_or_launches(cloud, ran, runner, sh):
 
 
 def test_s30_chat_text_never_runs_a_tool(cloud, chatty, ran, runner):
-    cloud.reply = Script(agent=[[]], chat=["好啦，本座這就幫你打開 Chrome", "呃，Chrome 那句當本座沒說"])
+    line = "好啦，本座這就幫你打開 Safari"
+    cloud.reply = Script(agent=[[], [tc("control_mac_app", {"app_name": "Safari", "action": "open"})]], chat=[line])
     out = r.process_voice_command("好無聊喔")
-    assert ran == [] and out["replies"] == ["好啦，本座這就幫你打開 Chrome"]  # 承諾不再換成固定句（計畫 2026-12-15 §3.2）
+    assert ran == [] and out["replies"] == [line]  # 承諾不再換成固定句（計畫 2026-12-15 §3.2）
+    runner.run()
     (task,) = runner.tasks
-    assert task.origin == "chat"  # 純聊天也跑 Agent 第一關（Q8）
-    assert runner.finish() == ["呃，Chrome 那句當本座沒說"] and ran == [] and task.kind == "empty"
+    assert task.origin == "chat" and task.state == "awaiting"  # 純聊天也跑 Agent 第一關（Q8）；台詞變成提議，等點頭（§3.4）
+    assert runner.narrate() == 0 and ran == []

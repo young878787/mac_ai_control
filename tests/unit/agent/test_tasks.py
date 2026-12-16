@@ -182,6 +182,23 @@ def test_chat_task_counts_from_planned_and_never_before(rig, clock):
     assert _kinds(seen).count("slow") == 1
 
 
+def test_awaiting_never_goes_slow_and_counts_again_from_approval(rig, clock):
+    tm, p, seen = _promises(rig, clock)
+    task = tm.create("x", origin="chat")
+    tm.transition(task, "running", "replanning")
+    tm.transition(task, "awaiting", "awaiting", step=(0, 1))
+    clock.now += 60
+    p.poll()
+    assert "slow" not in _kinds(seen)  # S7：等點頭不計時
+    tm.transition(task, "running", "approved", step=(0, 1))
+    clock.now += 3.9
+    p.poll()
+    assert "slow" not in _kinds(seen)
+    clock.now += 0.1
+    p.poll()
+    assert _kinds(seen).count("slow") == 1
+
+
 def test_no_slow_after_a_terminal_state(rig, clock):
     tm, p, seen = _promises(rig, clock)
     task = tm.create("x")
@@ -231,6 +248,16 @@ def test_chat_origin_empty_writes_nothing_but_agent_empty_does(rig, store):
     assert [a["intent"] for a in store.action_history()] == ["嗨"]
 
 
+def test_declined_proposal_writes_nothing(rig, store):
+    bus, tm, _ = rig
+    bus.register("memory", MEMORY_PRIORITY, memory_hook(store))
+    task = tm.create("好無聊喔", origin="chat")
+    tm.transition(task, "running", "replanning")
+    tm.transition(task, "awaiting", "awaiting")
+    tm.transition(task, "cancelled", "declined")
+    assert store.action_history() == []
+
+
 def test_narration_text_never_reaches_memory(rig, store):
     bus, tm, _ = rig
     bus.register("memory", MEMORY_PRIORITY, memory_hook(store))
@@ -259,34 +286,44 @@ def test_concurrent_tasks_writing_memory_lose_nothing(clock):
 
 
 # ---------- T6：承諾競態 ----------
-def test_promise_after_empty_emits_unmet_immediately(rig):
+# ---------- Chat 的提議台詞（計畫 2026-12-15-chat-agent-handoff §3.3） ----------
+def test_chat_line_before_the_first_pass_ends_is_kept_and_taken_once(rig):
     _, tm, seen = rig
-    task = tm.create("我好無聊，你幫我開點音樂", origin="chat")
+    task = tm.create("好無聊喔", origin="chat")
+    assert tm.attach_chat_line(task.id, "我想打開你備忘錄偷看") == "kept"
+    assert tm.close_line(task) == "我想打開你備忘錄偷看" and tm.close_line(task) is None
+    assert _kinds(seen) == ["created"]  # 記帳不發事件
+
+
+def test_chat_line_after_the_first_pass_found_nothing_is_late(rig):
+    _, tm, _ = rig
+    task = tm.create("好無聊喔", origin="chat")
+    assert tm.close_line(task) is None  # 第一關沒排出步驟、台詞還沒到
+    assert tm.attach_chat_line(task.id, "我想打開你備忘錄偷看") == "late"
     tm.transition(task, "succeeded", "empty")
-    tm.attach_promise(task.id, frozenset({"front_action"}))
-    assert _kinds(seen) == ["created", "empty", "unmet"] and seen[-1].salience == 1.0 and task.promised == {"front_action"}
-    tm.attach_promise(task.id, frozenset({"front_action"}))
-    assert _kinds(seen).count("unmet") == 1  # 只補發一次
+    assert tm.attach_chat_line(task.id, "我想打開你備忘錄偷看") == "late"
 
 
-def test_promise_on_a_running_task_is_only_recorded(rig):
+def test_chat_line_after_steps_or_a_failure_or_for_no_task_is_ignored(rig):
+    _, tm, _ = rig
+    planned = tm.create("x", origin="chat")
+    tm.transition(planned, "running", "planned")
+    failed = tm.create("y", origin="chat")
+    tm.transition(failed, "failed")
+    assert [tm.attach_chat_line(t, "我幫你打開") for t in (planned.id, failed.id, 999)] == ["ignored"] * 3
+
+
+def test_awaiting_is_visible_and_only_goes_to_running_queued_or_cancelled(rig):
     _, tm, seen = rig
-    task = tm.create("x", origin="chat")
-    tm.attach_promise(task.id, frozenset({"control_mac_app"}))
-    assert task.promised == {"control_mac_app"} and _kinds(seen) == ["created"]
-
-
-def test_promise_after_a_real_result_or_without_promise_does_nothing(rig):
-    _, tm, seen = rig
-    done = tm.create("x", origin="chat")
-    tm.transition(done, "running", "planned")
-    tm.transition(done, "succeeded")
-    tm.attach_promise(done.id, frozenset({"front_action"}))
-    empty = tm.create("y", origin="chat")
-    tm.transition(empty, "succeeded", "empty")
-    tm.attach_promise(empty.id, frozenset())
-    tm.attach_promise(999, frozenset({"front_action"}))
-    assert "unmet" not in _kinds(seen)
+    task = tm.create("好無聊喔", origin="chat")
+    tm.transition(task, "running", "replanning")
+    assert not task.visible and tm.active() == []
+    tm.transition(task, "awaiting", "awaiting", step=(0, 2), fact="打開 Notes、看畫面")
+    assert task.visible and tm.active() == [task] and tm.board()[0]["state"] == "awaiting"
+    with pytest.raises(IllegalTransition):
+        tm.transition(task, "succeeded")
+    tm.transition(task, "cancelled", "declined")
+    assert _kinds(seen)[-1] == "declined" and task.done
 
 
 # ---------- board Hook ----------
@@ -300,10 +337,9 @@ def test_board_hook_sends_visible_tasks_and_logs_every_event_with_home_hidden(ri
     clock.now += 1.25
     tm.transition(task, "running", "step", step=(1, 2), tool="control_mac_app", fact="打開了 Safari")
     tm.transition(hidden, "succeeded", "empty")
-    tm.attach_promise(hidden.id, frozenset({"front_action"}))
-    assert [s["task_id"] for s in sent] == [task.id, task.id]  # 投機任務、unmet 不送 UI
+    assert [s["task_id"] for s in sent] == [task.id, task.id]  # 投機任務不送 UI
     assert sent[-1] == {"type": "task", "task_id": task.id, "intent": "打開 ~/報告".replace("~", str(Path.home())), "state": "running",
                         "step": [2, 2], "fact": "打開了 Safari", "elapsed_s": 1.2}
     lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
-    assert [x["kind"] for x in lines] == ["created", "created", "step", "empty", "unmet"]
+    assert [x["kind"] for x in lines] == ["created", "created", "step", "empty"]
     assert str(Path.home()) not in log.read_text(encoding="utf-8") and lines[2]["intent"] == "打開 ~/報告"

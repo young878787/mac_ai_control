@@ -96,6 +96,7 @@ flowchart TD
    - → `_read_screen_re` →「我最常聽什麼」（含「什麼」，所以在問句守門之前，只收這幾句）→ `classify_query(stage="lead")`（「我住 X」、天氣、會變的事實、查／搜尋＋問句或名詞、明說網路；只豁免問句這一關，要在 `negation_blocked` 之後；[0021](../decisions/0021-weather-answer.md)、[0023](../decisions/0023-query-routing.md)、[0024](../decisions/0024-home-city-and-answer-timeout.md)，見 G、I）→ `_route_query` → `_QUESTION_RE`（是問句 → 只有客氣請求〔可以／能不能／可不可以／能＋幫我／把…＋嗎〕去掉頭尾後再跑一次 `match()`，[0036](../decisions/0036-fastpath-coverage.md)；其餘 → None）
    - → `_r_front`（「播放」「暫停」「下一首」這類整句說法先比對）→ `_r_music_feedback`（換一首、我喜歡這首）→ `_r_music`（點歌，比對**原句**，不是 canonicalize 後的）→ `_r_tab` → `_r_project` → `_r_volume`（絕對值與相對的 `volume_step`）→ `_r_mute` → `_r_brightness` → `_r_dark` → `_r_lock`
    - → `_r_find`（`classify_query(stage="find")`）→ `_r_pick` → `_r_site` → `_r_app` → `_r_front_degree`（第一個命中的規則勝出）
+   - 例外：背景有待確認的提議（`awaiting`）時，每句開頭 `task_runner.TaskRunner.take_proposal` 取走（只有緊接著的這一句能回答，逾時的作廢）。這句只有一個子句、而且 `sources.is_yes` 認得是肯定回答 → 不跑 `match()`，成一個 approve 步驟（`slow_path.approve_proposal`：核准、Chat opening 應一聲，見 agent-tasks.md L 第 5 點）；其他句子 → `TaskRunner.decline` 安靜作廢，這一句照原路走。
    - 例外：有進行中的任務（`runner.tm.active()`，`origin="chat"` 的要排出步驟後才算）、整句只有一個子句、而且 `query_intent.task_intent` 認得是好了沒／算了 → 不跑 `match()`，成一個 task 步驟（任務控制，見下面 4）。
    - 例外：長尾回答後的待決來源在每句開頭 `sources.STORE.take()` 取走。這句只有一個子句、而且 `sources.is_yes` 認得是肯定回答 → 不跑 `match()`，直接 `open_source`（見 H）。
    - 例外：天氣冷啟動的待答在每句開頭 `weather_followup.STORE.take()` 取走。這句只有一個子句、而且 `parse_city_reply` 認得是縣市回答 → 不跑 `match()`，直接 `get_weather`（見 G）。

@@ -49,7 +49,8 @@ _ANCHOR = "\n\n# 衝突時的優先順序"  # 草稿接在「# 輸入說明」�
 def system_prompt() -> str:
     base = cloud_client.AGENT_SYSTEM_PROMPT
     assert _ANCHOR in base, "AGENT_SYSTEM_PROMPT 的結構變了，草稿插不進去"
-    return base.replace(_ANCHOR, "\n" + (DRAFT_PROPOSAL + DRAFT_RETRY).rstrip("\n") + _ANCHOR, 1)
+    drafts = "".join(d for d in (DRAFT_PROPOSAL, DRAFT_RETRY) if d.strip() not in base)  # 已經寫進 cloud_client 的不再重複
+    return base.replace(_ANCHOR, "\n" + drafts.rstrip("\n") + _ANCHOR, 1) if drafts else base
 
 
 FRONT = "Safari"  # 前景 App：同真實情況，大多時候前景有東西（2026-12-12 實測：前景會讓閒聊誤選 read_screen，所以要量）

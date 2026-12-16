@@ -235,10 +235,10 @@ test('narration 與 result：result 先到、narration 後到，順序照到達�
   assert.equal(s.entries[2].ok, true);
 });
 
-test('narration：failure／unmet 算失敗、其餘算成功；不認得的 scene 整則丟掉；沒有文字不記；text 限長', () => {
+test('narration：failure 算失敗、其餘算成功；不認得的 scene 整則丟掉；沒有文字不記；text 限長', () => {
   const c = createChat();
   for (const scene of ['progress', 'slow', 'result', 'empty', 'merged']) c.handle({ type: 'narration', scene, text: '好' }, T0);
-  c.handle({ type: 'narration', scene: 'unmet', text: '收回' }, T0);
+  c.handle({ type: 'narration', scene: 'failure', text: '沒成' }, T0);
   assert.deepEqual(c.snapshot().entries.map(e => e.ok), [true, true, true, true, true, false]);
   const r0 = c.snapshot().rev;
   c.handle({ type: 'narration', scene: 'gossip', text: '亂講' }, T0);

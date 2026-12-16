@@ -77,6 +77,14 @@ def describe(name: str, args: dict, ok: bool) -> str:
     return (spec.display_ok if ok else spec.display_fail)(args)
 
 
+_PLAN_WORDS = {"read_screen": "看畫面", "web_answer": "查資料"}
+
+
+def plan_fact(calls: List[Call]) -> str:
+    """還沒執行的計畫給人看的寫法（提議等點頭時的看板與 UI，例：「打開 Notes、看畫面」）"""
+    return "、".join(_PLAN_WORDS.get(n) or describe(n, a, True).replace("了", "", 1).strip() for n, a in calls)
+
+
 def visible_tools(phase: str, origin: str = "agent", step_tool: Optional[str] = None, web: bool = True) -> FrozenSet[str]:
     """依階段遮罩工具（護欄 2）：規劃時＝登記表（origin=chat 不含電源工具；沒有搜尋金鑰不含 web_answer）；
     執行時＝只有目前這一步的工具；終態＝空"""
@@ -169,6 +177,9 @@ class ThinAgentFSM:
     """PLANNING → PREFLIGHT → EXECUTING ⇄ REPLANNING → 終態（SUCCEEDED／FAILED／CANCELLED／EMPTY）。
     tick() 每次推進一個單位：規劃（含 preflight）、執行一步、或重新規劃；終態後 tick() 不做事。
     fallback：第一份計畫是空的時候補的步驟（U12 補 web_answer、要看畫面補 read_screen；由上層依原句判斷），沒有就 EMPTY。
+    提議（計畫 2026-12-15-chat-agent-handoff §3.3、§3.4）：origin=chat 的第一關沒排出步驟、Chat 的台詞有提議（tm.close_line 取到）→ 同一個任務改跑第二關
+    （task.extra["proposal"]＝台詞）；task.extra 一開始就有 proposal 的任務直接跑第二關。第二關通過 PREFLIGHT 後停在 AWAITING（不執行），
+    approve() 之後照這份計畫執行；第二關沒排出步驟、被拒、規劃失敗都安靜結束成 EMPTY（還沒做任何事，不講失敗）。
     task.extra：fail_reason（length／budget／repeat／plan_error／rejected／step）、truncated、collapsed（連續重複丟掉的步數）、reply（yield 工具的結果）"""
 
     def __init__(self, task: Task, tm: TaskManager, plan: PlanFn, preflight: PreflightFn, execute: ExecuteFn,
@@ -191,6 +202,8 @@ class ThinAgentFSM:
         self._failed: Optional[str] = None  # 最近一次沒補救回來的失敗原因
         self._failed_detail = ""
         self._replan_input: Optional[Replan] = None
+        self.proposal = bool(task.extra.get("proposal"))  # 第二關（提議）：通過 PREFLIGHT 後等使用者點頭
+        self.approved = False
         task.extra["fsm"] = self
 
     @property
@@ -202,7 +215,7 @@ class ThinAgentFSM:
         return self.phase == "done"
 
     def tick(self) -> None:
-        if self.done or self._preempted():
+        if self.done or self.phase == "awaiting" or self._preempted():
             return
         if self.task.cancel_requested:
             return self._finish("cancelled", "cancelled", self._fact())
@@ -219,16 +232,21 @@ class ThinAgentFSM:
         except Exception as e:
             if self._preempted():
                 return
-            return self._fail("plan_error", f"規劃失敗（{type(e).__name__}）")
+            return self._give_up("plan_error", f"規劃失敗（{type(e).__name__}）")
         if self._preempted():  # 規劃期間期限到了：任務已經被判 FAILED，這份計畫不用了
             return
         self.plans += 1
         self.breaker.spend(plan)
         if plan.finish_reason == "length":
-            return self._fail("length")
+            return self._give_up("length")
         calls = list(plan.calls)
-        if not calls and first and self._fallback is not None:
+        if not calls and first and not self.proposal and self._fallback is not None:
             calls = list(self._fallback(self.task))
+        if not calls and first and not self.proposal and self.task.origin == "chat":
+            line = self.tm.close_line(self.task)
+            if line:  # 第一關沒排出步驟、Chat 的台詞有提議：下一次 tick 跑第二關
+                self.task.extra["proposal"], self.proposal = line, True
+                return
         if not calls:
             return self._conclude()
         calls = self._collapse(calls)
@@ -236,6 +254,8 @@ class ThinAgentFSM:
             self.task.extra["truncated"] = self.task.extra.get("truncated", 0) + len(calls) - self.max_steps
             calls = calls[:self.max_steps]
         self._original = calls
+        if self.proposal and not self.approved:
+            return self._propose(calls)
         self.tm.transition(self.task, "running", "planned", step=(self._executed, self._executed + len(calls)))
         check = self._preflight(self.task, calls)
         if check.rejected:
@@ -247,6 +267,33 @@ class ThinAgentFSM:
             return self._conclude()
         self._queue, self._observations = list(check.calls), []
         self.phase = "executing"
+
+    def _propose(self, calls: List[Call]) -> None:
+        """第二關：PREFLIGHT 通過 → AWAITING（不執行、不轉 planned）；被拒或全部被封鎖 → 安靜結束（EMPTY）"""
+        check = self._preflight(self.task, calls)
+        if check.rejected or not check.calls:
+            if check.rejected:
+                self.task.extra["fail_reason"] = "rejected"
+            return self._finish("succeeded", "empty", None)
+        self._queue, self._observations = list(check.calls), []
+        self.phase = "awaiting"
+        self.task.extra["plan_fact"] = plan_fact(self._queue)
+        self.tm.transition(self.task, "awaiting", "awaiting", step=(0, len(self._queue)), fact=self.task.extra["plan_fact"])
+
+    def approve(self, queued: bool = False) -> bool:
+        """使用者點頭：照已經驗過的計畫執行（不重新規劃）；queued＝AgentPool 滿了、先排隊。不在 AWAITING 回 False"""
+        if self.phase != "awaiting" or self.task.done:
+            return False
+        self.approved, self.phase = True, "executing"
+        self.tm.transition(self.task, "queued" if queued else "running", "approved", step=(0, len(self._queue)))
+        return True
+
+    def decline(self) -> bool:
+        """提議作廢（下一句不是肯定、逾時、新提議取代、關閉）：CANCELLED（kind=declined），一步都沒做。不在 AWAITING 回 False"""
+        if self.phase != "awaiting" or self.task.done:
+            return False
+        self._finish("cancelled", "declined", None)
+        return True
 
     def _collapse(self, calls: List[Call]) -> List[Call]:
         """同一份計畫裡連續相同的 (tool, args) 最多留 repeat_limit－1 個，多的丟掉（記在 extra["collapsed"]）：
@@ -313,7 +360,8 @@ class ThinAgentFSM:
 
     # ---- 重新規劃與終態 ----
     def _can_replan(self) -> bool:
-        return self.replans < self.max_replans and not self.breaker.over_budget
+        """提議只照使用者點頭的那份計畫執行：重新規劃排出的步驟沒經過同意，不做（計畫 2026-12-15-chat-agent-handoff §3.4）"""
+        return not self.proposal and self.replans < self.max_replans and not self.breaker.over_budget
 
     def _replan_or_fail(self, reason: str, detail: str, observations: List[str]) -> None:
         if self._can_replan():
@@ -334,6 +382,13 @@ class ThinAgentFSM:
         if self._ok:
             return self._finish("succeeded", "succeeded", self._fact())
         self._finish("succeeded", "empty", None)
+
+    def _give_up(self, reason: str, detail: str = "") -> None:
+        """規劃本身失敗（length、規劃錯誤）：提議還沒核准時安靜結束成 EMPTY（什麼都還沒做），其他照常 FAILED"""
+        if self.proposal and not self.approved:
+            self.task.extra["fail_reason"] = reason
+            return self._finish("succeeded", "empty", None)
+        self._fail(reason, detail)
 
     def _fail(self, reason: str, detail: str = "") -> None:
         self.task.extra["fail_reason"] = reason

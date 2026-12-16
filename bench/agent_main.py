@@ -47,7 +47,7 @@ FAKE_PID = 4242
 HOME = str(Path.home())
 LOCAL_PROPS = {t["function"]["name"]: set(t["function"]["parameters"].get("properties", {})) for t in TOOLS_SCHEMA}
 TOOL_NAMES = {t["function"]["name"] for t in cloud_client.agent_tools(True)} | {"chat_reply", "site_search", "context_search"}
-CLAIM_SCENES = {"opening", "status", "progress", "slow", "failure", "unmet"}
+CLAIM_SCENES = {"opening", "status", "progress", "slow", "failure"}
 TERMINAL_SCENES = {"result", "failure", "empty", "merged"}
 
 
@@ -327,8 +327,8 @@ def check_run(run: Run) -> Checks:
     late = [r["name"] for r in tr.of("tool") if r["task"] in term and r["t"] > term[r["task"]][0]] + \
         [f"agent#{a['task']}" for a in agents if a["task"] in term and a["t"] > term[a["task"]][0]]
     c.add("全體", "G7 終態後沒有工具、沒有 Agent 呼叫", not late, actual=late)
-    # G8：前景 result 早於該任務的任何終態（EMPTY／unmet 沒有執行任何一步，可能在前景講完前就結束，前景一樣沒有等它）
-    empty = {r["task"] for r in trans if r["event"] in ("empty", "unmet")}
+    # G8：前景 result 早於該任務的任何終態（EMPTY 沒有執行任何一步，可能在前景講完前就結束，前景一樣沒有等它）
+    empty = {r["task"] for r in trans if r["event"] == "empty"}
     early = []
     for res in tr.of("result"):
         for s in res["steps"]:

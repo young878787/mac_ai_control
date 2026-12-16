@@ -1,6 +1,8 @@
 """背景任務的執行（計畫 docs/plans/active/v1_0_chat_agent.md §1、§3.3）：AgentPool（每個任務一條執行緒，最多 AGENT_MAX_CONCURRENT 個並行，
 其餘排隊）、旁白執行緒（promises.poll＋narrator.tick）、資源鎖（只在任務之間互斥）、讓位前景（foreground_busy＋TalkerGate），
 以及把 ThinAgentFSM 與 Hook 接到 slow_path 的實作（含 front_action 的前景視窗漂移檢查）。
+提議（計畫 2026-12-15-chat-agent-handoff §3.4）：任務停在 AWAITING 時放掉 AgentPool 的位置、記成待確認的提議（同時最多一個，新的取代舊的）；
+pipeline 每句開頭 take_proposal()，肯定就 approve()（重新排進 AgentPool，期限從核准起算），否則 decline()；逾時 PROPOSAL_TTL_S 由旁白執行緒作廢。
 threaded=False（測試的 ManualRunner）不起執行緒：step() 讓每個進行中的任務推進一次、narrate() 講一輪旁白。"""
 import contextlib
 import threading
@@ -68,6 +70,7 @@ class TaskRunner:
         self._fg = 0
         self._fg_cond = threading.Condition()
         self._stopping = threading.Event()
+        self._proposal: Optional[tasks.Task] = None  # 等點頭的提議（AWAITING）
         self._narrate_thread: Optional[threading.Thread] = None
         if threaded:
             self._narrate_thread = threading.Thread(target=self._narrate_loop, name="narrator", daemon=True)
@@ -111,13 +114,23 @@ class TaskRunner:
         關閉中（shutdown 之後）不建任務、回 None：排進去也永遠不會開始，前景不能說已經接下（計畫 2026-12-15-chat-agent-handoff S-3）"""
         if self._stopping.is_set():
             return None
-        self.tm.forget_done()  # 前面幾句的 attach_promise 都已經做完（command_worker 單執行緒）
+        self.tm.forget_done()  # 前面幾句的 attach_chat_line 都已經做完（command_worker 單執行緒）
         info.setdefault("web", True)
         task = self.tm.create(intent, origin, utterance=intent, front_app=front_app, **info)
         task.extra["origin"] = origin  # slow_path 的 agent_* 只看 info
+        task.extra["launch"] = dict(info, front_app=front_app)  # 第一關之後才到的提議另建任務時沿用
         task.extra["ctx"] = ExecContext(utterance=intent)
         agent.ThinAgentFSM(task, self.tm, plan=lambda t, r: self._plan(t.extra, r), preflight=lambda t, c: self._preflight(t.extra, c),
                            execute=self._run_step, fallback=lambda t: self._fallback(t.extra), locks=self.locks, web=info["web"])
+        self._enqueue(task)
+        return task
+
+    def launch_proposal(self, task: tasks.Task, line: str) -> Optional[tasks.Task]:
+        """第一關已經沒排出步驟之後才到的提議台詞：另建一個 origin=chat 的任務，直接跑第二關（沿用原任務的啟動資料）"""
+        info = {k: v for k, v in task.extra.get("launch", {}).items() if k != "proposal"}
+        return self.launch(task.intent, "chat", proposal=line, **info)
+
+    def _enqueue(self, task: tasks.Task) -> None:
         with self._lock:
             start = not self._stopping.is_set() and len(self._running) < self.max_concurrent
             (self._running if start else self._queued).append(task)
@@ -125,7 +138,52 @@ class TaskRunner:
             self._start(task)
         else:
             self.tm.transition(task, "queued")
+
+    # ---- 提議 ----
+    def _hold(self, task: tasks.Task) -> None:
+        """任務停在 AWAITING：記成待確認的提議；已經有一個就作廢舊的（同時最多一個）"""
+        task.extra["awaiting_t"] = self.clock()
+        with self._lock:
+            old, self._proposal = self._proposal, task
+        if old is not None and old is not task:
+            self.decline(old)
+
+    def take_proposal(self) -> Optional[tasks.Task]:
+        """每句開頭取走待確認的提議（只有緊接著的這一句能回答）；已經逾時的作廢、回 None"""
+        with self._lock:
+            task, self._proposal = self._proposal, None
+        if task is None or task.done:
+            return None
+        if self.clock() - task.extra.get("awaiting_t", self.clock()) >= config.PROPOSAL_TTL_S:
+            self.decline(task)
+            return None
         return task
+
+    def approve(self, task: tasks.Task) -> bool:
+        """核准：照已經驗過的計畫執行，重新排進 AgentPool（期限、slow 從核准起算）"""
+        fsm: agent.ThinAgentFSM = task.extra["fsm"]
+        if self._stopping.is_set() or fsm.phase != "awaiting" or task.done:
+            return False
+        with self._lock:
+            start = len(self._running) < self.max_concurrent
+            (self._running if start else self._queued).append(task)
+        fsm.approve(queued=not start)
+        if start:
+            self._start(task)
+        return True
+
+    def decline(self, task: tasks.Task) -> None:
+        """作廢：CANCELLED（kind=declined），不出聲、不寫記憶"""
+        task.extra["fsm"].decline()
+
+    def _expire_proposal(self) -> None:
+        with self._lock:
+            task = self._proposal
+            due = task is not None and self.clock() - task.extra.get("awaiting_t", self.clock()) >= config.PROPOSAL_TTL_S
+            if due:
+                self._proposal = None
+        if due:
+            self.decline(task)
 
     def _run_step(self, task: tasks.Task, name: str, args: dict):
         """任務自己的 ExecContext：每一步重設「這一步」的狀態（前景每步重讀，視窗漂移才看得到）"""
@@ -144,10 +202,12 @@ class TaskRunner:
     def _run_task(self, task: tasks.Task) -> None:
         fsm: agent.ThinAgentFSM = task.extra["fsm"]
         try:
-            while not fsm.done:
+            while not fsm.done and fsm.phase != "awaiting":
                 if fsm.phase == "executing":  # 每一步執行前先讓前景（含視窗漂移檢查，前景剛切 App 時要等它切完）
                     self._wait_foreground()
                 fsm.tick()
+            if fsm.phase == "awaiting":  # 等點頭：執行緒收工、放掉位置（finally），核准後重新排進來
+                self._hold(task)
         except Exception as e:  # 實作錯誤：任務算失敗，執行緒不能悄悄死掉
             self._log(f"⚠️ 背景任務 {task.id} 出錯（{type(e).__name__}: {e}）")
             self._force(task, "failed")
@@ -178,8 +238,9 @@ class TaskRunner:
         return slow_path.narration_text(scene, ts, board=self.tm.board(), **kw)
 
     def narrate(self) -> int:
-        """旁白一輪：期限到了的任務判 FAILED、promises 逾時發 slow、導演講能講的；回傳送出的則數"""
+        """旁白一輪：期限到了的任務判 FAILED、提議逾時作廢、promises 逾時發 slow、導演講能講的；回傳送出的則數"""
         self._enforce_deadline()
+        self._expire_proposal()
         self.promises.poll()
         return self.narrator.tick()
 
@@ -213,8 +274,10 @@ class TaskRunner:
             if not fsm.done and not (fsm.phase == "executing" and self.foreground_busy):
                 fsm.tick()
                 moved += 1
-            if fsm.done:
+            if fsm.done or fsm.phase == "awaiting":
                 self._finished(task)
+            if fsm.phase == "awaiting":
+                self._hold(task)
         return moved
 
     def drain(self, timeout: float) -> bool:
@@ -242,6 +305,9 @@ class TaskRunner:
         with self._lock:
             queued, self._queued = self._queued, []
             running = list(self._running)
+            proposal, self._proposal = self._proposal, None
+        if proposal is not None:
+            self.decline(proposal)
         for task in running:
             self.tm.cancel(task.id)
         for task in queued:

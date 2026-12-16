@@ -218,7 +218,7 @@ def test_cancelled_and_quiet_kinds_never_speak():
 
 
 # ---------- N10：origin=chat ----------
-def test_n10_chat_origin_no_slow_before_planned_and_empty_speaks_only_with_a_promise():
+def test_n10_chat_origin_no_slow_before_planned_and_empty_is_silent():
     rig = Rig()
     promises = Promises(rig.tm, slow_s=4.0)
     rig.bus.register("promises", 20, promises)
@@ -227,23 +227,19 @@ def test_n10_chat_origin_no_slow_before_planned_and_empty_speaks_only_with_a_pro
     promises.poll()
     rig.tm.transition(quiet, "succeeded", "empty")
     rig.at(30)
-    assert rig.sent == []
-    promised = rig.tm.create("你幫我開點音樂", origin="chat")
-    rig.tm.transition(promised, "succeeded", "empty")
-    rig.tm.attach_promise(promised.id, frozenset({"front_action"}))
-    rig.tm.attach_promise(promised.id, frozenset({"front_action"}))
-    rig.at(31)
-    assert rig.scenes == ["unmet"] and rig.spoken[0][2]["utterance"] == "你幫我開點音樂"
+    rig.at(60)
+    assert rig.sent == []  # Chat 已經回過話；沒排出步驟就安靜收
 
 
-def test_promise_before_empty_also_speaks_unmet_once():
+def test_awaiting_and_declined_proposals_never_speak():
     rig = Rig()
-    task = rig.tm.create("你幫我開點音樂", origin="chat")
-    rig.tm.attach_promise(task.id, frozenset({"front_action"}))  # 正常順序：前景回話先記帳，任務後來才排不出步驟
-    rig.tm.transition(task, "succeeded", "empty")
+    task = rig.tm.create("好無聊喔", origin="chat")
+    rig.tm.transition(task, "running", "replanning")
+    rig.tm.transition(task, "awaiting", "awaiting", step=(0, 1), fact="打開音樂")
     rig.at(1)
+    rig.tm.transition(task, "cancelled", "declined")
     rig.at(20)
-    assert rig.scenes == ["unmet"] and rig.spoken[0][2]["utterance"] == "你幫我開點音樂"
+    assert rig.sent == []
 
 
 def test_progress_and_slow_of_one_task_never_go_out_in_the_same_tick():

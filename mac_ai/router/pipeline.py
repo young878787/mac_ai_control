@@ -17,7 +17,8 @@ from mac_ai.router.local_tools.find_tools import record_explicit_search
 from mac_ai.router.llm.llm_client import LLMError, LLMUnavailable
 from mac_ai.router.text.normalize import log_normalization, normalize_utterance, restore_misheard
 from mac_ai.router.intent.query_intent import parse_city_reply, task_intent
-from mac_ai.router.slow_path import TASK_CANCEL_REPLY, TASK_STATUS_REPLY, chat_lane, execute_slow_path_llm, local_miss_reply
+from mac_ai.router.slow_path import (TASK_CANCEL_REPLY, TASK_STATUS_REPLY, approve_proposal, chat_lane, execute_slow_path_llm,
+                                     local_miss_reply)
 
 
 def _run_match(match: Match, ctx: ExecContext) -> List[str]:
@@ -163,6 +164,11 @@ def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
     clauses = matcher.split_clauses(stt_text)
     stages["split_ms"] = (time.perf_counter() - t) * 1000
     print(f"✂️ 子句切分結果：{clauses}")
+    # 待確認的提議（計畫 2026-12-15-chat-agent-handoff §3.4）：只有緊接著的這一句能回答；整句只有肯定才核准，其他一律先作廢（不出聲）再照原路走
+    proposal = runner.take_proposal() if runner is not None else None
+    approve = proposal is not None and len(clauses) == 1 and sources.is_yes(clauses[0])
+    if proposal is not None and not approve:
+        runner.decline(proposal)
 
     t = time.perf_counter()
     segments: List[Tuple[str, List[str], Optional[Match]]] = []
@@ -171,6 +177,9 @@ def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
         pos = stt_text.find(clause, cursor)  # 子句在整句中的位置（還原誤聽詞時用）
         if pos >= 0:
             cursor = pos + len(clause)
+        if approve:
+            segments.append(("approve", [clause], None))
+            continue
         if runner is not None and len(clauses) == 1 and task_intent(clause) and runner.tm.active():  # 有進行中的任務才算（§2.2）
             segments.append(("task", [clause], None))
             continue
@@ -200,6 +209,9 @@ def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
         ctx.step, ctx.utterance, ctx.results, ctx.status, ctx.escalate = step, text, [], None, None
         if kind == "task":
             logs = _task_control(text, step, ctx, runner)
+            step["ms"] = (time.perf_counter() - step_start) * 1000
+        elif kind == "approve":
+            logs = approve_proposal(text, ctx, step, proposal)
             step["ms"] = (time.perf_counter() - step_start) * 1000
         elif kind == "fast":
             logs = _run_match(run, ctx)

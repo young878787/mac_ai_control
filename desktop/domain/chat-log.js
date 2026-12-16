@@ -10,7 +10,7 @@ export const PARTIAL_MS = 4000;             // 聆聽中的即時文字沒有後
 export const PENDING_MS = 60000;            // 處理中的「…」沒等到結果時的保險期限
 export const TASK_LINGER_MS = 5000;         // 任務進入終態後，在狀態列留這麼久
 const TEXT_MAX = 4000, STEPS_MAX = 20, LOGS_MAX = 30, LINE_MAX = 2000, ANNOUNCED_MAX = 20, TASKS_MAX = 8;
-const FAILED_SCENES = new Set(['failure', 'unmet']);   // 旁白裡這兩個場景是沒做成（其餘都算成功）
+const FAILED_SCENES = new Set(['failure']);   // 旁白裡這個場景是沒做成（其餘都算成功）
 
 const clip = (v, n) => String(v ?? '').slice(0, n);
 

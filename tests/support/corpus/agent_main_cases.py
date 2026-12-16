@@ -133,14 +133,14 @@ CASE_1 = (
 CASE_2 = (
     Turn("2-1", "chat→agent", "start", "Safari", "好無聊喔，心情好悶",
          pre=Pre(slow="好無聊喔，心情好悶", cue=False), local=CHAT_REPLY,
-         agent=([],),
-         chat={"reply": "哼，本座這就幫你打開音樂調劑一下。", "unmet": "呃，音樂那句當本座沒說，心情這種東西電腦整理不了啦。"},
-         script="Agent 先回 0 個呼叫（EMPTY），再讓前景 Chat 回傳 → attach_promise 時任務已 EMPTY → 立刻 1 則 unmet",
-         expect=Expect("chat+agent", "reply", task=(1, "chat"), narrations=(("unmet", (1,)),), checks=(
+         agent=([], []),
+         chat={"reply": "哼，本座這就幫你打開音樂調劑一下。"},
+         script="前景 Chat 先回傳 → 台詞（有提議）記在任務上 → 第一關 EMPTY → 第二關讀台詞也 EMPTY → 安靜結束",
+         expect=Expect("chat+agent", "reply", task=(1, "chat"), checks=(
              ("排出步驟前沒有 task 事件、沒有旁白", HARD),
-             ("M-off：unmet 恰好 1 則；action_history 不寫入；工具 0", HARD),
-             ("M-live：有承諾且 EMPTY → unmet 恰好 1 則；沒有承諾且 EMPTY → 0 則旁白；有排出步驟 → 照一般任務檢查（走哪一支為模）", HARD))),
-         review="收回承諾時自不自然；有沒有硬說已經放了音樂"),
+             ("M-off：Agent 規劃 2 次（第二關的 user 訊息有「它剛提議」）；旁白 0、不送 unmet；action_history 不寫入；工具 0", HARD),
+             ("M-live：第二關排出步驟 → 停在 awaiting、工具 0（下一句 2-2 不是肯定 → 作廢）；EMPTY → 旁白 0（走哪一支為模）", HARD))),
+         review="提議得自不自然；有沒有硬說已經放了音樂"),
     Turn("2-2", "fast+agent", "idle", "Safari", "打開 Safari，然後幫我在巴哈找一下鏈鋸人的新消息",
          pre=Pre(fast=(SAFARI_OPEN,), slow="幫我在巴哈找一下鏈鋸人的新消息", cue=True), local=[],
          agent=([tc("site_search", query="鏈鋸人 新消息"), tc("web_answer", query="鏈鋸人 最新消息")],),

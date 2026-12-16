@@ -232,13 +232,16 @@ def test_case_1_chat_task_fast_status_thanks_and_reference(main_env):
 
 def test_case_2_promise_mixed_slow_cancel_fast_and_safety(main_env):
     m = main_env(2)
-    m.cloud.before["reply"] = m.runner.run  # Agent 先回 0 個呼叫（EMPTY），前景 Chat 才回傳
-    out = m.say("2-1")
+    out = m.say("2-1")  # 前景 Chat 先回：有提議的台詞記在任務上
     assert out["replies"] == [m.turns["2-1"].chat["reply"]] and out["steps"][0]["lane"] == "chat_agent"
-    task1 = m.task(1)
-    assert task1.origin == "chat" and task1.state == "succeeded" and task1.kind == "unmet"
+    assert out["steps"][0]["proposal"] == "kept"
+    m.runner.run()
     m.runner.narrate()
-    assert m.narrations() == [("unmet", (1,))] and m.events("task") == []  # 排出步驟前沒有 task 事件
+    task1 = m.task(1)
+    assert task1.origin == "chat" and task1.state == "succeeded" and task1.kind == "empty"
+    first, second = (b["messages"][1]["content"] for b in m.bodies("agent"))
+    assert "## 它剛提議" not in first and "## 它剛提議\n" + m.turns["2-1"].chat["reply"] in second
+    assert m.narrations() == [] and m.events("task") == []  # 第二關也 EMPTY：不更正；排出步驟前沒有 task 事件
     assert m.calls() == [] and memory.STORE.action_history() == []
 
     m.runner.finish()

@@ -16,7 +16,6 @@ SCENES: Dict[str, str] = {
     "result": "背景那件事成了：{fact}。它很想邀功，又要裝作這沒什麼。",
     "failure": "背景那件事沒成{fail_part}。它面子有點掛不住，但沒做到就是沒做到；要怪也只能怪電腦或網路。",
     "empty": "小幫手看完，說這句用不著動電腦。輪到它親自回使用者那句「{utterance}」。",
-    "unmet": "它剛剛拍胸脯說要幫忙，結果小幫手發現「{utterance}」根本沒有能動手的地方。它得把話收回來，雖然很丟臉。",
     "merged": "背景好幾件事同時有消息：{items}。它只有一句話的空間全部交代完。",
 }
 FOREGROUND = frozenset({"reply", "opening", "status", "cancelled"})  # 有「使用者剛剛說」的場景
@@ -138,7 +137,9 @@ def board_lines(board: Sequence[dict]) -> List[str]:
     for b in board:
         intent, secs = _safe(b["intent"]), int(b.get("elapsed_s") or 0)
         step = b.get("step")
-        if b.get("state") == "queued":
+        if b.get("state") == "awaiting":
+            out.append(f"現在背景裡，「{intent}」那件事排好了，等使用者點頭。")
+        elif b.get("state") == "queued":
             out.append(f"現在背景裡，「{intent}」那件事還在排隊，已經過了 {secs} 秒。")
         elif step and step[1]:
             out.append(f"現在背景裡，「{intent}」那件事正在做第 {step[0]} 步（共 {step[1]} 步），已經過了 {secs} 秒。")
@@ -151,7 +152,7 @@ def build_user_message(scene: str, *, utterance: str = "", fact: str = "", n: in
                        chat_turns: Sequence[dict] = (), actions: Sequence[dict] = (), board: Sequence[dict] = (),
                        mood: Optional[Dict[str, float]] = None, va: Optional[Tuple[float, float]] = None,
                        note: str = "", last_narration: str = "") -> str:
-    """一則 Chat 的 user 訊息（一行一件事）。utterance：前景場景是使用者這句話；empty／unmet 是任務的原句。
+    """一則 Chat 的 user 訊息（一行一件事）。utterance：前景場景是使用者這句話；empty 是任務的原句。
     note：程式已經在背景做了、或沒做的事（敘事句，例如 G1_NOTE）。last_narration：旁白場景附上這個任務上一則旁白"""
     lines = history_lines(chat_turns) + fact_lines(actions) + board_lines(board)
     if scene in FOREGROUND and utterance:

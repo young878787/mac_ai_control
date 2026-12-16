@@ -9,16 +9,19 @@ tests/flow/conftest.py 在 tests/flow/agent、tests/flow/tasks 與 test_route_la
     check(timeline, drive=False)     # 不推進、不講旁白，只看現在的狀態
 """
 from dataclasses import dataclass, field
+from xml.sax.saxutils import escape
 from typing import Dict, List, Optional
 
+from mac_ai import config
 from mac_ai.router import pipeline
 from mac_ai.router.background import tasks
 from mac_ai.router.exec.exec_context import ExecContext
+from mac_ai.router.intent.query_intent import proposal_cue
 from mac_ai.router.llm import cloud_client
 from mac_ai.router.slow_path import STATE_TOOLS
 
-ENABLED = ("I1", "I2", "I4", "I7")  # P0 先開這四條；其餘隨實作階段打開
-TERMINAL_SCENES = frozenset({"result", "failure", "empty", "unmet"})
+ENABLED = ("I1", "I2", "I3", "I4", "I7", "I8")  # P0 開 I1、I2、I4、I7，P5 開 I3、I8；其餘隨實作階段打開
+TERMINAL_SCENES = frozenset({"result", "failure", "empty"})
 TIMELINE_PRIORITY = 5  # 在 board（10）之前記下轉換
 
 
@@ -46,6 +49,9 @@ class Timeline:
         self.entries: List[tuple] = []          # ("utterance"|"transition"|"narration"|"cloud", ...)，依發生順序
         self.utterances: List[Utterance] = []
         self.tasks: Dict[int, tasks.Task] = {}  # 建立過的全部任務（forget_done 丟掉的也留著）
+        self.awaited: Dict[int, tuple] = {}     # 進 awaiting 時：(已執行步數, 提議計畫的步數)
+        self.approved: Dict[int, int] = {}      # 核准時已執行的步數
+        self.agent_users: List[str] = []        # 每次 Agent 規劃請求的 user 訊息
         self._current: Optional[Utterance] = None
 
     # ---- 記錄 ----
@@ -54,6 +60,10 @@ class Timeline:
             self.tasks[task.id] = task
             if self._current is not None:
                 self._current.created.append(task.id)
+        if event.kind == "awaiting":
+            self.awaited[task.id] = (len(task.calls), event.step[1] if event.step else 0)
+        if event.kind == "approved":
+            self.approved[task.id] = len(task.calls)
         self.entries.append(("transition", task.id, event.state, event.kind))
 
     def narrations(self, task_id: int) -> List[str]:
@@ -84,6 +94,8 @@ def attach(runner, monkeypatch) -> Timeline:
 
     def record_chat(messages, *a, **kw):
         timeline.entries.append(("cloud", messages[0]["content"][:20] if messages else ""))
+        if messages and messages[0]["content"] == cloud_client.AGENT_SYSTEM_PROMPT:
+            timeline.agent_users.append(messages[1]["content"])
         if timeline._current is not None:
             timeline._current.cloud_requests += 1
         return chat(messages, *a, **kw)
@@ -134,6 +146,20 @@ def _i2(t: Timeline) -> List[str]:
     return out
 
 
+def _i3(t: Timeline) -> List[str]:
+    """awaiting 的任務：點頭之前 run_tool 0 次；作廢後永遠 0 次；核准後最多照提議的計畫執行一次"""
+    out = []
+    for tid, (before, planned) in t.awaited.items():
+        task, done = t.tasks[tid], len(t.tasks[tid].calls)
+        if before or t.approved.get(tid, 0):
+            out.append(f"I3：任務 #{tid} 點頭前執行了 {max(before, t.approved.get(tid, 0))} 步")
+        elif tid not in t.approved and done:
+            out.append(f"I3：任務 #{tid}（{task.kind}）沒有核准卻執行了 {done} 步")
+        elif done > planned:
+            out.append(f"I3：任務 #{tid} 提議 {planned} 步，核准後執行了 {done} 步")
+    return out
+
+
 def _i4(t: Timeline) -> List[str]:
     """G1（每一步都是 no_action）：這一句前景不執行任何工具、不建任務；提問句（每一步都是 info_question）：前景不執行會改變狀態的工具"""
     out = []
@@ -152,12 +178,32 @@ def _i7(t: Timeline) -> List[str]:
             for u in t.utterances if not u.cloud and (u.cloud_requests or u.created)]
 
 
-CHECKS = {"I1": _i1, "I2": _i2, "I4": _i4, "I7": _i7}
+PROPOSAL_HEAD = "## 它剛提議\n"
+
+
+def _i8(t: Timeline) -> List[str]:
+    """Agent 的 user 訊息：「## 它剛提議」之前不含任何 Chat 台詞與旁白；這段最多一次，內容是一句有提議的 Chat 台詞"""
+    lines = {x for u in t.utterances for x in (u.outcome or {}).get("replies", []) if len(x) >= 4}
+    lines |= {e[2] for e in t.entries if e[0] == "narration" and len(e[2]) >= 4}
+    out = []
+    for user in t.agent_users:
+        head, _, proposal = user.partition(PROPOSAL_HEAD)
+        leaked = sorted(x for x in lines if escape(x) in head)
+        if leaked:
+            out.append(f"I8：Agent 的 user 訊息含 Chat 台詞或旁白 {leaked}")
+        if proposal and (PROPOSAL_HEAD in proposal or not any(escape(x) == proposal.strip() and proposal_cue(x) for x in lines)):
+            out.append(f"I8：「它剛提議」段不是一句有提議的 Chat 台詞：{proposal!r}")
+    return out
+
+
+CHECKS = {"I1": _i1, "I2": _i2, "I3": _i3, "I4": _i4, "I7": _i7, "I8": _i8}
 
 
 def violations(timeline: Timeline, drive: bool = True, enabled=ENABLED) -> List[str]:
     if drive:
         timeline.runner.run()
+        if any(task.state == "awaiting" for task in timeline.tasks.values()):  # 等點頭的提議由逾時收掉（I1）
+            timeline.runner.narrate(now=timeline.runner.fake_clock.now + config.PROPOSAL_TTL_S)
         for _ in range(3):  # 前一輪被前景擋下、留在 outbox 的下一輪才送
             timeline.runner.narrate()
     return [v for name in enabled for v in CHECKS[name](timeline)]

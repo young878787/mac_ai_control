@@ -47,3 +47,19 @@ def test_concrete_promises_name_the_tools_that_fulfil_them(text, tools):
                                   "馬上就開心了", "這就放心了吧", "沒關係，幫你關心一下而已"])
 def test_no_concrete_promise_is_an_empty_set(text):
     assert promised_tools(text) == frozenset()
+
+
+# ---------- Chat 的提議（計畫 2026-12-15-chat-agent-handoff §3.3）：只是第二關的前置篩選 ----------
+from mac_ai.router.intent.query_intent import proposal_cue  # noqa: E402
+
+
+@pytest.mark.parametrize("text", ["我想打開你備忘錄偷看", "要不要我幫你放首歌", "本座來幫你調暗一點", "讓我看看你在忙什麼",
+                                  "我去幫你查一下", "哼，本座這就幫你打開音樂調劑一下。"])
+def test_lead_word_then_an_action_is_a_proposal(text):
+    assert proposal_cue(text)
+
+
+@pytest.mark.parametrize("text", ["好無聊喔", "我想想", "我才不幫你開", "別幫你關", "我想你了", "要不要休息一下", "你自己打開啦",
+                                  "我來了，然後你去開窗", "已經好了啦"])
+def test_no_lead_word_or_no_action_within_the_clause_is_not_a_proposal(text):
+    assert not proposal_cue(text)
