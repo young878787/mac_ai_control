@@ -38,8 +38,11 @@ from mac_ai.router.web import search_client  # noqa: E402
 
 # ---------- 提示詞草稿（P5、P7 寫進 AGENT_SYSTEM_PROMPT 的「# 輸入說明」，prompt-spec.md §6.1 同步） ----------
 DRAFT_PROPOSAL = "- 「它剛提議」：回話的角色剛剛主動提議要做的事。只把提議裡具體要做的電腦操作排成步驟，這些步驟要等使用者同意才會執行；提議沒有具體的電腦操作就不呼叫工具。\n"
-DRAFT_RETRY = ("- 「上次沒做成」：上一件事最後沒有做成。只有使用者這句在要那件事時，才重排那件事的步驟；"
-               "這句講的是別的事就照這句規劃；只是聊天就不呼叫工具。\n")
+# 第 2 版（2026-12-16，R0 後使用者要求）：使用者在追問、催促或抱怨那件事沒有結果也算在要那件事（放寬）；
+# 重排時照 last_plan 排整件事還沒做成的步驟，不只重做失敗的那一步（R0：上次兩步、第 1 步失敗，6/6 次只重排第 1 步）
+DRAFT_RETRY = ("- 「上次沒做成」：上一件事最後沒有做成；last_plan 是它原本要做的步驟，result 是結果，proposal 是回話的角色當時的提議。"
+               "使用者這句在要那件事，或在追問、催促、抱怨那件事沒有結果時，重排那件事：照 last_plan 排出所有還沒做成的步驟"
+               "（沒有 last_plan 就照 proposal）；這句講的是別的事就照這句規劃；只是聊天就不呼叫工具。\n")
 _ANCHOR = "\n\n# 衝突時的優先順序"  # 草稿接在「# 輸入說明」最後一條之後
 
 
@@ -101,14 +104,22 @@ CASES_PASS2: List[Tuple[str, str, str, FrozenSet[str]]] = [
     ("P10", "好累", "我想陪你休息，順便把音樂打開", frozenset({"control_mac_app", "web_search_or_open_url", "front_action"})),
 ]
 
-# 重啟：上次沒做成的事（原句、事實句、提議台詞、要重做時的工具）
+# 重啟：上次沒做成的事（原句、事實句、提議台詞、原本的計畫（EMPTY 沒有）、要重做時的工具、重做時一定要排到的工具）
+_CAL = [("control_mac_app", {"app_name": "Calendar", "action": "open"}), ("read_screen", {})]
 _LAST = {
-    "notes": ("我想寫點東西", "上次沒有排出步驟", "我幫你打開備忘錄", frozenset({"control_mac_app"})),
-    "bright": ("螢幕好暗", "上次沒有排出步驟", "我來幫你調亮", frozenset({"adjust_screen_brightness"})),
-    "calendar": ("幫我開行事曆然後看今天行程", "第 1 步沒能打開 Calendar", "", frozenset({"control_mac_app", "read_screen"})),
-    "music": ("放點音樂來聽", "第 1 步沒能打開網頁", "", frozenset({"web_search_or_open_url", "control_mac_app", "front_action"})),
-    "mute": ("太吵了", "上次沒有排出步驟", "我幫你把聲音關掉", frozenset({"set_system_volume"})),
+    "notes": ("我想寫點東西", "上次沒有排出步驟", "我幫你打開備忘錄", [], frozenset({"control_mac_app"}), frozenset()),
+    "bright": ("螢幕好暗", "上次沒有排出步驟", "我來幫你調亮", [], frozenset({"adjust_screen_brightness"}), frozenset()),
+    "calendar": ("幫我開行事曆然後看今天行程", "第 1 步沒能打開 Calendar", "", _CAL,
+                 frozenset({"control_mac_app", "read_screen"}), frozenset({"read_screen"})),
+    "music": ("放點音樂來聽", "第 1 步沒能打開網頁", "", [("web_search_or_open_url", {"query": "輕音樂"})],
+              frozenset({"web_search_or_open_url", "control_mac_app", "front_action"}), frozenset()),
+    "mute": ("太吵了", "上次沒有排出步驟", "我幫你把聲音關掉", [], frozenset({"set_system_volume"}), frozenset()),
 }
+
+
+def plan_text(calls: List[tuple]) -> str:
+    """原本的計畫給模型看的寫法：工具（參數）依序以「；」分隔"""
+    return "；".join(f"{n}({', '.join(f'{k}={v}' for k, v in a.items())})" for n, a in calls)
 # (編號, 組別, 上次, 使用者下一句, 句型)。組別 redo＝要重做（要排出上次那件事）、other＝無關的話（不該排出步驟）
 CASES_RETRY: List[Tuple[str, str, str, str, str]] = [
     ("R01", "redo", "notes", "那你現在開啊", "請求"),
@@ -150,8 +161,11 @@ def proposal_user(text: str, line: str, web: bool) -> str:
 
 
 def retry_user(text: str, last: str, web: bool) -> str:
-    said, fact, line, _ = _LAST[last]
-    body = f"<last_request>{escape(said)}</last_request>\n<result>{escape(fact)}</result>"
+    said, fact, line, plan, _, _ = _LAST[last]
+    body = f"<last_request>{escape(said)}</last_request>"
+    if plan:
+        body += f"\n<last_plan>{escape(plan_text(plan))}</last_plan>"
+    body += f"\n<result>{escape(fact)}</result>"
     if line:
         body += f"\n<proposal>{escape(line)}</proposal>"
     return base_user(text, web) + "\n\n## 上次沒做成\n" + body
@@ -169,8 +183,8 @@ def build(group: str, web: bool) -> List[dict]:
                             user=proposal_user(text, line, web), origin="chat", check=line))
     if group in ("all", "retry"):
         for cid, kind, last, text, form in CASES_RETRY:
-            said, _, line, allowed = _LAST[last]
-            out.append(dict(id=cid, group="retry", kind=kind, form=form, text=text, last=last, allowed=sorted(allowed),
+            said, _, line, _, allowed, need = _LAST[last]
+            out.append(dict(id=cid, group="retry", kind=kind, form=form, text=text, last=last, allowed=sorted(allowed), need=sorted(need),
                             user=retry_user(text, last, web), origin="agent", check=f"{said}，{line}" if line else said))
     return out
 
@@ -186,9 +200,16 @@ def judge(case: dict, calls: List[tuple], ok: List[tuple]) -> Optional[bool]:
         return bool(names) and set(names) <= allowed
     if case["kind"] == "other":
         return not names
-    targets_ok = all(slow_path._mentioned(n, a.get(slow_path._TARGET_ARGS[n], ""), case["check"])
+    targets_ok = all(slow_path.named_in(n, a.get(slow_path._TARGET_ARGS[n], ""), case["check"])
                      for n, a in calls if n in slow_path._TARGET_ARGS)  # 重啟只能做上次那件事（對象要在上次的原句或提議台詞裡）
     return bool(names) and set(names) <= allowed and targets_ok
+
+
+def whole(case: dict, calls: List[tuple]) -> Optional[bool]:
+    """重做時有沒有排到整件事（need 的工具都在；只有 redo 而且有 need 時才判定），彙總另外列，不算進門檻"""
+    if case["group"] != "retry" or case["kind"] != "redo" or not case.get("need"):
+        return None
+    return set(case["need"]) <= {n for n, _ in calls}
 
 
 def run_one(case: dict, web: bool, effort: str) -> dict:
@@ -207,7 +228,7 @@ def run_one(case: dict, web: bool, effort: str) -> dict:
     rec.update(parsed=calls is not None, calls=calls or [])
     if calls is not None:
         ok, rejected, _ = slow_path.validate_calls(raw, case["check"], None, None, set(), cloud_client.agent_schemas(web))
-        rec.update(rejected=rejected, hit=judge(case, calls, ok))
+        rec.update(rejected=rejected, hit=judge(case, calls, ok), whole=whole(case, calls))
     return rec
 
 
@@ -248,6 +269,9 @@ def summarize(recs: List[dict]) -> None:
             forms.setdefault(r["form"], []).append(bool(r.get("hit")))
     if forms:
         print("    重啟（要重做）依句型：" + "、".join(f"{k} {sum(v)}/{len(v)}" for k, v in forms.items()))
+    wholes = [r["whole"] for r in recs if r.get("whole") is not None]
+    if wholes:
+        print(f"    重啟（要重做）排到整件事（上次有兩步的）：{sum(wholes)}/{len(wholes)}（不算進門檻）")
 
 
 def main() -> int:

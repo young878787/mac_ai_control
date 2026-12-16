@@ -201,3 +201,17 @@ def test_narration_rejects_claims_in_progress_and_unbacked_promises(cloud):
 
 def test_narration_without_cloud_is_none():
     assert slow_path.narration_text("result", [_task()], fact="打開了 Safari") is None
+
+
+# ---------- 重啟的對象檢查（計畫 2026-12-15-chat-agent-handoff §3.6；R0 2026-12-16：「行事曆」只在已安裝 App 的顯示名稱裡） ----------
+def test_named_in_accepts_the_installed_display_name(installed_apps):
+    installed_apps({"行事曆": "Calendar", "Calendar": "Calendar"})
+    assert slow_path.named_in("control_mac_app", "Calendar", "幫我開行事曆然後看今天行程")
+    assert slow_path.named_in("control_mac_app", "Notes", "我幫你打開備忘錄")  # 詞庫別名照舊
+    assert not slow_path.named_in("control_mac_app", "Safari", "幫我開行事曆然後看今天行程")
+    assert not slow_path._mentioned("control_mac_app", "Calendar", "幫我開行事曆")  # 「它」的對象守門不變（只看詞庫）
+
+
+def test_named_in_only_widens_apps(installed_apps):
+    installed_apps({"行事曆": "Calendar"})
+    assert not slow_path.named_in("open_project", "Calendar", "幫我開行事曆")

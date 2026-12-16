@@ -15,6 +15,7 @@ from mac_ai.router.exec.actions import run_tool
 from mac_ai.router.local_tools.answer_tools import today_taipei
 from mac_ai.router.llm.cloud_client import CloudError
 from mac_ai.router.exec.exec_context import _FAIL_PREFIXES, ExecContext, front_context
+from mac_ai.router.intent import catalog
 from mac_ai.router.intent.fast_path import FastPathMatcher, Match, canonicalize_clause, negation_blocked, time_reference
 from mac_ai.router.text.lexicon import QUERY_CUES, _OPEN, _alias_index, _alt, _compact, build_hint_lines, project_index
 from mac_ai.router.llm.llm_client import LLMError, _llm, reset_llm_breaker
@@ -219,6 +220,17 @@ def _mentioned(name: str, target: str, utterance: str) -> bool:
     if name == "control_mac_app":
         return any(k and k in u for k, v in _alias_index().items() if v == target)
     return any(k and k in u for k, (n, _) in project_index().items() if n == target)
+
+
+def named_in(name: str, target: str, text: str) -> bool:
+    """對象有沒有出現在這段話裡：詞庫的名稱與別名（_mentioned），App 再加上已安裝 App 的名稱（系統語言的顯示名稱，例如『行事曆』）。
+    給重啟判斷的 PREFLIGHT 用（只能做上次那件事，計畫 2026-12-15-chat-agent-handoff §3.6）；在背景執行緒，第一次可能要掃已安裝 App"""
+    if _mentioned(name, target, text):
+        return True
+    if name != "control_mac_app":
+        return False
+    t = _compact(text)
+    return any(k and k in t for k, v in catalog.DEFAULT.installed().items() if v == target)
 
 
 def target_error(name: str, args: dict, utterance: str, targets: Set[str]) -> Optional[str]:
