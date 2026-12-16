@@ -5,6 +5,7 @@
     task = runner.launch("幫我查天氣", web=True)
     runner.run()              # 推進到沒有進行中的任務
     runner.narrate(now=200)   # 時鐘撥到 200 再講一輪旁白
+    runner.step_only(task)    # 只推進這一個任務（其他進行中的停著）
 """
 from typing import List, Optional
 
@@ -30,6 +31,17 @@ class ManualRunner(TaskRunner):
             if not self.step():
                 return n
         raise AssertionError(f"{limit} 次 step() 後還有任務在跑")
+
+    def step_only(self, task) -> int:
+        """只推進這一個任務一次（其他進行中的任務不動），收尾同 step()：結束或停在 awaiting 就放掉位置、awaiting 記成待確認的提議"""
+        with self._lock:
+            others = [t for t in self._running if t is not task]
+            self._running[:] = [t for t in self._running if t is task]
+        try:
+            return self.step()
+        finally:
+            with self._lock:
+                self._running[:0] = others
 
     def of(self, kind: str) -> List[dict]:
         return [e for e in self.events if e.get("type") == kind]

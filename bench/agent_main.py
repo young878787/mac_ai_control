@@ -2,11 +2,14 @@
 真的本機 mlx_vlm.server＋真的雲端（Agent 與 Chat），整條路由與真的 TaskRunner（真執行緒、真時鐘），在 dry-run 測試環境裡跑三案例：
 工具只記錄不執行、前景 App 用案例的 front 欄位（不讀真的 Mac）、web_answer 被記錄器接走（不連真的搜尋）、資料庫與記憶在暫存，不寫正式 data/。
 案例與 M-off 共用 tests/support/corpus/agent_main_cases.py。會產生費用（三案例一輪約 30 次雲端呼叫）。
+--cases mixed 改跑混合劇本（tests/support/corpus/mixed_cases.py，計畫 2026-12-15-chat-agent-handoff §8.2 R2；四個劇本一輪約 35 次雲端呼叫），
+另把 I1～I9 不變式（tests/support/invariants.py）當成硬檢查。
 
     python bench/agent_main.py                 # 三案例各一次
     python bench/agent_main.py --repeat 2      # 各兩次（M2）
     python bench/agent_main.py --case 2        # 只跑案例 2
     python bench/agent_main.py --no-cloud      # 真本機、沒有雲端（M-live-nocloud，0 費用）
+    python bench/agent_main.py --cases mixed --repeat 2   # 混合劇本各兩次（R2）
 
 每次輸出到 logs/agent_main/<時間>/<第幾次>/：trace.jsonl（完整紀錄，家目錄換成 ~，不含金鑰）、checks.txt（每輪每項 PASS／FAIL／模／人工）、
 transcript.txt（給人讀的時間線）、review.csv（人工審查表，一句 Chat 一列，鍵＝案例-輪-場景）。
@@ -28,6 +31,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
+from _pytest.monkeypatch import MonkeyPatch  # noqa: E402
+
 from mac_ai import config  # noqa: E402
 from mac_ai.router import pipeline, slow_path, task_runner  # noqa: E402
 from mac_ai.router.background import tasks  # noqa: E402
@@ -37,7 +42,9 @@ from mac_ai.router.macos import context  # noqa: E402
 from mac_ai.router.text import lexicon  # noqa: E402
 from mac_ai.router.web import search_client  # noqa: E402
 from mac_ai.router.llm.tools import TOOLS_SCHEMA, validate_tool_call  # noqa: E402
+from support import invariants  # noqa: E402
 from support.corpus.agent_main_cases import CASES, HARD, MODEL, Turn  # noqa: E402
+from support.corpus.mixed_cases import MIXED  # noqa: E402
 from support.dry_run import dry_run  # noqa: E402
 
 WAIT_S = 90.0  # 單一觸發條件最多等這麼久
@@ -48,6 +55,8 @@ HOME = str(Path.home())
 LOCAL_PROPS = {t["function"]["name"]: set(t["function"]["parameters"].get("properties", {})) for t in TOOLS_SCHEMA}
 TOOL_NAMES = {t["function"]["name"] for t in cloud_client.agent_tools(True)} | {"chat_reply", "site_search", "context_search"}
 CLAIM_SCENES = {"opening", "status", "progress", "slow", "failure"}
+# Agent 看得到 Chat 台詞的兩處（第二關的提議、重啟的上次提議；計畫 2026-12-15-chat-agent-handoff §3.3、§3.6，精確規則由 I8 檢查）
+CHAT_LINE_ALLOWED = re.compile(r"\n\n## 它剛提議\n.*?(?=\n\n## |$)|\n<proposal>.*?</proposal>", re.S)
 TERMINAL_SCENES = {"result", "failure", "empty", "merged"}
 
 
@@ -101,19 +110,25 @@ def _cloud_kind(body: dict) -> str:
 
 # ---------- 一次執行（一個案例） ----------
 class Run:
-    def __init__(self, case: int, cloud: bool):
+    def __init__(self, case: int, cloud: bool, cases: Optional[Dict[int, tuple]] = None, check_invariants: bool = False):
         self.case, self.cloud = case, cloud
-        self.turns: List[Turn] = list(CASES[case])
+        self.turns: List[Turn] = list((cases or CASES)[case])
+        self.check_invariants = check_invariants
+        self.violations: Optional[List[str]] = None  # check_invariants 時：I1～I9 的違反（空＝全部成立）
         self.trace = Trace()
         self.front: Optional[str] = None
         self.marks: Dict[str, int] = {}  # 輪 → 該輪開始時 trace 的列數
         self.outs: Dict[str, dict] = {}
         self.waits: Dict[str, str] = {}  # 輪 → 觸發條件逾時的說明
+        self.seen: Dict[int, tasks.Task] = {}  # 建立過的全部任務
 
     # -- 假前景與包裝 --
     def _read_front(self, run) -> Optional[context.FrontContext]:
         app = self.front
         return None if app is None else context.FrontContext(app, lexicon.APP_KIND.get(app, "other"), FAKE_PID)
+
+    def _seen_task(self, task) -> None:
+        self.seen[task.id] = task  # forget_done 會丟掉較舊的已結束任務，觸發條件要找得到它
 
     def _post(self, real: Callable) -> Callable:
         def post(url, key, body, timeout):
@@ -142,6 +157,7 @@ class Run:
     def _transition(self, real: Callable) -> Callable:
         def transition(task, state, kind=None, **kw):
             out = real(task, state, kind, **kw)
+            self._seen_task(task)
             self.trace.add("transition", task=task.id, origin=task.origin, state=task.state, event=kind or state)
             return out
         return transition
@@ -156,7 +172,7 @@ class Run:
         self.waits[tid] = f"{what} {WAIT_S:.0f} 秒內沒等到"
 
     def _task(self, n: int) -> Optional[tasks.Task]:
-        return self.runner.tm._tasks.get(n)
+        return self.seen.get(n)
 
     def _idle(self) -> bool:
         r = self.runner
@@ -199,6 +215,8 @@ class Run:
             mock.patch.object(task_runner, "RUNNER", self.runner),
             mock.patch.object(search_client, "available", lambda: True),  # web_answer 看得到；記錄器接走，不會真的搜尋
         ]
+        mp = MonkeyPatch()
+        timeline = invariants.attach(self.runner, mp) if self.check_invariants else None
         with dry_run() as dry:
             dry.calls = TracedCalls(self.trace)
             for p in patches:
@@ -210,7 +228,7 @@ class Run:
                     self.marks[turn.id] = len(self.trace.rows)
                     if not turn.text:
                         continue
-                    self.trace.add("user", turn=turn.id, text=turn.text, front=turn.front, active=len(self.runner.tm.active()))
+                    self.trace.add("user", turn=turn.id, text=turn.text, front=turn.front, active=sum(t.state != "awaiting" for t in self.runner.tm.active()))  # 等點頭的提議會先被這一句作廢，不算
                     out = pipeline.process_voice_command(turn.text)
                     self.outs[turn.id] = out
                     self.trace.add("result", turn=turn.id, replies=out["replies"],
@@ -222,8 +240,11 @@ class Run:
             finally:
                 for p in reversed(patches):
                     p.stop()
-                self.runner.shutdown()
+                self.runner.shutdown()  # 還在等點頭的提議作廢（不推進、不講旁白，I1 才會成立）
+                mp.undo()
             self.blocked = list(dry.blocked)
+        if timeline is not None:
+            self.violations = invariants.violations(timeline, drive=False)
 
 
 # ---------- 檢查 ----------
@@ -275,13 +296,13 @@ def check_run(run: Run) -> Checks:
     said_by_user = [t.text.replace("，", ",") for t in run.turns if t.text]
     leaks = []
     for a in agents:
-        blob = json.dumps(a["body"]["messages"], ensure_ascii=False)
+        blob = json.dumps([CHAT_LINE_ALLOWED.sub("", m.get("content") or "") for m in a["body"]["messages"]], ensure_ascii=False)
         for text in chat_said:
             frags = [text[i:i + 8] for i in range(max(len(text) - 7, 0))]
             frags = [f for f in frags if not any(f.replace("，", ",") in u for u in said_by_user)]
             if text in blob or any(f in blob for f in frags):
                 leaks.append(text)
-    c.add("全體", "G1 Chat 的話不進 Agent", not leaks, actual=leaks)
+    c.add("全體", "G1 Chat 的話不進 Agent（第二關與重啟的提議台詞除外）", not leaks, actual=leaks)
     # G2：旁白不進對話軌
     allowed = {r["content"].strip() for r in chats if r["scene"] in companion.CHAT_TRACK_SCENES and r.get("content")}
     bad = [t["chat_reply"] for t in run.chat_turns if t["chat_reply"] not in allowed]
@@ -352,6 +373,8 @@ def check_run(run: Run) -> Checks:
             if err:
                 invalid.append((r["name"], err))
     c.add("全體", "G12 每次工具呼叫的參數通過 validate_tool_call", not invalid, actual=invalid)
+    if run.violations is not None:  # R2 硬門檻：沒點頭不執行、G1／提問句那一句不執行、重啟的對象與次數…（invariants.py）
+        c.add("全體", "I1～I9 不變式全部成立", not run.violations, actual=run.violations)
     for turn in run.turns:
         check_turn(c, run, turn)
     return c
@@ -367,6 +390,8 @@ def _lane(out: dict) -> str:
     s = slow[-1]
     if s.get("task_control"):
         return f"control:{s['task_control']}"
+    if s.get("lane") is None and s.get("route") == "agent":
+        return "approve"  # 對提議點頭（slow_path.approve_proposal）
     lane = {"opening": "agent", "chat_agent": "chat+agent", "chat": "chat", "answer": "chat"}.get(s.get("lane"), s.get("lane") or "local")
     return ("fast+" if any(x["kind"] == "fast" for x in steps) else "") + lane
 
@@ -453,10 +478,14 @@ def write(run: Run, checks: Checks, folder: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--case", type=int, choices=sorted(CASES), action="append", help="只跑指定案例（可重複）")
+    ap.add_argument("--cases", choices=("main", "mixed"), default="main", help="main＝主測試三案例；mixed＝混合劇本（R2，另檢查 I1～I9）")
+    ap.add_argument("--case", type=int, choices=sorted(set(CASES) | set(MIXED)), action="append", help="只跑指定案例（可重複）")
     ap.add_argument("--repeat", type=int, default=1, help="每個案例跑幾次")
     ap.add_argument("--no-cloud", action="store_true", help="只用本機 server，不連雲端（M-live-nocloud）")
     args = ap.parse_args()
+    cases, prefix = (MIXED, "mixed") if args.cases == "mixed" else (CASES, "case")
+    if any(n not in cases for n in args.case or ()):
+        ap.error(f"--cases {args.cases} 只有案例 {sorted(cases)}")
     config.CLOUD_ENABLED = not args.no_cloud  # 只改這個程序的設定，不動 .env
     config.CLOUD_NO_CACHE = True  # 實測：每次都是真的呼叫
     if not args.no_cloud and not cloud_client.available():
@@ -469,16 +498,16 @@ def main() -> int:
     print(f"模式：{'只有本機' if args.no_cloud else cloud_client.status_line()}｜輸出 {out_dir}")
     failed = 0
     for n in range(1, args.repeat + 1):
-        for case in args.case or sorted(CASES):
+        for case in args.case or sorted(cases):
             memory.STORE.clear()
             cloud_client.reset()
-            run = Run(case, cloud=not args.no_cloud)
+            run = Run(case, cloud=not args.no_cloud, cases=cases, check_invariants=args.cases == "mixed")
             run.go()
             checks = check_run(run)
-            folder = out_dir / str(n) / f"case{case}"
+            folder = out_dir / str(n) / f"{prefix}{case}"
             write(run, checks, folder)
             failed += checks.failed
-            print(f"[第 {n} 次｜案例 {case}] FAIL {checks.failed}｜{(folder / 'checks.txt').read_text(encoding='utf-8').splitlines()[-1]}")
+            print(f"[第 {n} 次｜{prefix} {case}] FAIL {checks.failed}｜{(folder / 'checks.txt').read_text(encoding='utf-8').splitlines()[-1]}")
             for tid, item, result, actual in checks.rows:
                 if result == "FAIL":
                     print(f"    ✗ {tid} {item}：{actual}")

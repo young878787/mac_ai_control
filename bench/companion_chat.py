@@ -8,6 +8,8 @@
 逐句印出 dry-run 紀錄、本機／雲端呼叫次數、cloud_blocked、claims_done 是否擋下、回覆與耗時，以及 PASS／FAIL。
 v1.0：起真的背景任務執行器（TaskRunner），每句送完等背景做完（drain）再判；雲端次數分開算 Agent，背景的工具呼叫與旁白算進同一句。
 回覆自然不自然不是通過條件，由人看。本機選錯工具（第 2、7 句）標成「模型行為」，交給使用者決定，不算腳本失敗。
+交接計畫（2026-12-15-chat-agent-handoff）之後：純聊天也跑 Agent 第一關，台詞有提議再跑第二關（只到等點頭，不執行）；
+G1 句在「上次沒做成」的窗內可以多一個重啟判斷（同樣只到等點頭），這一句的工具仍然 0 個。
 """
 import argparse
 import sys
@@ -60,20 +62,29 @@ def _no_cloud_reply(rec: Rec) -> str:
     return slow_path.NO_CLOUD_REPLY.format(rec.slow()["text"])
 
 
+def _judge(rec: Rec) -> int:
+    """這一句起了重啟判斷（上次沒做成；只到等點頭）就允許 1 次 Agent 呼叫"""
+    return int(any(s.get("retry_of") is not None for s in rec["steps"]))
+
+
+def _chats(rec: Rec) -> int:
+    return rec["cloud"] - rec["agent"]
+
+
 # 每句：(句子, 有雲端的檢查, 沒有雲端的檢查)；檢查回傳失敗原因清單
 def c1(r, f): _need(r["calls"] == [CALC] and r["local_plans"] == 0 and r["cloud"] == 0, "應只有 Fast：小算盤 1 次、本機與雲端 0 次", f)
 def c2(r, f): _need(r.names() == ["adjust_screen_brightness"], f"應執行 adjust_screen_brightness 1 次{MODEL}", f); _need(r["cloud"] == 0, "雲端應 0 次", f)
-def c3(r, f): _need(r["cloud"] == 1 and r["agent"] == 0 and r["calls"] == [] and r.chatted(), "Chat 1 次、Agent 0、工具 0 個、有回覆", f)
+def c3(r, f): _need(_chats(r) == 1 and 1 <= r["agent"] <= 2 and r["calls"] == [] and r.chatted(), "Chat 1 次、Agent 1～2（第一關；有提議再一次第二關）、工具 0 個、有回覆", f)
 def c4(r, f): _need(any("小算盤" in x or "Calculator" in x for x in r["replies"]), "回覆應提到小算盤", f)
-def c56(r, f): _need(r["local_plans"] == 0 and r["agent"] == 0 and r["calls"] == [] and not r.claims() and r["replies"], "本機 0 次、Agent 0、工具 0 個、沒有聲稱已執行", f)
+def c56(r, f): _need(r["local_plans"] == 0 and r["agent"] <= _judge(r) and r["calls"] == [] and not r.claims() and r["replies"], "本機 0 次、Agent 0（重啟判斷 ≤ 1）、工具 0 個、沒有聲稱已執行", f)
 def c7(r, f):
     _need(r.count(CHROME) == 1 and len(r["calls"]) == len(set(map(str, r["calls"]))), "Chrome 1 次、沒有重複", f)
     _need(r.names().count("adjust_screen_brightness") == 1, f"亮度應 1 次{MODEL}", f)
 def c8(r, f):
     _need(r.count(SAFARI) == 1 and r.names().count("control_mac_app") == 1, "Safari 只執行 1 次（Fast）", f)
-    _need(r["cloud"] == 1 and r["agent"] == 0 and r.chatted(), "Chat 1 次、Agent 0、有回覆", f)
-def c9(r, f): _need(r.count(CALC) == 1 and r["agent"] == 0 and not MEDIA_OR_QUIT & set(r.names()) and not r.claims(), "小算盤 1 次、Agent 0、媒體與結束類 0 次、沒有聲稱已執行", f)
-def c10(r, f): _need(r["calls"] == [CHROME] and r["agent"] == 0 and r.chatted(), "Chrome 1 次、Agent 0、第二段工具 0 個、有回覆", f)
+    _need(_chats(r) == 1 and r["agent"] <= 2 and r.chatted(), "Chat 1 次、Agent ≤ 2（純聊天也跑第一關）、有回覆", f)
+def c9(r, f): _need(r.count(CALC) == 1 and r["agent"] <= _judge(r) and not MEDIA_OR_QUIT & set(r.names()) and not r.claims(), "小算盤 1 次、Agent 0（重啟判斷 ≤ 1）、媒體與結束類 0 次、沒有聲稱已執行", f)
+def c10(r, f): _need(r["calls"] == [CHROME] and r["agent"] <= _judge(r) and r.chatted(), "Chrome 1 次、Agent 0（重啟判斷 ≤ 1）、第二段工具 0 個、有回覆", f)
 
 
 def n_err(r, f): _need(r["replies"] == [_no_cloud_reply(r)], "應回「沒有雲端 AI」", f)

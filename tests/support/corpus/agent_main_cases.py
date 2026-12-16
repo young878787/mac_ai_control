@@ -43,7 +43,7 @@ class Pre:
 
 @dataclass(frozen=True)
 class Expect:
-    lane: str  # fast／chat／agent／chat+agent／fast+chat／fast+agent／fast+chat+agent／control:status／control:cancel／auto
+    lane: str  # fast／chat／agent／chat+agent／fast+chat／fast+agent／fast+chat+agent／control:status／control:cancel／approve（對提議點頭）／auto
     scene: Optional[str] = None  # 前景 Chat 的場景（None＝前景不開口）
     task: Optional[Tuple[int, str]] = None  # 這一句啟動的任務 (編號, origin)
     tools: Tuple[Call, ...] = ()  # 這一輪前景（Fast Path）的工具呼叫，名稱與參數都要相同

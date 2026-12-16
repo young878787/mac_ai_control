@@ -12,12 +12,12 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router.chat import companion, memory
+from mac_ai.router.chat import memory
 from mac_ai.router.text.normalize import normalize_utterance as norm
 from support.corpus.agent_main_cases import CASES, pre_check
-from support.fakes.cloud_script import Script
+from support.fakes.cloud_script import TurnCloud as Cloud
 from support.dry_run import dry_run
-from support.fakes.llm import FakeLLM, message, tc
+from support.fakes.llm import FakeLLM, tc
 
 BASELINE = Path(__file__).resolve().parents[2] / "fixtures" / "agent_main" / "nocloud_baseline.json"
 TEXT_TURNS = [t for turns in CASES.values() for t in turns if t.text]
@@ -66,44 +66,6 @@ def test_nocloud_matches_baseline(case, monkeypatch, front):
 
 
 # ---------- M-off：有雲端的整套案例 ----------
-def scene_of(body) -> str:
-    user = body["messages"][1]["content"]
-    return next(k for k, v in companion.SCENES.items() if v.split("{")[0] in user)
-
-
-class Cloud:
-    """劇本雲端：Agent 依啟動那一句（user 訊息第一段）回案例 agent 欄的計畫（第 1 次、重新規劃依序）；
-    Chat 依場景回目前這一輪（沒有就往前找）的 chat 欄；before[場景] 在回傳前先跑（例如先讓背景跑完）"""
-    def __init__(self, turns):
-        self.turns = list(turns)
-        self.plans = {t.pre.slow: list(t.agent) for t in turns if t.agent}
-        self.at = 0
-        self.bodies = {"agent": [], "chat": [], "answer": []}
-        self.scenes, self.misses, self.before = [], [], {}
-
-    def __call__(self, body):
-        kind = Script.kind(body)
-        self.bodies[kind].append(body)
-        if kind == "agent":
-            key = body["messages"][1]["content"].split("\n\n", 1)[0]
-            if key not in self.plans:
-                self.misses.append(("agent", key))
-            plans = self.plans.get(key)
-            return message(plans.pop(0)) if plans else {"content": ""}  # 用完＝空計畫
-        if kind == "answer":
-            self.misses.append(("answer", body))
-            return {"content": "劇本沒有"}
-        scene = scene_of(body)
-        self.scenes.append((self.turns[self.at].id, scene))
-        if scene in self.before:
-            self.before.pop(scene)()
-        text = next((t.chat[scene] for t in reversed(self.turns[:self.at + 1]) if scene in t.chat), None)
-        if text is None:
-            self.misses.append((self.turns[self.at].id, scene))
-            return {"content": "劇本沒有這句"}
-        return {"content": text}
-
-
 class Main:
     """一個案例的 M-off 執行：say(輪) 送一句並記下這一輪新增的工具呼叫、雲端請求、事件"""
     def __init__(self, case, monkeypatch, cloud, runner, front, run):
