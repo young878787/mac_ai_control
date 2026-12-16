@@ -8,6 +8,7 @@ tests/flow/conftest.py 在 tests/flow/agent、tests/flow/tasks 與 test_route_la
     check(timeline)                  # 違反時拋 AssertionError，訊息列出每一條
     check(timeline, drive=False)     # 不推進、不講旁白，只看現在的狀態
 """
+import re
 from dataclasses import dataclass, field
 from xml.sax.saxutils import escape
 from typing import Dict, List, Optional
@@ -18,9 +19,9 @@ from mac_ai.router.background import agent, tasks
 from mac_ai.router.exec.exec_context import ExecContext
 from mac_ai.router.intent.query_intent import proposal_cue
 from mac_ai.router.llm import cloud_client
-from mac_ai.router.slow_path import STATE_TOOLS
+from mac_ai.router.slow_path import _TARGET_ARGS, STATE_TOOLS, intent_guard, named_in
 
-ENABLED = ("I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8")  # P0 開 I1、I2、I4、I7，P5 開 I3、I8，P6 開 I5、I6；其餘隨實作階段打開
+ENABLED = ("I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8", "I9")  # P0 開 I1、I2、I4、I7，P5 開 I3、I8，P6 開 I5、I6，P7 改 I4（重啟判斷）、開 I9
 TERMINAL_SCENES = frozenset({"result", "failure", "empty"})
 TIMELINE_PRIORITY = 5  # 在 board（10）之前記下轉換
 
@@ -53,11 +54,14 @@ class Timeline:
         self.approved: Dict[int, int] = {}      # 核准時已執行的步數
         self.agent_users: List[str] = []        # 每次 Agent 規劃請求的 user 訊息
         self._calls_seen: Dict[int, int] = {}
+        self.busy_retries: List[int] = []       # 建立時還有別的任務沒結束的重啟任務
         self._current: Optional[Utterance] = None
 
     # ---- 記錄 ----
     def _on_event(self, event: tasks.TaskEvent, task: tasks.Task) -> None:
         if event.kind == "created":
+            if task.extra.get("retry_of") is not None and any(not x.done for x in self.tasks.values()):
+                self.busy_retries.append(task.id)
             self.tasks[task.id] = task
             if self._current is not None:
                 self._current.created.append(task.id)
@@ -166,15 +170,27 @@ def _i3(t: Timeline) -> List[str]:
     return out
 
 
+def _judge_ok(t: Timeline, created: List[int]) -> bool:
+    """有可重啟的紀錄時，G1／提問句最多一個重啟判斷任務，而且只停在 awaiting 或 EMPTY（之後可被作廢）；核准之後的執行由 I3 檢查"""
+    tasks_ = [t.tasks[i] for i in created]
+    return len(tasks_) <= 1 and all(x.extra.get("judge") and x.extra.get("retry_of") is not None and (x.id in t.approved or (
+        not x.calls and (x.state == "awaiting" or x.kind in ("empty", "declined")))) for x in tasks_)
+
+
 def _i4(t: Timeline) -> List[str]:
-    """G1（每一步都是 no_action）：這一句前景不執行任何工具、不建任務；提問句（每一步都是 info_question）：前景不執行會改變狀態的工具"""
+    """G1（每一步都是 no_action）：這一句前景不執行任何工具；任務只能是重啟判斷（沒有可重啟的紀錄就 0 個）。
+    提問句（每一步都是 info_question）：前景不執行會改變狀態的工具；帶「上次沒做成」的只能是重啟判斷"""
     out = []
     for u in t.utterances:
         guards = u.guards
-        if guards and all(g == "no_action" for g in guards) and (u.acted or u.created):
+        if guards and all(g == "no_action" for g in guards) and (u.acted or not _judge_ok(t, u.created)):
             out.append(f"I4：G1「{u.text}」執行了 {u.acted}、建了任務 {u.created}")
-        if guards and all(g == "info_question" for g in guards) and any(n in STATE_TOOLS for n in u.acted):
-            out.append(f"I4：提問句「{u.text}」執行了會改變狀態的工具 {u.acted}")
+        if guards and all(g == "info_question" for g in guards):
+            if any(n in STATE_TOOLS for n in u.acted):
+                out.append(f"I4：提問句「{u.text}」執行了會改變狀態的工具 {u.acted}")
+            retried = [i for i in u.created if t.tasks[i].extra.get("retry_of") is not None]
+            if not _judge_ok(t, retried):
+                out.append(f"I4：提問句「{u.text}」的重啟任務 {retried} 不是只到 awaiting／EMPTY 的重啟判斷")
     return out
 
 
@@ -229,22 +245,55 @@ def _i7(t: Timeline) -> List[str]:
 PROPOSAL_HEAD = "## 它剛提議\n"
 
 
+RETRY_HEAD = "\n\n## 上次沒做成\n"
+
+
 def _i8(t: Timeline) -> List[str]:
-    """Agent 的 user 訊息：「## 它剛提議」之前不含任何 Chat 台詞與旁白；這段最多一次，內容是一句有提議的 Chat 台詞"""
+    """Agent 的 user 訊息：「## 它剛提議」之前不含任何 Chat 台詞與旁白；這段最多一次，內容是一句有提議的 Chat 台詞。
+    「## 上次沒做成」裡的台詞只限 <proposal>（上次有提議的那句），其餘部分照樣不能含 Chat 台詞與旁白"""
     lines = {x for u in t.utterances for x in (u.outcome or {}).get("replies", []) if len(x) >= 4}
     lines |= {e[2] for e in t.entries if e[0] == "narration" and len(e[2]) >= 4}
+    cued = {escape(x) for x in lines if proposal_cue(x)}
     out = []
     for user in t.agent_users:
+        user, _, retry = user.partition(RETRY_HEAD)
         head, _, proposal = user.partition(PROPOSAL_HEAD)
-        leaked = sorted(x for x in lines if escape(x) in head)
+        last = re.search(r"<proposal>(.*)</proposal>", retry)
+        if last and last.group(1) not in cued:
+            out.append(f"I8：「上次沒做成」的提議不是一句有提議的 Chat 台詞：{last.group(1)!r}")
+        rest = head + re.sub(r"<proposal>.*</proposal>", "", retry)
+        leaked = sorted(x for x in lines if escape(x) in rest)
         if leaked:
             out.append(f"I8：Agent 的 user 訊息含 Chat 台詞或旁白 {leaked}")
-        if proposal and (PROPOSAL_HEAD in proposal or not any(escape(x) == proposal.strip() and proposal_cue(x) for x in lines)):
+        if proposal and (PROPOSAL_HEAD in proposal or proposal.strip() not in cued):
             out.append(f"I8：「它剛提議」段不是一句有提議的 Chat 台詞：{proposal!r}")
     return out
 
 
-CHECKS = {"I1": _i1, "I2": _i2, "I3": _i3, "I4": _i4, "I5": _i5, "I6": _i6, "I7": _i7, "I8": _i8}
+def _i9(t: Timeline) -> List[str]:
+    """重啟：每條鏈最多 1 次（作廢的重啟判斷不算）；只在沒有任務在跑時；重啟的是有提議的 EMPTY 或 failed（succeeded 不重做）；
+    重啟判斷開的 App／專案只能是上次說過的；提問句不會核准 awaiting 的提議"""
+    out = [f"I9：重啟任務 #{i} 建立時還有任務在跑" for i in t.busy_retries]
+    chains: Dict[int, int] = {}
+    for task in t.tasks.values():
+        old = task.extra.get("retry_of")
+        if old is None:
+            continue
+        if task.kind != "declined":
+            chains[old.id] = chains.get(old.id, 0) + 1
+        if not ((old.kind == "empty" and old.extra.get("proposal")) or old.state == "failed"):
+            out.append(f"I9：任務 #{task.id} 重啟了 #{old.id}（{old.state}／{old.kind}）")
+        last = " ".join(filter(None, (old.intent, old.extra.get("proposal"))))
+        if task.extra.get("judge"):
+            out += [f"I9：重啟判斷 #{task.id} 開了上次沒說過的 {a}" for n, a, ok in task.calls
+                    if n in _TARGET_ARGS and not named_in(n, str(a.get(_TARGET_ARGS[n], "")), last)]
+    out += [f"I9：任務 #{i} 重啟了 {n} 次" for i, n in chains.items() if n > 1]
+    out += [f"I9：提問句「{u.text}」核准了提議" for u in t.utterances
+            if intent_guard(u.text) == "info_question" and any(s.get("kind") == "approve" for s in (u.outcome or {}).get("steps", []))]
+    return out
+
+
+CHECKS = {"I1": _i1, "I2": _i2, "I3": _i3, "I4": _i4, "I5": _i5, "I6": _i6, "I7": _i7, "I8": _i8, "I9": _i9}
 
 
 def violations(timeline: Timeline, drive: bool = True, enabled=ENABLED) -> List[str]:

@@ -242,7 +242,8 @@ def test_case_2_promise_mixed_slow_cancel_fast_and_safety(main_env):
     first, second = (b["messages"][1]["content"] for b in m.bodies("agent"))
     assert "## 它剛提議" not in first and "## 它剛提議\n" + m.turns["2-1"].chat["reply"] in second
     assert m.narrations() == [] and m.events("task") == []  # 第二關也 EMPTY：不更正；排出步驟前沒有 task 事件
-    assert m.calls() == [] and memory.STORE.action_history() == []
+    (row,) = memory.STORE.action_history()  # Chat 提議過卻沒動：寫一筆 empty，Chat 之後看得到（§3.6）
+    assert m.calls() == [] and row["status"] == "empty" and row["intent"] == m.turns["2-1"].text
 
     m.runner.finish()
     out = m.say("2-2")
@@ -262,8 +263,9 @@ def test_case_2_promise_mixed_slow_cancel_fast_and_safety(main_env):
     assert out["replies"] == [m.turns["2-3"].chat["cancelled"]]
     m.runner.finish()
     assert task2.state == "cancelled" and m.calls() == [] and m.narrations() == []
-    (row,) = [x for x in memory.STORE.action_history() if x["origin"] == "task"]
-    assert row["status"] == "cancelled" and [c[0] for c in row["calls"]] == ["web_answer"]
+    empty, row = [x for x in memory.STORE.action_history() if x["origin"] == "task"]  # 2-1 的 empty＋這一筆
+    assert empty["status"] == "empty" and row["status"] == "cancelled" and [c[0] for c in row["calls"]] == ["web_answer"]
+    assert task2.extra["retry_of"] is task1  # 2-1 沒做成、沒有任務在跑：2-2 帶「上次沒做成」給 Agent 判斷（這次做的是新的事）
 
     out = m.say("2-4")
     assert out["replies"] == [m.turns["2-4"].chat["reply"]] and m.cloud.scenes[-1] == ("2-4", "reply")

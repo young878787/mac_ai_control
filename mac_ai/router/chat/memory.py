@@ -90,7 +90,7 @@ class MemoryStore:
 
     # ---- 工具／任務歷程軌道：Fast Path、本機工具、背景任務終態；Agent 主讀，Chat 只讀精簡事實 ----
     def add_action(self, intent: str, calls: List[Call], fact_summary: str = "", status: str = "ok", origin: str = "fast") -> None:
-        """origin：fast（前景這一句的操作）／task（背景任務終態）。status：ok／failed／cancelled"""
+        """origin：fast（前景這一句的操作）／task（背景任務終態）。status：ok／failed／cancelled／empty（背景任務沒排出步驟）"""
         with self._lock:
             self._actions.append({"t": self.clock(), "intent": intent, "calls": _kept(calls), "fact_summary": fact_summary,
                                   "status": status, "origin": origin})

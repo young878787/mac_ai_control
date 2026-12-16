@@ -25,7 +25,7 @@ _NEXT: Dict[str, FrozenSet[str]] = {
 }
 SALIENCE = {"created": 0.1, "planned": 0.2, "step": 0.2, "queued": 0.3, "slow": 0.6, "step_failed": 0.8, "preflight_rejected": 0.8,
             "replanning": 0.2, "awaiting": 0.2, "approved": 0.2}  # 沒列到的（終態）＝1.0（旁白門檻 0.5，§5）
-_MEMORY_STATUS = {"succeeded": "ok", "failed": "failed", "cancelled": "cancelled"}
+_MEMORY_STATUS = {"succeeded": "ok", "failed": "failed", "cancelled": "cancelled", "empty": "empty"}
 
 
 def _plain(text: str) -> str:
@@ -71,7 +71,8 @@ class Task:
 
     @property
     def visible(self) -> bool:
-        return self.origin == "agent" or self.planned
+        """origin=agent、排出步驟（或提議等點頭）之後、重啟的任務（retry_of）建立即可見"""
+        return self.origin == "agent" or self.planned or self.extra.get("retry_of") is not None
 
 
 Hook = Callable[[TaskEvent, Task], None]
@@ -117,6 +118,7 @@ class TaskManager:
         self._lock = threading.RLock()
         self._tasks: Dict[int, Task] = {}
         self._ids = itertools.count(1)
+        self._ended = itertools.count(1)  # 結束順序（可重啟的紀錄看最新結束的一件；時鐘可能相同）
 
     def create(self, intent: str, origin: Literal["agent", "chat"] = "agent", **extra) -> Task:
         with self._lock:
@@ -139,6 +141,8 @@ class TaskManager:
                 task.fact = fact
             if kind == "planned" or state == "awaiting":
                 task.planned = True
+            if state in TERMINAL:
+                task.extra["ended"], task.extra["ended_t"] = next(self._ended), self.clock()
             event = self._event(task, kind, tool, fact, salience)
         self.bus.emit(event, task)
         return event
@@ -199,9 +203,29 @@ class TaskManager:
             return next((t for t in self._tasks.values() if not t.done and _plain(t.intent) == want), None)
 
     def forget_done(self) -> None:
-        """丟掉已結束的任務（記憶與 log 已經由 Hook 寫好）"""
+        """丟掉已結束的任務（記憶與 log 已經由 Hook 寫好），只留最新結束的一件（可重啟的紀錄，計畫 2026-12-15-chat-agent-handoff §3.6）"""
         with self._lock:
-            self._tasks = {k: t for k, t in self._tasks.items() if not t.done}
+            last = self._last_done()
+            self._tasks = {k: t for k, t in self._tasks.items() if not t.done or t is last}
+
+    def _last_done(self) -> Optional[Task]:
+        done = [t for t in self._tasks.values() if t.done]
+        return max(done, key=lambda t: t.extra.get("ended", 0)) if done else None
+
+    def restartable(self) -> Optional[Task]:
+        """可重啟的紀錄（§3.6）：沒有進行中的任務（含 awaiting 與規劃中的靜默任務）、最新結束的那件在 RETRY_WINDOW_S 內、
+        它是有提議的 EMPTY 或 failed、這條鏈還沒重啟過（它本身不是重啟的任務）。作廢的重啟判斷不算重啟：看它重啟的那一件"""
+        with self._lock:
+            if any(not t.done for t in self._tasks.values()):
+                return None
+            last = self._last_done()
+        if last is not None and last.kind == "declined" and last.extra.get("retry_of") is not None:
+            last = last.extra["retry_of"]
+        if last is None or last.extra.get("retry_of") is not None:
+            return None
+        if self.clock() - last.extra.get("ended_t", 0.0) > config.RETRY_WINDOW_S:
+            return None
+        return last if (last.kind == "empty" and last.extra.get("proposal")) or last.state == "failed" else None
 
     def _event(self, task: Task, kind: str, tool: Optional[str], fact: Optional[str], salience: Optional[float] = None) -> TaskEvent:
         return TaskEvent(task.id, task.intent, task.state, kind, task.step, tool, fact,
@@ -272,11 +296,12 @@ class Promises:
 
 
 def memory_hook(store: Optional[memory.MemoryStore] = None) -> Hook:
-    """終態寫進工具／任務歷程軌道（origin=task），不寫 Chat 對話軌道；一直看不到的任務（origin=chat 沒排出步驟就結束：EMPTY、靜默取消）
-    與作廢的提議（declined）不寫"""
+    """終態寫進工具／任務歷程軌道（origin=task），不寫 Chat 對話軌道；EMPTY 寫成 status=empty。
+    一直看不到的任務（origin=chat 沒排出步驟就結束：EMPTY、靜默取消）不寫，但 Chat 提議過的 EMPTY 要寫（Chat 才知道說了要做卻沒動，§3.6）；
+    作廢的提議（declined）不寫"""
     def hook(event: TaskEvent, task: Task) -> None:
-        if event.state not in TERMINAL or event.kind == "declined" or not task.visible:
+        if event.state not in TERMINAL or event.kind == "declined" or not (task.visible or task.extra.get("proposal")):
             return
         (store or memory.STORE).add_action(task.intent, task.calls, fact_summary=task.fact,
-                                           status=_MEMORY_STATUS[event.state], origin="task")
+                                           status=_MEMORY_STATUS["empty" if event.kind == "empty" else event.state], origin="task")
     return hook

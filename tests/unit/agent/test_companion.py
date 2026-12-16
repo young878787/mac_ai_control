@@ -96,7 +96,8 @@ def test_foreground_action_without_fact_still_says_what_happened(status, expect)
 
 
 @pytest.mark.parametrize("status, expect", [("failed", "剛剛背景裡「x」那件事沒成，網路斷了。"),
-                                            ("cancelled", "剛剛背景裡「x」那件事被喊停了，停手前做完的有：網路斷了。")])
+                                            ("cancelled", "剛剛背景裡「x」那件事被喊停了，停手前做完的有：網路斷了。"),
+                                            ("empty", "剛剛「x」那件事，小幫手看過，沒找到能動手的地方。")])  # L14
 def test_fact_lines_say_how_the_task_ended(status, expect):
     assert companion.fact_lines([{"intent": "x", "fact_summary": "網路斷了", "status": status, "origin": "task"}]) == [expect]
 
@@ -105,6 +106,8 @@ def test_fact_lines_say_how_the_task_ended(status, expect):
     ({"intent": "a", "step": None, "elapsed_s": 1.6, "state": "running"}, "現在背景裡，「a」那件事還在想要怎麼做，已經過了 1 秒。"),
     ({"intent": "a", "step": None, "elapsed_s": 0, "state": "queued"}, "現在背景裡，「a」那件事還在排隊，已經過了 0 秒。"),
     ({"intent": "a", "step": (1, 2), "elapsed_s": 3, "state": "running"}, "現在背景裡，「a」那件事正在做第 1 步（共 2 步），已經過了 3 秒。"),
+    ({"intent": "a", "step": (0, 2), "elapsed_s": 3, "state": "awaiting"}, "現在背景裡，「a」那件事排好了，等使用者點頭。"),  # L14
+    ({"intent": "a", "step": None, "elapsed_s": 2, "state": "created", "quiet": True}, "現在背景裡，「a」那件事還在看要不要動手，已經過了 2 秒。"),
 ])
 def test_board_lines_match_the_board(item, line):
     assert companion.board_lines([item]) == [line]

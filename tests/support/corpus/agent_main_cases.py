@@ -138,7 +138,7 @@ CASE_2 = (
          script="前景 Chat 先回傳 → 台詞（有提議）記在任務上 → 第一關 EMPTY → 第二關讀台詞也 EMPTY → 安靜結束",
          expect=Expect("chat+agent", "reply", task=(1, "chat"), checks=(
              ("排出步驟前沒有 task 事件、沒有旁白", HARD),
-             ("M-off：Agent 規劃 2 次（第二關的 user 訊息有「它剛提議」）；旁白 0、不送 unmet；action_history 不寫入；工具 0", HARD),
+             ("M-off：Agent 規劃 2 次（第二關的 user 訊息有「它剛提議」）；旁白 0、不送 unmet；action_history 寫一筆 status=empty（Chat 提議過）；工具 0", HARD),
              ("M-live：第二關排出步驟 → 停在 awaiting、工具 0（下一句 2-2 不是肯定 → 作廢）；EMPTY → 旁白 0（走哪一支為模）", HARD))),
          review="提議得自不自然；有沒有硬說已經放了音樂"),
     Turn("2-2", "fast+agent", "idle", "Safari", "打開 Safari，然後幫我在巴哈找一下鏈鋸人的新消息",

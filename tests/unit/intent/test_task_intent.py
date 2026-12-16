@@ -63,3 +63,11 @@ def test_lead_word_then_an_action_is_a_proposal(text):
                                   "我來了，然後你去開窗", "已經好了啦"])
 def test_no_lead_word_or_no_action_within_the_clause_is_not_a_proposal(text):
     assert not proposal_cue(text)
+
+
+# ---------- L15：沒有追問詞表（要不要重做由 Agent 看「上次沒做成」判斷，計畫 2026-12-15-chat-agent-handoff §3.6） ----------
+def test_no_retry_word_list_and_task_intent_is_only_status_or_cancel():
+    assert not any("retry" in k for k in QUERY_CUES)
+    words = [w for k in QUERY_CUES for w in QUERY_CUES[k]] + ["再試一次", "快點啦", "怎麼還沒開", "重新來一遍"]
+    assert {task_intent(w) for w in words} <= {"status", "cancel", None}
+    assert all(task_intent(w) is None for w in ["再試一次", "快點啦", "重新來一遍"])

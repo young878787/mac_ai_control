@@ -51,6 +51,7 @@ AGENT_REPEAT_LIMIT = 3  # 同一組 (tool, args) 連續第幾次就熔斷
 AGENT_MAX_CONCURRENT = 2  # 背景任務最多幾個同時跑（AgentPool）；第 3 個以後排隊（queued）
 AGENT_SLOW_S = 4.0  # 背景任務過了這麼久還沒結束就發一次 slow（origin=agent 從建立起算，origin=chat 從排出步驟起算）
 AGENT_TASK_DEADLINE_S = 90.0  # 背景任務從開始執行起最多這麼久，超過就取消並判 FAILED（fail_reason=deadline），旁白照常講失敗（計畫 2026-12-15-chat-agent-handoff S-4）
+RETRY_WINDOW_S = 120.0  # 上次沒做成（有提議的 EMPTY、failed）在這段時間內、又沒有任務在跑時，下一句由 Agent 判斷要不要重做（計畫 2026-12-15-chat-agent-handoff §3.6）
 PROPOSAL_TTL_S = 60.0  # Chat 自己起意的提議（awaiting）等使用者點頭最多這麼久，過了就作廢（同 SOURCE_FOLLOWUP_TTL_S；計畫 2026-12-15-chat-agent-handoff §3.4）
 # 有雲端時本機 LLM 只做初級工具：最多 LOCAL_MAX_CALLS 個呼叫、全部在白名單、全部通過驗證才執行，其他一律不執行、交給雲端（計畫 2026-12-15-chat-agent-handoff §3.1）
 LOCAL_PRIMARY_TOOLS = frozenset({"control_mac_app", "set_system_volume", "adjust_screen_brightness", "open_project"})

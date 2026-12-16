@@ -124,6 +124,8 @@ def fact_lines(actions: Sequence[dict], limit: int = 5) -> List[str]:
             out.append(f"使用者說「{intent}」時，它{fact}。")
         elif a["status"] == "ok":
             out.append(f"剛剛背景裡「{intent}」那件事收工了" + (f"，那時{fact}。" if fact else "。"))
+        elif a["status"] == "empty":
+            out.append(f"剛剛「{intent}」那件事，小幫手看過，沒找到能動手的地方。")
         elif a["status"] == "cancelled":
             out.append(f"剛剛背景裡「{intent}」那件事被喊停了" + (f"，停手前做完的有：{fact}。" if fact else "。"))
         else:

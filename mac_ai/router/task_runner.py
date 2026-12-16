@@ -161,7 +161,7 @@ class TaskRunner:
 
     def launch_proposal(self, task: tasks.Task, line: str) -> Optional[tasks.Task]:
         """第一關已經沒排出步驟之後才到的提議台詞：另建一個 origin=chat 的任務，直接跑第二關（沿用原任務的啟動資料）"""
-        info = {k: v for k, v in task.extra.get("launch", {}).items() if k != "proposal"}
+        info = {k: v for k, v in task.extra.get("launch", {}).items() if k not in ("proposal", "retry", "retry_of", "judge")}
         return self.launch(task.intent, "chat", proposal=line, **info)
 
     def _enqueue(self, task: tasks.Task) -> None:

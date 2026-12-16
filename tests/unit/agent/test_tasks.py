@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from mac_ai import config
 from mac_ai.router.chat import memory
 from mac_ai.router.background.tasks import (BOARD_PRIORITY, MEMORY_PRIORITY, PROMISES_PRIORITY, EventBus, IllegalTransition, Promises,
                                  TaskManager, board_hook, memory_hook, shown_step)
@@ -95,12 +96,13 @@ def test_cancel_only_flags_live_tasks(rig):
     assert tm.cancel(task.id) is False and tm.cancel(999) is False and tm.active() == []
 
 
-def test_forget_done_keeps_live_tasks(rig):
+def test_forget_done_keeps_live_tasks_and_only_the_latest_finished(rig):
     _, tm, _ = rig
-    a, b = tm.create("a"), tm.create("b")
-    tm.transition(a, "succeeded")
+    a, b, c = tm.create("a"), tm.create("b"), tm.create("c")
+    tm.transition(c, "succeeded")
+    tm.transition(a, "failed")  # 最新結束的是 a（可重啟的紀錄只看它）
     tm.forget_done()
-    assert tm.get(a.id) is None and tm.get(b.id) is b
+    assert tm.get(a.id) is a and tm.get(b.id) is b and tm.get(c.id) is None
 
 
 # ---------- T2：優先序與例外隔離 ----------
@@ -343,3 +345,69 @@ def test_board_hook_sends_visible_tasks_and_logs_every_event_with_home_hidden(ri
     lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
     assert [x["kind"] for x in lines] == ["created", "created", "step", "empty"]
     assert str(Path.home()) not in log.read_text(encoding="utf-8") and lines[2]["intent"] == "打開 ~/報告"
+
+
+# ---------- L14：可重啟的紀錄（計畫 2026-12-15-chat-agent-handoff §3.6），四個條件逐條各有反例 ----------
+def _quiet_empty(tm, intent="好無聊喔"):
+    task = tm.create(intent, origin="chat", proposal="我去幫你開備忘錄")
+    tm.transition(task, "succeeded", "empty")
+    return task
+
+
+def test_restartable_proposal_empty_or_failed_in_the_window(rig, clock):
+    _, tm, _ = rig
+    old = _quiet_empty(tm)
+    assert tm.restartable() is old
+    failed = tm.create("幫我調暗")
+    tm.transition(failed, "failed")
+    assert tm.restartable() is failed  # 只看最新結束的那件
+
+
+def test_restartable_needs_no_task_in_progress(rig):
+    _, tm, _ = rig
+    _quiet_empty(tm)
+    quiet = tm.create("想弄讀書環境", origin="chat")  # 規劃中的靜默任務也算進行中
+    assert tm.restartable() is None
+    tm.transition(quiet, "cancelled")
+    assert tm.restartable() is None  # 最新結束的變成它（cancelled）
+
+
+def test_restartable_only_inside_the_window(rig, clock):
+    _, tm, _ = rig
+    old = _quiet_empty(tm)
+    clock.now += config.RETRY_WINDOW_S
+    assert tm.restartable() is old
+    clock.now += 0.1
+    assert tm.restartable() is None
+
+
+@pytest.mark.parametrize("make", [
+    lambda tm: tm.transition(tm.create("嗨", origin="chat"), "succeeded", "empty"),  # 沒有提議的 EMPTY
+    lambda tm: tm.transition(tm.create("幫我調暗"), "succeeded", "succeeded"),         # 做成了
+    lambda tm: tm.transition(tm.create("幫我調暗"), "cancelled"),                      # 使用者喊停
+])
+def test_restartable_only_for_a_proposal_empty_or_a_failure(rig, make):
+    _, tm, _ = rig
+    make(tm)
+    assert tm.restartable() is None
+
+
+def test_restartable_once_per_chain_and_a_declined_judge_does_not_count(rig):
+    _, tm, _ = rig
+    old = _quiet_empty(tm)
+    judge = tm.create("為什麼沒動", origin="chat", retry_of=old, judge=True)
+    assert judge.visible  # 重啟的任務建立即可見
+    tm.transition(judge, "awaiting", "awaiting")
+    tm.transition(judge, "cancelled", "declined")
+    assert tm.restartable() is old  # 作廢的重啟判斷不算重啟
+    retry = tm.create("再試一次", origin="chat", retry_of=old)
+    tm.transition(retry, "succeeded", "empty")
+    assert tm.restartable() is None  # 這條鏈已經重啟過
+
+
+def test_proposal_empty_is_written_as_empty_and_plain_chat_empty_is_not(rig, store):
+    bus, tm, _ = rig
+    bus.register("memory", MEMORY_PRIORITY, memory_hook(store))
+    tm.transition(tm.create("嗨", origin="chat"), "succeeded", "empty")
+    _quiet_empty(tm)
+    assert [(a["intent"], a["status"]) for a in store.action_history()] == [("好無聊喔", "empty")]

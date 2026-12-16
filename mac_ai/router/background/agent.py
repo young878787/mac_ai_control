@@ -221,7 +221,8 @@ class ThinAgentFSM:
     （task.extra["proposal"]＝台詞）；task.extra 一開始就有 proposal 的任務直接跑第二關。第二關通過 PREFLIGHT 後停在 AWAITING（不執行），
     approve() 之後照這份計畫執行；第二關沒排出步驟、被拒、規劃失敗都安靜結束成 EMPTY（還沒做任何事，不講失敗）。
     skip：每一步通過否決後、執行前問一次（task_runner 的動作帳，W-2、X-1）；回傳事實句＝這一步不執行、不算失敗、不進 calls，接著做下一步。
-    task.extra：fail_reason（length／budget／repeat／plan_error／rejected／step）、truncated、collapsed（連續重複丟掉的步數）、reply（yield 工具的結果）"""
+    task.extra：fail_reason（length／budget／repeat／plan_error／rejected／step）、truncated、collapsed（連續重複丟掉的步數）、reply（yield 工具的結果）、
+    plan（第一份排出的計畫，重啟時給 Agent 看）；judge（重啟判斷：同提議，只到 AWAITING 或 EMPTY）"""
 
     def __init__(self, task: Task, tm: TaskManager, plan: PlanFn, preflight: PreflightFn, execute: ExecuteFn,
                  fallback: Optional[FallbackFn] = None, locks: Callable[[FrozenSet[str]], ContextManager] = _no_lock,
@@ -243,7 +244,8 @@ class ThinAgentFSM:
         self._failed: Optional[str] = None  # 最近一次沒補救回來的失敗原因
         self._failed_detail = ""
         self._replan_input: Optional[Replan] = None
-        self.proposal = bool(task.extra.get("proposal"))  # 第二關（提議）：通過 PREFLIGHT 後等使用者點頭
+        # 第二關（提議）與 G1／提問句的重啟判斷（judge，§3.6）：通過 PREFLIGHT 後等使用者點頭
+        self.proposal = bool(task.extra.get("proposal") or task.extra.get("judge"))
         self.approved = False
         task.extra["fsm"] = self
 
@@ -295,6 +297,7 @@ class ThinAgentFSM:
             self.task.extra["truncated"] = self.task.extra.get("truncated", 0) + len(calls) - self.max_steps
             calls = calls[:self.max_steps]
         self._original = calls
+        self.task.extra.setdefault("plan", list(calls))  # 原本的計畫（重啟時的 last_plan）
         if self.proposal and not self.approved:
             return self._propose(calls)
         self.tm.transition(self.task, "running", "planned", step=(self._executed, self._executed + len(calls)))

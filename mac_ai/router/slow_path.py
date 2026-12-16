@@ -393,6 +393,32 @@ TASK_CANCEL_REPLY = "好，「{}」停下來了。"
 NO_NEW_TASK_REPLY = "現在收不了新工作"  # 關閉中走到 Agent 線：不建任務、不開口說接下（S-3）
 
 
+def _retry_info(runner) -> dict:
+    """有可重啟的紀錄（TaskManager.restartable，計畫 2026-12-15-chat-agent-handoff §3.6）→ 啟動資料多 retry_of 與「上次沒做成」的內容"""
+    old = runner.tm.restartable()
+    if old is None:
+        return {}
+    plan = "；".join(f"{n}({', '.join(f'{k}={v}' for k, v in a.items())})" for n, a in old.extra.get("plan") or [])
+    fact = old.fact or ("上次沒有排出步驟" if old.kind == "empty" else "上次沒有做成")
+    return {"retry_of": old, "retry": {"said": old.intent, "plan": plan, "fact": fact, "proposal": old.extra.get("proposal") or ""}}
+
+
+def launch_retry_judge(utterance: str, ctx: ExecContext, step: dict, guard: str) -> List[str]:
+    """G1 句（Chat 已經回過話）有可重啟的紀錄時，另外啟動一次重啟判斷：Agent 排出計畫只停在 awaiting，下一句點頭才執行（§3.6）"""
+    runner = ctx.runner
+    retry = _retry_info(runner)
+    if not retry:
+        return []
+    front = front_context(ctx, used=False)
+    task = runner.launch(utterance, "chat", front_app=front.app if front else None, front=front_hint(ctx), done=list(ctx.calls),
+                         blocked=frozenset(fastpath_tools(ctx)), targets=set(), web=search_client.available(), guard=guard,
+                         said=ctx.normalized or utterance, judge=True, **retry)
+    if task is None:
+        return []
+    step["task_id"], step["retry_of"] = task.id, retry["retry_of"].id
+    return [f"🔁 重啟判斷 #{task.id}（上次「{retry['retry_of'].intent}」沒做成）"]
+
+
 def launch_agent(lane: str, utterance: str, ctx: ExecContext, step: dict, guard: Optional[str], targets: Set[str],
                  local_miss: Optional[dict]) -> List[str]:
     """先啟動背景 Agent（ctx.runner.launch，立刻回來），再呼叫一次前景 Chat：opening（origin=agent）或
@@ -408,13 +434,18 @@ def launch_agent(lane: str, utterance: str, ctx: ExecContext, step: dict, guard:
         return chat_lane("status", utterance, ctx, step, TASK_STATUS_REPLY.format("、".join(f"「{b['intent']}」" for b in board)), board=board)
     front = front_context(ctx, used=False)
     origin = "agent" if lane == "opening" else "chat"
+    retry = _retry_info(runner)  # 上次沒做成：Agent 看「上次沒做成」判斷要不要重做；提問句只到 awaiting（§3.6）
+    if retry and guard == "info_question":
+        retry["judge"] = True
     task = runner.launch(utterance, origin, front_app=front.app if front else None, local_miss=local_miss, front=front_hint(ctx),
                          done=list(ctx.calls), blocked=frozenset(fastpath_tools(ctx)), targets=set(targets),
-                         web=search_client.available(), guard=guard, said=ctx.normalized or utterance)
+                         web=search_client.available(), guard=guard, said=ctx.normalized or utterance, **retry)
     if task is None:  # 關閉中：不呼叫 Chat（不說已經接下）
         step["route"] = "agent"
         return _fallback(NO_NEW_TASK_REPLY, ctx)
     step["task_id"], step["route"] = task.id, "agent"
+    if retry:
+        step["retry_of"] = retry["retry_of"].id
     board = [b for b in runner.tm.board() if b["task_id"] != task.id]
     logs = [f"🧵 背景任務 #{task.id}（{origin}）"]
     scene = "opening" if lane == "opening" else "reply"
@@ -560,6 +591,11 @@ def agent_user_message(info: dict) -> str:
         user += "\n\n## 今天日期\n" + today_taipei()
     if info.get("proposal"):
         user += "\n\n## 它剛提議\n" + escape(info["proposal"])
+    if info.get("retry"):  # 上次沒做成（§3.6）：上次的原句、原本的計畫、結果的事實句、當時的提議
+        r = info["retry"]
+        user += (f"\n\n## 上次沒做成\n<last_request>{escape(r['said'])}</last_request>"
+                 + (f"\n<last_plan>{escape(r['plan'])}</last_plan>" if r["plan"] else "") + f"\n<result>{escape(r['fact'])}</result>"
+                 + (f"\n<proposal>{escape(r['proposal'])}</proposal>" if r["proposal"] else ""))
     return user
 
 
@@ -593,19 +629,29 @@ def agent_plan(info: dict, replan: Optional[agent.Replan]) -> agent.Plan:
 
 def agent_preflight(info: dict, calls: List[Tuple[str, dict]]) -> agent.Preflight:
     """PREFLIGHT：每一步各自過 validate_calls（agent 模式：查與開）＋提問守門；被封鎖的略過（記在 info["cloud_blocked"]），被拒的記原因（整份不執行）。
-    第二關（提議）的原句檢查（明說要開、網址、對象守門）看提議的台詞：要打開什麼是台詞說的"""
+    第二關（提議）的原句檢查（明說要開、網址、對象守門）看提議的台詞：要打開什麼是台詞說的。
+    重啟（§3.6）：這一句檢查不過的步驟（重啟判斷每一步）改用上次的原句＋提議台詞再檢查一次，開 App／專案的對象還要出現在上次的話裡（named_in）：
+    新的請求照這一句把關，重做只能做上次那件事"""
     schemas = cloud_client.agent_schemas(info["web"])
     visible = agent.visible_tools("planning", info["origin"], web=info["web"])
     ok: List[Tuple[str, dict]] = []
     rejected: Dict[int, str] = {}
+    retry = info.get("retry")
+    last = " ".join(filter(None, (retry["said"], retry["proposal"]))) if retry else ""
     for i, (name, args) in enumerate(calls):
         if name in schemas and name not in visible:  # 這個任務看不到的工具（origin=chat 的電源工具）：整份不執行，不等到執行時才被否決
             rejected[i] = f"這個任務不能用 {name}"
             continue
-        meta: dict = {}
-        passed, rej, reroutes = validate_calls([{"function": {"name": name, "arguments": args}}], info.get("proposal") or info["utterance"],
-                                               info.get("local_miss"), meta, info.get("targets") or set(), schemas, info.get("blocked"))
-        if not rej and info.get("guard") == "info_question" and \
+        call, rej, meta = [{"function": {"name": name, "arguments": args}}], ["重啟判斷只看上次的話"], {}
+        if not info.get("judge"):
+            passed, rej, reroutes = validate_calls(call, info.get("proposal") or info["utterance"], info.get("local_miss"), meta,
+                                                   info.get("targets") or set(), schemas, info.get("blocked"))
+        if rej and retry:  # 這一句檢查不過：照上次那件事再檢查一次，對象只能是上次說過的（§3.6）
+            meta = {}
+            passed, rej, reroutes = validate_calls(call, last, None, meta, set(), schemas, info.get("blocked"))
+            if not rej and any(n in _TARGET_ARGS and not named_in(n, str(a.get(_TARGET_ARGS[n], "")), last) for n, a in passed):
+                rej = [f"{name} 被拒絕：重啟只能做上次那件事"]
+        if not rej and not info.get("judge") and info.get("guard") == "info_question" and \
                 any(cloud_client.CLOUD_TOOL_TARGETS.get(n, n) in STATE_TOOLS for n, _ in passed):
             rej = [f"{name} 被略過：提問句不執行會改變狀態的動作"]
         info.setdefault("cloud_blocked", []).extend(meta.get("cloud_blocked") or [])
@@ -664,7 +710,8 @@ def execute_slow_path_llm(utterance: str, timing: Optional[dict] = None, ctx: Op
         return ["🛡️ 用時間詞指稱對象，交給背景 Agent"] + launch_agent("opening", utterance, ctx, step, guard, targets, None)
     if guard in ("no_action", "reference"):  # G1：不呼叫本機 LLM、不執行任何工具；有雲端時只聊天，沒有回固定句
         logs = ["🛡️ 這句是否定或敘述，不執行任何電腦操作"]
-        return logs + chat_lane("reply", utterance, ctx, step, NO_ACTION_REPLY, note=companion.G1_NOTE, check_claims=True)
+        logs += chat_lane("reply", utterance, ctx, step, NO_ACTION_REPLY, note=companion.G1_NOTE, check_claims=True)
+        return logs + (launch_retry_judge(utterance, ctx, step, guard) if agent_route and guard == "no_action" else [])
     step["route"] = "local"
     calls: List[Tuple[str, dict]] = []
     rejected: List[str] = []
