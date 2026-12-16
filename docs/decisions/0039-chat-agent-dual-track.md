@@ -1,6 +1,6 @@
 # 0039 雙發：前景 Chat＋背景 Agent，Hook 閉環與旁白
 
-- 狀態：採用（修改 [0037](0037-three-tier-routing.md) 第 2、5 條、[0009](0009-cloud-optional.md) 第 4、5 條）
+- 狀態：採用（修改 [0037](0037-three-tier-routing.md) 第 2、5 條、[0009](0009-cloud-optional.md) 第 4、5 條；第 1、6、7 條被 [0042](0042-agent-perception-proposal.md) 修改：分線只看原句、刪 reply_check；Chat 的提議台詞只進 Agent 第二關與重啟；origin=chat 的 EMPTY 先走第二關）
 - 日期：2026-12-12
 - 來源：[v1.0 前景 Chat＋背景 Agent](../plans/completed/v1_0_chat_agent.md) §1～§6、§11；[早期設計稿](../plans/completed/2026-12-10-humanlike-chat.md)（已被 v1.0 取代）；[v1.0 實測修正](../plans/completed/2026-12-11-v1-live-fixes.md)；使用者 2026-12-11 的決定
 

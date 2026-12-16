@@ -11,7 +11,7 @@ Apple Silicon Mac 上的語音助手：麥克風 → 系統語音辨識（macos-
 | Fast Path（規則比對→執行） | 數 ms～約 100 ms（含 `mdfind` 的找檔案約 80–130 ms） | 不需要 LLM，LLM 掛掉仍可用 |
 | 本機找不到→轉交 LLM | 約 1.1 秒 | 靠 prefix cache；沒命中快取會變 3 秒；本機判斷不了（`needs_cloud`）且有雲端金鑰時再上雲端（[0023](docs/decisions/0023-query-routing.md)、[0037](docs/decisions/0037-three-tier-routing.md)） |
 | 聯合搜尋（`federated_search`） | 門檻 p50 ≤ 1.5 s、p95 ≤ 3.5 s（計畫 U10） | 本機 `mdfind`（`FILE_SEARCH_TIMEOUT_S`）與 Brave（`WEB_SEARCH_TIMEOUT_S`）並行，約等於較慢的一邊；沒有 Brave 金鑰時只等 mdfind（2026-11-23 實測 5 個詞 100～377 ms，沒說範圍的「搜尋 X」開 Google 前多這一段，使用者接受）。**含真實 Brave 的門檻未實測**，[0023](docs/decisions/0023-query-routing.md) |
-| Slow Path（本機 LLM 規劃工具呼叫） | 離線預算 `PLAN_TIMEOUT_S`＝10 秒；live 測試要求單次規劃 < 5 秒 | 本機 4bit 小模型，會出錯；本機做完的段不呼叫雲端，選錯的動作不會升級（[0037](docs/decisions/0037-three-tier-routing.md)） |
+| Slow Path（本機 LLM 規劃工具呼叫） | 離線預算 `PLAN_TIMEOUT_S`＝10 秒；live 測試要求單次規劃 < 5 秒 | 本機 4bit 小模型，會出錯；本機做完的段不呼叫雲端，選錯的動作不會升級（[0037](docs/decisions/0037-three-tier-routing.md)）；有雲端時本機只做初級工具（開關 App、音量、亮度、開專案），其他整份丟掉改等背景 Agent（數秒到數十秒，延遲未實測，[0042](docs/decisions/0042-agent-perception-proposal.md)） |
 | Slow Path 雲端（`needs_cloud` 才升級） | 長度由 token 上限控制，只有保險逾時 `CLOUD_SAFETY_TIMEOUT_S`＝60 秒；2026-11-16 實測 130 句 p50 0.93 s、p95 2.1 s（雲端單獨）；升級的段約本機 1.1 s＋雲端 0.9 s，三層量測本次未做 | 失敗不退回本機聊天，回錯誤；逾時不熔斷，連線／429／5xx 熔斷 30 秒；最差排隊本機 10 秒＋雲端 60 秒（[0037](docs/decisions/0037-three-tier-routing.md)） |
 | 點歌（`play_media`，沒快取） | 門檻 p50 ≤ 1.0 s、p95 ≤ 2.0 s | 是**驗收門檻**，2026-11-21 實測（R1，20 首、每句一個程序）p50 946 ms、p95 1175 ms；InnerTube 兩邊並行共用截止時間 `YT_TIMEOUT_S`＝2 秒，最差（兩邊都逾時）約 2 秒會擋住下一句，[0019](docs/decisions/0019-music-play.md) |
 | 點歌（有快取） | 門檻 p50 ≤ 0.3 s | 不連網；門檻實測待計畫 R2（找分頁改網址單項實測 p50 197 ms） |
