@@ -290,7 +290,7 @@ python main.py --stt-engine xasr  # 語音辨識改用備用引擎 X-ASR（見�
 | 好／要／打開來源（回答後 60 秒內，整句只有這樣） | 開第一筆來源網頁 |
 | 在 Google 搜尋周杰倫是誰／上網查台積電股價／幫我上網看一下… | 明說要看畫面，照舊開網頁 |
 
-搜尋、雲端或摘錄裡沒有答案時，退回開 Google 搜尋頁並回 ⚠️，不謊稱查到。只有 `AI_API_KEY`、沒有 `BRAVE_API_KEY` 時，會變的事實開 Google 搜尋頁並回 ⚠️（終端機提醒缺 `BRAVE_API_KEY`）；沒有 `AI_API_KEY` 時（不論有沒有 `BRAVE_API_KEY`）跟以前一樣（查／搜尋開頭的開 Google，其他交給本機 AI）。搜尋摘錄只放在記憶體：不寫紀錄、不存資料庫（Brave 條款）。決策見 [0022](docs/decisions/0022-web-answer.md)、[0023](docs/decisions/0023-query-routing.md)。
+搜尋、雲端或摘錄裡沒有答案時，退回開 Google 搜尋頁並回 ⚠️，不謊稱查到。只有 `AI_API_KEY`、沒有 `BRAVE_API_KEY` 時，會變的事實開 Google 搜尋頁並回 ⚠️（終端機提醒缺 `BRAVE_API_KEY`）；沒有 `AI_API_KEY` 時（不論有沒有 `BRAVE_API_KEY`）跟以前一樣（查／搜尋開頭的開 Google，其他回「沒有雲端 AI」）。搜尋摘錄只放在記憶體：不寫紀錄、不存資料庫（Brave 條款）。決策見 [0022](docs/decisions/0022-web-answer.md)、[0023](docs/decisions/0023-query-routing.md)。
 
 ## 桌面角色
 

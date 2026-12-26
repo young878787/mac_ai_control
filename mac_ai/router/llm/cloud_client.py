@@ -197,7 +197,7 @@ def is_no_answer(text: str) -> bool:
 
 
 class CloudError(Exception):
-    """雲端無法使用（沒設定、熔斷、連線、逾時、HTTP 錯誤、格式錯誤）；呼叫端不改用本機模型聊天（ADR 0037）"""
+    """雲端無法使用（沒設定、熔斷、連線、逾時、HTTP 錯誤、格式錯誤）；呼叫端回固定句或退回沒有雲端的路線"""
 
 
 _down_until = 0.0  # time.monotonic()；之前不再呼叫雲端
