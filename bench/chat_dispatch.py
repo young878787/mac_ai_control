@@ -111,12 +111,13 @@ class Session:
         self.cloud: List[dict] = []
         self.events: List[tuple] = []
         self.vision = vision
+        self.front = context.FrontContext("Safari", "browser", 4242)  # 前景 App；say() 之前可以換
 
     def __enter__(self) -> "Session":
         config.CLOUD_NO_CACHE = True  # 每次都是獨立樣本
         fake_screen = _screen_files() if self.vision else None
         real_read = actions.read_screen
-        self.runner = task_runner.TaskRunner(lambda e: self.events.append((time.monotonic(), e)), log=lambda s: None, read_front_app=lambda: "Safari")
+        self.runner = task_runner.TaskRunner(lambda e: self.events.append((time.monotonic(), e)), log=lambda s: None, read_front_app=lambda: self.front.app)
         self.ctx = dry_run()
         self.dry = self.ctx.__enter__()
         real_post = cloud_client._post
@@ -135,7 +136,7 @@ class Session:
 
         self.patches = [mock.patch.object(slow_path, "CHAT_MAX_TOKENS", self.chat_tokens),
                         mock.patch.object(cloud_client, "_post", post), mock.patch.object(task_runner, "RUNNER", self.runner),
-                        mock.patch.object(context, "read_front", lambda run: context.FrontContext("Safari", "browser", 4242)),
+                        mock.patch.object(context, "read_front", lambda run: self.front),
                         mock.patch.object(context, "read_host", lambda run, name: ""),
                         mock.patch.object(search_client, "available", lambda: True)]  # web_answer 看得到；記錄器接走，不真的搜尋
         if fake_screen is not None:  # 看畫面用合成的圖：截圖與縮圖換成現成檔案，看圖是真的雲端
@@ -160,7 +161,7 @@ class Session:
         cloud_client.reset()  # 每句獨立：前一句的熔斷不連帶影響
         calls, cloud, events, t0 = len(self.dry.calls), len(self.cloud), len(self.events), time.monotonic()
         out = pipeline.process_voice_command(text)
-        front_calls = len(self.dry.calls)
+        front_calls, front_ms = len(self.dry.calls), (time.monotonic() - t0) * 1000
         drained = self.runner.drain(DRAIN_S)
         rows, said = self.cloud[cloud:], [(t, e) for t, e in self.events[events:] if e.get("type") == "narration"]
         ids = [s["task_id"] for s in out["steps"] if s.get("task_id")]
@@ -168,7 +169,7 @@ class Session:
         return {"group": group, "text": text, "kinds": [s["kind"] for s in out["steps"]], "reply": out["replies"],
                 "fast_calls": self.dry.calls[calls:front_calls] if "slow" not in [s["kind"] for s in out["steps"]] else [],
                 "calls": list(self.dry.calls[calls:]), "tasks": [{"state": t.state, "kind": t.kind, "reason": t.extra.get("fail_detail")} for t in done],
-                "narrations": [e["text"] for _, e in said], "drained": drained and all(t.state in tasks.TERMINAL for t in done),
+                "narrations": [e["text"] for _, e in said], "front_ms": round(front_ms, 1), "cloud_calls": len(rows), "drained": drained and all(t.state in tasks.TERMINAL for t in done),
                 "chat_ms": [round(r["ms"]) for r in rows if r["kind"] == "chat"], "agent_ms": [round(r["ms"]) for r in rows if r["kind"] == "agent"],
                 "chat_dropped": [s["chat_dropped"] for s in out["steps"] if s.get("chat_dropped")],
                 "errors": [r["error"] for r in rows if r.get("error")], "total_ms": round((said[-1][0] - t0) * 1000) if said else None}
