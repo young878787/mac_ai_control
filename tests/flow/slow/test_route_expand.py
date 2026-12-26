@@ -31,7 +31,6 @@ def test_expand_reason_priority_and_thresholds():
     assert expand_reason(ctx_with([ok("a")])) is None
     assert expand_reason(ctx_with([ok("a"), ok("b")])) == "complex"
     assert expand_reason(ctx_with([("a", {}, False), ("b", {}, False)])) == "complex"  # 失敗、略過也算執行過的動作
-    assert expand_reason(ctx_with([ok("a"), ok("chat_reply")])) is None  # chat_reply 是回覆不是動作
     assert config.EXPAND_REPLY_CHARS == 20 and config.EXPAND_MIN_ACTIONS == 2
     assert expand_reason(ctx_with(replies=["字" * 20])) is None  # 剛好 20 字不展開
     assert expand_reason(ctx_with(replies=["字" * 21])) == "complex"

@@ -9,7 +9,7 @@ from mac_ai.router.llm.cloud_client import agent_schemas
 
 pytestmark = pytest.mark.unit
 
-TOOL_NAMES = set(agent_schemas(True)) | {"chat_reply", "front_action", "site_search", "web_answer"}
+TOOL_NAMES = set(agent_schemas(True)) | {"front_action", "site_search", "web_answer"}
 NEUTRAL = config.COMPANION_MOOD
 
 

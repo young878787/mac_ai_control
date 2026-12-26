@@ -4,7 +4,7 @@ import json
 import re
 import time
 from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
-from mac_ai.config import (AGENT_CHAT_CONTEXT_TURNS, AGENT_MAX_TOKENS, AGENT_REASONING_EFFORT, CHAT_MAX_TOKENS, CHAT_SAMPLING, COMPANION_MOOD, WARMUP_TIMEOUT_S)
+from mac_ai.config import (AGENT_CHAT_CONTEXT_TURNS, AGENT_MAX_TOKENS, AGENT_REASONING_EFFORT, CHAT_MAX_TOKENS, CHAT_SAMPLING, COMPANION_MOOD)
 from mac_ai.router.background import agent
 from mac_ai.router.chat import companion, emotion_va, memory
 from mac_ai.router.llm import cloud_client
@@ -17,20 +17,8 @@ from mac_ai.router.llm.cloud_client import CloudError
 from mac_ai.router.exec.exec_context import _FAIL_PREFIXES, ExecContext, front_context
 from mac_ai.router.intent.fast_path import canonicalize_clause, negation_blocked
 from mac_ai.router.text.lexicon import QUERY_CUES, _OPEN, _alias_index, _alt, _compact, build_hint_lines, project_index
-from mac_ai.router.llm.llm_client import LLMError, _llm, reset_llm_breaker
 from mac_ai.router.intent.query_intent import explicit_open, verify_query
 from mac_ai.router.llm.tools import validate_tool_call
-
-
-# 快取前綴：必須逐字穩定，動態資訊（詞庫提示、本機搜尋結果）一律放使用者訊息（見 build_user_message）
-# 措辭刻意維持散文、第二人稱：實測（20 句×4 次）改成 Markdown 標題／條列或第三人稱，正確率由 68/80 降到 60/80；
-# 加『不要直接寫（長篇）回覆』可縮短提問句的 content，但正確率由 90/96 降到 84～87/96
-SYSTEM_PROMPT = (
-    "你是運行在 macOS 上的本地語音控制助手。依使用者的繁體中文指令呼叫工具，可一次呼叫多個。"
-    "需要回覆使用者時（提問、閒聊、與其他工具無關的話），呼叫 chat_reply。"
-    "『打開瀏覽器查某事』只需呼叫 web_search_or_open_url，不要另外開啟瀏覽器。"
-    "app_name 必須使用標準英文名稱。"
-)
 
 
 # 搜尋意圖：句子裡要有這些詞（動詞，或天氣、新聞這類 prompt 明確要求要搜尋的即時資訊），LLM 才能開搜尋頁。
@@ -491,16 +479,3 @@ def agent_execute(ctx: ExecContext, name: str, args: dict) -> Tuple[bool, str]:
     res = run_tool(cloud_client.CLOUD_TOOL_TARGETS.get(name, name), args, ctx)
     reply = " ".join(ctx.replies[before:]).strip()
     return not res.startswith(_FAIL_PREFIXES), reply or res
-
-
-def warmup_llm() -> Optional[float]:
-    """啟動時送一次極短請求，把首次載入／編譯成本吃掉；回傳耗時秒數。
-    LLM 連不上時只印警告並回傳 None，不讓程式結束（Fast Path 照常可用）"""
-    start = time.perf_counter()
-    try:  # 帶上與正式請求相同的 system prompt，prefix cache 才會對到
-        _llm([{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": "你好"}], timeout=WARMUP_TIMEOUT_S)
-    except LLMError as e:
-        print(f"⚠️ LLM 暖機失敗：{e}（Fast Path 仍可使用）")
-        return None
-    reset_llm_breaker()
-    return time.perf_counter() - start

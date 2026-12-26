@@ -4,10 +4,10 @@ import { TASK_TERMINAL_STATES } from '../../shared/contract.js';
 /** @type {(id: string) => any} */
 const $ = (id) => document.getElementById(id);
 const log = $('log'), live = $('live'), box = $('box'), form = $('form'), send = $('send'), empty = $('empty'), taskBar = $('tasks');
-const FAIL = new Set(['exec_failed', 'llm_unavailable', 'llm_error']);
+const FAIL = new Set(['exec_failed']);
 const SOURCE = { voice: '🎙️ 語音', typed: '⌨️ 打字', click: '🖱️ 點選' };
 const icon = (status) => (status === 'ok' ? '✅' : status === 'skipped' ? '⏭️' : FAIL.has(status) ? '❌' : '⚠️');
-const routeOf = (st) => (st.kind === 'fast' ? '本機規則' : st.route === 'cloud' ? '雲端' : '本機模型');
+const routeOf = (st) => (st.kind === 'fast' || st.route === 'local' ? '本機規則' : '雲端');
 const fmtMs = (ms) => (ms == null ? '' : ms >= 1000 ? `${(ms / 1000).toFixed(1)} 秒` : `${Math.round(ms)} ms`);
 
 const el = (tag, cls, text) => {

@@ -1,4 +1,4 @@
-"""語音指令路由器：正規化 → Fast Path／Slow Path（LLM）→ 執行 macOS 動作。
+"""語音指令路由器：正規化 → Fast Path／Slow Path（雲端 Chat 與背景 Agent）→ 執行 macOS 動作。
 
 對外名稱用到才 import（PEP 562）：Python 載入任何 router 子模組前都會先執行本檔，在這裡一次 import 全部，
 會讓 lexicon、wake、stt.completeness 這些熱路徑模組跟著載入整個執行器與網路 client（tests/runtime/test_import_footprint.py）。
@@ -14,11 +14,10 @@ _EXPORTS = {
         "APP_KIND", "APP_MISHEARD", "LEXICON", "MAC_APP_ALIASES", "S2T", "TERM_MISHEARD", "build_hint_lines",
         "load_lexicon", "project_index",
     ),
-    "llm.llm_client": ("LLMUnavailable", "reset_llm_breaker"),
     "text.normalize": ("normalize_utterance", "to_traditional", "zh_to_int"),
     "pipeline": ("process_choice", "process_voice_command"),
     "exec.screen_tools": ("read_screen",),
-    "slow_path": ("execute_slow_path", "warmup_llm"),
+    "slow_path": ("execute_slow_path",),
     "exec.system_tools": (
         "adjust_screen_brightness", "control_mac_app", "open_project", "set_system_volume", "system_power_action",
     ),

@@ -77,11 +77,6 @@ TOOLS_SCHEMA = [
         "看使用者的螢幕畫面並說明內容。使用者問『畫面／螢幕／這頁／網頁上有什麼、寫什麼、在講什麼』時呼叫。不需要參數。",
         {},
     ),
-    _fn(
-        "chat_reply",
-        "使用者在提問、閒聊或需要文字回答時呼叫（如『Python 是什麼』『今天心情不錯』）。不需要參數。",
-        {},
-    ),
 ]
 
 _SCHEMA_BY_NAME = {t["function"]["name"]: t["function"]["parameters"] for t in TOOLS_SCHEMA}
@@ -90,7 +85,7 @@ _SCHEMA_BY_NAME = {t["function"]["name"]: t["function"]["parameters"] for t in T
 def validate_tool_call(name: str, args: Any, schemas: Optional[Dict[str, dict]] = None) -> Tuple[Optional[dict], Optional[str]]:
     """檢查 LLM 回傳的工具名稱與參數，回傳 (乾淨參數, None) 或 (None, 錯誤原因)。
     只信任 schema：未知工具、未知參數、缺必填、型別錯誤、enum 不符一律拒絕，不交給 executor。
-    schemas：工具名稱→parameters（雲端多了只給雲端的工具）；預設是本機的 TOOLS_SCHEMA"""
+    schemas：工具名稱→parameters（agent_schemas 多了只給雲端的工具）；預設是 TOOLS_SCHEMA"""
     schema = (schemas or _SCHEMA_BY_NAME).get(name)
     if schema is None:
         return None, f"未知工具：{name}"

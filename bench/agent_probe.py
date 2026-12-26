@@ -48,7 +48,7 @@ CASES = [
 
 
 def user_message(text: str, front: str, web: bool) -> str:
-    """規劃的 user 訊息：本機的 build_user_message（名稱對照、目前視窗）＋今天日期（有 web_answer 時，同 plan_cloud）"""
+    """規劃的 user 訊息：slow_path.build_user_message（名稱對照、目前視窗）＋今天日期（有 web_answer 時，同 plan_cloud）"""
     user = slow_path.build_user_message(text, front=front)
     return user + ("\n\n## 今天日期\n" + today_taipei() if web else "")
 

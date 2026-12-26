@@ -22,10 +22,9 @@ from support.fakes.cloud import KEY
 
 @pytest.fixture(autouse=True)
 def _isolate_router(request, monkeypatch, tmp_path):
-    """每個測試前重設 LLM 熔斷，並把正規化／延遲／指令紀錄導到暫存目錄（不污染專案的 logs/）。
-    離線測試預設 LLM 不可用（不會誤打到本機正在跑的 server）；需要 LLM 的測試自己 monkeypatch llm_client._chat 或 urlopen。
+    """每個測試前重設雲端熔斷，並把正規化／延遲／指令紀錄導到暫存目錄（不污染專案的 logs/）。
+    離線測試預設連不出去；需要雲端的測試用 cloud fixture，其他服務自己 monkeypatch urlopen。
     live 與 cloud 測試要真的連 server，所以不套用這個預設。"""
-    r.reset_llm_breaker()
     real_cloud = request.node.get_closest_marker("cloud") is not None  # cloud 實測要讀真的 .env、連真的雲端
     if not real_cloud:
         for name in ("AI_API_URL", "AI_MODEL", "AI_API_KEY", "CWA_API_KEY", "BRAVE_API_KEY"):  # 雲端、氣象署與搜尋預設停用：不讀這台電腦的 .env 與環境變數（cloud fixture 與天氣測試的 with_key 才開）
@@ -42,10 +41,9 @@ def _isolate_router(request, monkeypatch, tmp_path):
     emotion_va.reset()
     if request.node.get_closest_marker("live") is None and not real_cloud:
         def offline(*a, **kw):
-            raise urllib.error.URLError("offline test: LLM not mocked")
+            raise urllib.error.URLError("offline test: network not mocked")
         monkeypatch.setattr(urllib.request, "urlopen", offline)
     yield
-    r.reset_llm_breaker()
     cloud_client.reset()
     config.reset_env_cache()
 

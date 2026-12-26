@@ -5,7 +5,6 @@ import json
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router import slow_path
 from mac_ai.router.llm import tools
 
 
@@ -49,11 +48,10 @@ def test_validate_mute_drops_level():
 
 def test_new_tools_in_schema():
     names = [t["function"]["name"] for t in r.TOOLS_SCHEMA]
-    assert names[-3:] == ["open_project", "read_screen", "chat_reply"] and len(names) == 8
+    assert names[-2:] == ["open_project", "read_screen"] and len(names) == 7
     enum = tools._SCHEMA_BY_NAME["system_power_action"]["properties"]["action"]["enum"]
     assert {"dark_mode_on", "dark_mode_off", "toggle_dark_mode"} <= set(enum)
     assert r.validate_tool_call("read_screen", {}) == ({}, None)
-    assert r.validate_tool_call("chat_reply", {}) == ({}, None)
 
 
 def test_validate_open_project_whitelist(projects):
@@ -76,20 +74,12 @@ def test_internal_tools_are_not_visible_to_llm(name, args):
     assert r.validate_tool_call(name, args)[1] == f"未知工具：{name}"
 
 
-# ---------- 快取前綴（紅線 2，ADR 0002） ----------
-# 有意改 SYSTEM_PROMPT 或 TOOLS_SCHEMA 時：先照紅線 2 跑 pytest -m live 比對準確率與延遲，再更新這裡的 hash；
-# 字數上限是 2026-11-27 的實際值，只能往下調（「不增大」），放寬先問使用者
-PREFIX_SHA256 = "68f233086ff99f46abcd79f047d527b1408c0affa7c89b9a05d59661c666b11e"
-SYSTEM_PROMPT_MAX_CHARS = 155
-TOOLS_SCHEMA_MAX_CHARS = 2462
+# ---------- 快取前綴（紅線 2，ADR 0042；CHAT／AGENT_SYSTEM_PROMPT 逐字取自規範文件，見 test_cloud_client.py） ----------
+# 有意改 TOOLS_SCHEMA 時：先跑 pytest -m cloud 比對準確率，再更新這裡的 hash；字數上限只能往下調（「不增大」），放寬先問使用者
+TOOLS_SCHEMA_SHA256 = "f0283cc72f6ab6a6fae091a24f4ee00e06ca4c4e76d8868e0e39ba5f96d93e0e"
+TOOLS_SCHEMA_MAX_CHARS = 2268
 
 
-def test_prompt_prefix_is_byte_stable():
-    """送給本機 LLM 的前綴（system＋tools，序列化方式同 llm_client 的 json.dumps）逐字不變"""
-    prefix = (slow_path.SYSTEM_PROMPT + json.dumps(tools.TOOLS_SCHEMA)).encode()
-    assert hashlib.sha256(prefix).hexdigest() == PREFIX_SHA256
-
-
-def test_prompt_prefix_does_not_grow():
-    assert len(slow_path.SYSTEM_PROMPT) <= SYSTEM_PROMPT_MAX_CHARS
+def test_tools_schema_is_byte_stable_and_does_not_grow():
+    assert hashlib.sha256(json.dumps(tools.TOOLS_SCHEMA).encode()).hexdigest() == TOOLS_SCHEMA_SHA256
     assert len(json.dumps(tools.TOOLS_SCHEMA, ensure_ascii=False)) <= TOOLS_SCHEMA_MAX_CHARS

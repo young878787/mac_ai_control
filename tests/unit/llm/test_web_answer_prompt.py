@@ -13,7 +13,7 @@ def test_without_search_key_the_tool_list_is_the_same_object_and_has_no_web_answ
     assert "web_answer" not in {t["function"]["name"] for t in cc.CLOUD_TOOLS}
     assert [t["function"]["name"] for t in cc.CLOUD_TOOLS] == [
         "control_mac_app", "set_system_volume", "adjust_screen_brightness", "web_search_or_open_url", "system_power_action",
-        "open_project", "read_screen", "chat_reply", "front_action", "site_search"]
+        "open_project", "read_screen", "front_action", "site_search"]
 
 
 def test_with_search_key_web_answer_is_appended_last_and_the_rest_is_untouched():
@@ -23,8 +23,8 @@ def test_with_search_key_web_answer_is_appended_last_and_the_rest_is_untouched()
         "query": {"type": "string", "description": "搜尋關鍵字（簡短，去掉語氣詞）"}}}
 
 
-def test_local_llm_never_sees_web_answer():
-    """紅線 2、5：本機 SYSTEM_PROMPT＋TOOLS_SCHEMA 不增大、本機工具對 LLM 保持看不到"""
+def test_tools_schema_never_has_web_answer():
+    """紅線 2、5：TOOLS_SCHEMA 不增大、本機工具對 LLM 保持看不到"""
     assert "web_answer" not in json.dumps(TOOLS_SCHEMA) and "open_source" not in json.dumps(TOOLS_SCHEMA)
 
 

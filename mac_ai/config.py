@@ -1,4 +1,4 @@
-"""路徑、LLM 連線與逾時設定（單一來源）。"""
+"""路徑、連線與逾時設定（單一來源）。"""
 import os
 import sys
 from pathlib import Path
@@ -16,16 +16,7 @@ COMMAND_LOG = RUNTIME_LOG_DIR / "commands.jsonl"  # 每個指令的路由與執�
 UI_LOG = RUNTIME_LOG_DIR / "ui.jsonl"  # 桌面角色每則訊息從收到到畫面套用的延遲
 TASK_LOG = RUNTIME_LOG_DIR / "tasks.jsonl"  # 背景任務的每個事件（只寫不讀，稽核與除錯；家目錄換成 ~）
 
-MLX_VLM_HOST = "127.0.0.1"
-MLX_VLM_PORT = 8080
-MLX_VLM_URL = f"http://{MLX_VLM_HOST}:{MLX_VLM_PORT}"
-MODEL_ID = "AI_models/LFM3-VL-2B-MLX-4bit"  # 須與 mlx_vlm.server 的 --model 一致
-MLX_VLM_MAX_TOKENS = 512
-
-PLAN_TIMEOUT_S = 10.0  # 規劃（工具呼叫）逾時
-VISION_TIMEOUT_S = 30.0
-WARMUP_TIMEOUT_S = 60.0  # 首次載入較慢
-BREAKER_COOLDOWN_S = 30.0  # LLM 連不上之後，這段時間內不再嘗試
+BREAKER_COOLDOWN_S = 30.0  # 雲端連不上之後，這段時間內不再嘗試
 VOLUME_STEP = 10  # 「大聲一點／小聲一點」一次調整的系統音量（百分點，0～100）
 KEEP_AWAKE_DEFAULT_MINUTES = 60  # 「別讓電腦睡眠」沒說時長時保持清醒多久（使用者 2026-12-11 定）
 KEEP_AWAKE_MAX_MINUTES = 480  # 說的時長超過就用這個（8 小時）
@@ -212,7 +203,7 @@ UI_BUS_HOST = "127.0.0.1"  # 只綁本機
 UI_BUS_PORT = 8766
 UI_QUEUE_MAX = 256  # 每個 UI 連線最多積壓幾則事件，滿了丟最舊的（UI 不讀也不會拖住語音）
 UI_COMMAND_MAX_CHARS = 200  # 從 UI 打字送來的指令最長字數
-EXPAND_MIN_ACTIONS = 2  # 一句話執行了這麼多個動作（chat_reply 不算）就算複雜功能，result 事件帶 expand=complex，聊天室主動展開
+EXPAND_MIN_ACTIONS = 2  # 一句話執行了這麼多個動作就算複雜功能，result 事件帶 expand=complex，聊天室主動展開
 EXPAND_REPLY_CHARS = 20  # 回覆總字數超過這個數（泡泡放不下）也算複雜功能（2026-11-18 使用者定）
 UI_DIR = ROOT / "desktop"
 UI_CHARACTERS = {  # --character 可選的角色；用哪份 rig profile 由 desktop/rig/index.js 依模型檔名決定
@@ -222,7 +213,6 @@ UI_CHARACTERS = {  # --character 可選的角色；用哪份 rig profile 由 des
 UI_MODEL_PATH = UI_CHARACTERS["rushia"]  # 沒指定 --character 時用的模型
 UI_START_TIMEOUT_S = 30.0  # 等 Electron 連上事件匯流排
 
-LLM_START_TIMEOUT_S = 90.0
 STT_START_TIMEOUT_S = 60.0  # 首次執行要留時間給使用者按下語音辨識授權
 STOP_SIGINT_GRACE_S = 3.0  # 結束服務：先送 SIGINT 等這麼久，沒結束再 SIGTERM，最後 SIGKILL
 STOP_SIGTERM_GRACE_S = 1.5

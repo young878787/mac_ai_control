@@ -23,7 +23,7 @@ from mac_ai.wake import WakeGate, split_wake
 _CLEAR_LINE = "\r\033[K"
 MAINT_POLL_S = 60.0  # 點歌定時整理的計時器多久看一次有沒有到期（到期的間隔是 config.MUSIC_MAINT_INTERVAL_S）
 WORKER_POLL_S = 0.2  # 指令執行緒等佇列時每隔多久檢查一次 stop（測試調小，避免停止時空等）
-_FAILED_STEP_STATUS = ("exec_failed", "llm_unavailable", "llm_error")
+_FAILED_STEP_STATUS = ("exec_failed",)
 _LOGGED_STEP_KEYS = ("kind", "text", "status", "ms", "llm_ms", "intent", "match", "route", "cloud", "cloud_fallback",
                      "vision_cloud", "memory_turns", "music", "web", "task_id")  # 寫進 commands.jsonl 的 step 欄位
 

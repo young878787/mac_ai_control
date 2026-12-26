@@ -77,7 +77,7 @@ CLOUD_ONLY_TOOLS = [
 CLOUD_TOOL_TARGETS = {"site_search": "context_search", "dark_mode": "system_power_action"}
 
 
-CLOUD_TOOLS = copy.deepcopy(TOOLS_SCHEMA) + copy.deepcopy(CLOUD_ONLY_TOOLS)  # 雲端工具清單：本機 TOOLS_SCHEMA（不動）＋只給雲端的工具；agent_tools 由它衍生
+CLOUD_TOOLS = copy.deepcopy(TOOLS_SCHEMA) + copy.deepcopy(CLOUD_ONLY_TOOLS)  # 雲端工具清單：TOOLS_SCHEMA（不動）＋只給雲端的工具；agent_tools 由它衍生
 
 
 # 長尾回答（計畫 docs/plans/completed/2026-11-21-web-answer.md §4.3）：只有在 BRAVE_API_KEY 有填時才多給雲端這個工具（agent_tools），
@@ -131,8 +131,8 @@ AGENT_SYSTEM_PROMPT = (
 )
 AGENT_POWER_TOOL = "system_power_action"  # origin="chat"（聊天句投機啟動）的任務看不到這個工具（計畫 §2.1）
 _DARK_MODE_ACTIONS = ["dark_mode_on", "dark_mode_off", "toggle_dark_mode"]
-# 本機的 system_power_action 同時有睡眠、鎖定（打斷使用者、無法用語音復原）與深色模式（外觀、說一句就能切回）。
-# Agent 看到的拆成兩個工具（使用者 2026-12-11 定，方案 B）：名稱標出風險等級，遮罩、驗證、事實模板都以工具為單位；本機 TOOLS_SCHEMA 不動
+# TOOLS_SCHEMA 的 system_power_action 同時有睡眠、鎖定（打斷使用者、無法用語音復原）與深色模式（外觀、說一句就能切回）。
+# Agent 看到的拆成兩個工具（使用者 2026-12-11 定，方案 B）：名稱標出風險等級，遮罩、驗證、事實模板都以工具為單位；TOOLS_SCHEMA 不動
 AGENT_SPLIT_TOOLS = [
     {"type": "function", "function": {
         "name": AGENT_POWER_TOOL,
@@ -149,14 +149,14 @@ AGENT_SPLIT_TOOLS = [
 
 
 def agent_tools(web: bool, origin: str = "agent") -> list:
-    """Agent 規劃用的工具：雲端工具去掉 chat_reply（Agent 不說話），system_power_action 換成 AGENT_SPLIT_TOOLS 兩個
+    """Agent 規劃用的工具：雲端工具的 system_power_action 換成 AGENT_SPLIT_TOOLS 兩個
     （有搜尋金鑰 11 個、沒有 10 個）；origin="chat" 再去掉電源工具（深色模式照常）"""
     out = []
     for t in cloud_tools(web):
         name = t["function"]["name"]
         if name == AGENT_POWER_TOOL:
             out += [s for s in AGENT_SPLIT_TOOLS if not (origin == "chat" and s["function"]["name"] == AGENT_POWER_TOOL)]
-        elif name != "chat_reply":
+        else:
             out.append(t)
     return copy.deepcopy(out)
 

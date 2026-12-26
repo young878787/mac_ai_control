@@ -268,15 +268,6 @@ def test_kill_stt_backend_ignores_missing_or_bad_pid_file(tmp_path, content):
 
 
 # ---------- 指令組裝 ----------
-def test_llm_service_command_and_env():
-    svc = services.llm_service()
-    assert svc.cmd[:3] == [sys.executable, "-m", "mlx_vlm.server"]
-    assert svc.cmd[svc.cmd.index("--model") + 1] == config.MODEL_ID
-    assert svc.cmd[svc.cmd.index("--port") + 1] == str(config.MLX_VLM_PORT)
-    assert svc.env["APC_ENABLED"] == "1"
-    assert svc.health_url == f"{config.MLX_VLM_URL}/health" and svc.cwd == config.ROOT
-
-
 def test_stt_service_command_uses_its_own_venv_and_vocab(monkeypatch, tmp_path):
     fake_python = tmp_path / "python"
     fake_python.write_text("")

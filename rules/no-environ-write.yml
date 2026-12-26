@@ -4,7 +4,7 @@ severity: error
 message: 不得寫入 os.environ（子程序會繼承，金鑰會外洩給它們）（ADR 0010，紅線 10）
 note: |
   設定值用 config.env_value 讀，讀到的值不寫回環境變數。
-  要給子程序額外的環境變數時，傳 env={**os.environ, "X": "1"} 給該次呼叫（見 services.llm_service）。
+  要給子程序額外的環境變數時，傳 env={**os.environ, "X": "1"} 給該次呼叫（見 services.ui_service）。
 files:
   - mac_ai/**/*.py
   - main.py

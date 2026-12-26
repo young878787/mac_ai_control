@@ -52,7 +52,7 @@
   | 步驟、函式 | `Id["…"]` |
   | 判斷 | `Id{"…"}`（標籤寫判斷的對象或問句） |
   | 佇列、`STORE`、資料庫、清單 | `Id[("…")]` |
-  | 外部服務（雲端、本機 LLM、Brave、氣象署、Open-Meteo、InnerTube） | `Id[["…"]]` |
+  | 外部服務（雲端、Brave、氣象署、Open-Meteo、InnerTube） | `Id[["…"]]` |
 
 - 結果節點以 ✅／⚠️／❌／⏭️ 開頭（紅線 11）。
 - 守門與信任邊界（`negation_blocked`、`validate_calls`、`validate_tool_call`）出現在流程上時一定要畫成判斷節點。

@@ -1,4 +1,4 @@
-"""背景服務管理：啟動 mlx_vlm.server 與語音辨識 server（macos-stt 或 X-ASR）、等待就緒、結束時清理。"""
+"""背景服務管理：啟動語音辨識 server（macos-stt 或 X-ASR）、等待就緒、結束時清理。"""
 import http.client
 import json
 import os
@@ -110,20 +110,7 @@ def stop_all(services: List[Service], sigint_grace: float = config.STOP_SIGINT_G
             s.after_stop()
 
 
-# ---------- 實際的兩個服務 ----------
-def llm_service() -> Service:
-    return Service(
-        name="LLM（mlx_vlm.server）",
-        cmd=[sys.executable, "-m", "mlx_vlm.server", "--model", config.MODEL_ID,
-             "--host", config.MLX_VLM_HOST, "--port", str(config.MLX_VLM_PORT),
-             "--max-tokens", str(config.MLX_VLM_MAX_TOKENS)],
-        health_url=f"{config.MLX_VLM_URL}/health",
-        cwd=config.ROOT,
-        log_path=config.SERVICE_LOG_DIR / "mlx_vlm.log",
-        env={**os.environ, "APC_ENABLED": "1"},
-    )
-
-
+# ---------- 語音辨識服務 ----------
 def _stt_ready(health: dict) -> bool:
     auth = health.get("auth")
     if auth == "denied":

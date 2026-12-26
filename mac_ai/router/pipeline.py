@@ -38,10 +38,10 @@ def _step_status(ctx: ExecContext) -> str:
 
 def expand_reason(ctx: ExecContext) -> Optional[str]:
     """這一句要不要讓聊天室主動展開（result 事件的 expand）：chat 模型寫了回覆 → complex 動作數或回覆字數過門檻；
-    都不是回傳 None（事件不帶這個欄位）。只看這一句的 ctx，不讀前景、不碰網路。chat_reply 是回覆不是動作，不算進動作數"""
+    都不是回傳 None（事件不帶這個欄位）。只看這一句的 ctx，不讀前景、不碰網路"""
     if ctx.ai_reply:
         return "chat"
-    if sum(1 for name, _, _ in ctx.calls if name != "chat_reply") >= config.EXPAND_MIN_ACTIONS:
+    if len(ctx.calls) >= config.EXPAND_MIN_ACTIONS:
         return "complex"
     if sum(len(r.strip()) for r in ctx.replies) > config.EXPAND_REPLY_CHARS:
         return "complex"
@@ -228,10 +228,9 @@ def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
         steps.append(step)
     ctx.step = None
     memory.STORE.add(stt_text, ctx.calls, ctx.replies)  # 下一句的「它」與雲端的最近對話
-    acted = [c for c in ctx.calls if c[0] != "chat_reply"]
-    if acted:  # 工具歷程軌道：只記電腦操作（chat_reply 只是回話的標記）；事實句給 Chat 看（不放網址、路徑、原始結果）
-        fact = "，".join(dict.fromkeys(agent.describe(name, args, ok) for name, args, ok in acted))
-        memory.STORE.add_action(stt_text, acted, fact_summary=fact, status="ok" if all(ok for _, _, ok in acted) else "failed")
+    if ctx.calls:  # 工具歷程軌道：只記電腦操作；事實句給 Chat 看（不放網址、路徑、原始結果）
+        fact = "，".join(dict.fromkeys(agent.describe(name, args, ok) for name, args, ok in ctx.calls))
+        memory.STORE.add_action(stt_text, ctx.calls, fact_summary=fact, status="ok" if all(ok for _, _, ok in ctx.calls) else "failed")
 
     total_ms = (time.perf_counter() - start_time) * 1000
     for reply in ctx.replies:

@@ -55,7 +55,7 @@ type = layers
 containers = mac_ai.router.exec
 layers =
     actions
-    screen_tools | chat_tools | system_tools
+    screen_tools | system_tools
     browser_tools
     exec_context
 

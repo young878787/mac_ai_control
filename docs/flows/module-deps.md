@@ -58,7 +58,7 @@ flowchart TD
 | `exec` | 執行基礎：`actions` 只做分派（`AVAILABLE_FUNCTIONS`、`_dispatch`、`run_tool`），`exec_context` 是所有工具共用的 `ExecContext` 與前景讀取，其餘是 `TOOLS_SCHEMA` 的基本工具 |
 | `background` | 背景 Agent 的機制（工具登記表、FSM、任務與 Hook、旁白導演），不碰執行緒 |
 | `chat` | 前景 Chat 的材料：敘事組裝、情緒推論、對話記憶 |
-| `llm` | 和模型打交道：本機 LLM 與雲端的呼叫、`TOOLS_SCHEMA`／`validate_tool_call` |
+| `llm` | 和模型打交道：雲端的呼叫、`TOOLS_SCHEMA`／`validate_tool_call` |
 | `web` | 外部網路服務：Brave、天氣、YouTube |
 | `state` | 偏好資料庫與跨語句暫存 |
 | `intent` | 句子 → 意圖 → 工具呼叫，只判斷不執行（`fast_path` 回傳的 `Match` 只有資料，由 `pipeline` 呼叫工具） |
@@ -68,7 +68,7 @@ flowchart TD
 C3 保留兩個子套件裡的順序（C3a、C3b）：
 
 - `local_tools`：`local_actions` > `find_tools` > `front_tools` > `music_tools`｜`answer_tools`
-- `exec`：`actions` > `screen_tools`｜`chat_tools`｜`system_tools` > `browser_tools` > `exec_context`
+- `exec`：`actions` > `screen_tools`｜`system_tools` > `browser_tools` > `exec_context`
 
 ```mermaid
 flowchart TD
@@ -99,19 +99,18 @@ flowchart TD
 
 | 套件 | 模組 | 直接 import（router 內部，短名稱；不含 `config`、`db`） |
 |---|---|---|
-| `pipeline` | `pipeline` | `task_runner`、`slow_path`、`find_tools`、`local_actions`、`actions`、`exec_context`、`agent`、`memory`、`llm_client`、`sources`、`weather_followup`、`catalog`、`fast_path`、`query_intent`、`normalize` |
+| `pipeline` | `pipeline` | `task_runner`、`slow_path`、`find_tools`、`local_actions`、`actions`、`exec_context`、`agent`、`memory`、`cloud_client`、`sources`、`weather_followup`、`catalog`、`fast_path`、`query_intent`、`normalize` |
 | `task_runner` | `task_runner` | `slow_path`、`exec_context`、`agent`、`narrator`、`tasks`、`context`、`proc` |
-| `slow_path` | `slow_path` | `answer_tools`、`local_actions`、`actions`、`exec_context`、`agent`、`companion`、`emotion_va`、`memory`、`cloud_client`、`llm_client`、`tools`、`search_client`、`fast_path`、`query_intent`、`context`、`lexicon` |
+| `slow_path` | `slow_path` | `answer_tools`、`local_actions`、`actions`、`exec_context`、`agent`、`companion`、`emotion_va`、`memory`、`cloud_client`、`tools`、`search_client`、`fast_path`、`query_intent`、`context`、`lexicon` |
 | `local_tools` | `answer_tools` | `browser_tools`、`exec_context`、`cloud_client`、`search_client`、`weather_client`、`prefs_db`、`profile_store`、`sources`、`weather_followup`、`weather_prefs` |
 | `local_tools` | `find_tools` | `front_tools`、`actions`、`browser_tools`、`exec_context`、`search_client`、`choices`、`prefs_db`、`search_prefs`、`proc`、`lexicon` |
 | `local_tools` | `front_tools` | `music_tools`、`actions`、`exec_context`、`context`、`native`、`proc` |
 | `local_tools` | `local_actions` | `answer_tools`、`find_tools`、`front_tools`、`music_tools`、`actions`、`system_tools` |
 | `local_tools` | `music_tools` | `browser_tools`、`exec_context`、`youtube_client`、`music_prefs`、`prefs_db`、`context`、`native`、`proc` |
-| `exec` | `actions` | `browser_tools`、`chat_tools`、`exec_context`、`screen_tools`、`system_tools`、`lexicon` |
+| `exec` | `actions` | `browser_tools`、`exec_context`、`screen_tools`、`system_tools`、`lexicon` |
 | `exec` | `browser_tools` | `exec_context`、`proc` |
-| `exec` | `chat_tools` | — |
 | `exec` | `exec_context` | `context`、`proc` |
-| `exec` | `screen_tools` | `browser_tools`、`exec_context`、`cloud_client`、`llm_client`、`proc`、`normalize` |
+| `exec` | `screen_tools` | `browser_tools`、`exec_context`、`cloud_client`、`proc` |
 | `exec` | `system_tools` | `exec_context`、`proc`、`lexicon` |
 | `background` | `agent` | `tasks`、`cloud_client`、`context` |
 | `background` | `narrator` | `tasks` |
@@ -120,7 +119,6 @@ flowchart TD
 | `chat` | `emotion_va` | — |
 | `chat` | `memory` | `tools` |
 | `llm` | `cloud_client` | `tools`、`context`、`hant`、`normalize` |
-| `llm` | `llm_client` | `tools` |
 | `llm` | `tools` | `catalog`、`lexicon` |
 | `web` | `search_client` | — |
 | `web` | `weather_client` | `lexicon` |
@@ -164,6 +162,6 @@ flowchart TD
 ## 結構債（記錄現況，不在任何計畫內處理）
 
 - **`LOCAL_TOOLS` 靠 import 副作用登錄**：`local_actions` 載入時登錄，會呼叫 `run_tool` 的 `pipeline`、`slow_path` 都在頂層 import 它（`tests/runtime/test_import_footprint.py` 檢查）。
-- **跨套件用私有名稱**：分成子套件後，有 43 個底線開頭的名稱（27 組「使用端模組 → 定義端模組」）被別的子套件 import，例如 `proc._run`、`lexicon._compact`、`actions._dispatch`、`prefs_db._db_call`、`llm_client._llm`；同套件內另有 `front_tools` 用 `music_tools` 的 `_background_control`、`_control_op`、`_record_control`。搬移時沒有改名（[0030](../decisions/0030-router-feature-modules.md)），清單與之後的處理見私有名稱盤點。
+- **跨套件用私有名稱**：分成子套件後，有 41 個底線開頭的名稱（25 組「使用端模組 → 定義端模組」）被別的子套件 import，例如 `proc._run`、`lexicon._compact`、`actions._dispatch`、`prefs_db._db_call`；同套件內另有 `front_tools` 用 `music_tools` 的 `_background_control`、`_control_op`、`_record_control`。搬移時沒有改名（[0030](../decisions/0030-router-feature-modules.md)），清單與之後的處理見私有名稱盤點。
 - **`slow_path` 職責過多**（約 500 行，上限 800）：`validate_calls`、前景 Chat（`chat_lane`、`narration_text`）與背景 Agent 實作（`agent_plan`、`agent_preflight`、`agent_fallback`、`agent_execute`）都在這裡；`task_runner` 只為了 Agent 實作而依賴它。拆分要新增模組，另開計畫（2026-12-13 盤點）。
 - **工具轉交 pipeline 靠字典協定**：工具設 `ctx.escalate`（`kind`＝`chat`／`slow`，沒有 `kind` 是本機 0 筆），由 `pipeline._escalate` 依字串分派（2026-12-13 盤點）。

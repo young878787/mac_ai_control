@@ -79,11 +79,11 @@ def test_cloud_enabled_false_means_local_only(cloud, monkeypatch):
 
 
 def test_key_never_enters_os_environ_or_child_process_env(cloud):
-    from mac_ai.services import llm_service, ui_service
+    from mac_ai.services import ui_service
     assert cloud_client.settings() is not None
     assert "AI_API_KEY" not in os.environ
-    for svc in (llm_service(), ui_service("ws://x", "http://x/health")):
-        assert KEY not in "".join((svc.env or {}).values()) and "AI_API_KEY" not in (svc.env or {})
+    env = ui_service("ws://x", "http://x/health").env or {}
+    assert KEY not in "".join(env.values()) and "AI_API_KEY" not in env
 
 
 # ---------- 熔斷範圍（ADR 0037：逾時一律不熔斷，只是保險值）----------
@@ -220,7 +220,7 @@ def test_agent_prompt_is_the_spec_verbatim_markdown():
     p = cloud_client.AGENT_SYSTEM_PROMPT
     assert p == _spec_agent_prompt()
     assert [l for l in p.splitlines() if l.startswith("#")] == ["# 角色", "# 輸出規則", "# 工具規則", "# 輸入說明", "# 衝突時的優先順序"]
-    assert "<" not in p and "chat_reply" not in p
+    assert "<" not in p
 
 
 
@@ -235,7 +235,7 @@ def test_chat_prompt_is_the_guide_verbatim_and_has_no_markup_or_tool_names():
     p = cloud_client.CHAT_SYSTEM_PROMPT
     assert p == _spec_chat_prompt()
     assert not any(c in p for c in "<>#") and "70 個字" in p
-    tools = set(cloud_client.agent_schemas(True)) | {"chat_reply", "front_action", "site_search", "web_answer"}
+    tools = set(cloud_client.agent_schemas(True)) | {"front_action", "site_search", "web_answer"}
     assert not any(t in p for t in tools) and not any(w in p for w in ("名稱對照", "目前視窗", "截圖", "畫面"))
 
 
@@ -249,17 +249,17 @@ def test_cloud_prompt_is_unchanged_by_the_chat_lane():
     assert cloud_client.CLOUD_SYSTEM_PROMPT.startswith("<assistant>") and cloud_client.CHAT_SYSTEM_PROMPT != cloud_client.CLOUD_SYSTEM_PROMPT
 
 @pytest.mark.parametrize("web, n", [(True, 11), (False, 10)])
-def test_agent_tools_drop_chat_reply_split_power_and_mask_power_for_chat_origin(web, n):
+def test_agent_tools_split_power_and_mask_power_for_chat_origin(web, n):
     names = [t["function"]["name"] for t in cloud_client.agent_tools(web)]
-    assert len(names) == n and "chat_reply" not in names
+    assert len(names) == n
     assert names[names.index("system_power_action") + 1] == "dark_mode"  # 拆開的兩個放在原本的位置
     assert ("web_answer" in names) is web
     chat = [t["function"]["name"] for t in cloud_client.agent_tools(web, origin="chat")]
     assert chat == [x for x in names if x != "system_power_action"] and "dark_mode" in chat  # 投機任務照常能切深色模式
     cloud = [t["function"]["name"] for t in cloud_client.cloud_tools(web)]
-    assert cloud.count("chat_reply") == 1 and "dark_mode" not in cloud  # 雲端工具清單本身不動
+    assert "dark_mode" not in cloud  # 雲端工具清單本身不動
     from mac_ai.router.llm.tools import TOOLS_SCHEMA
-    assert "dark_mode" not in [t["function"]["name"] for t in TOOLS_SCHEMA]  # 本機工具不動（紅線 2）
+    assert "dark_mode" not in [t["function"]["name"] for t in TOOLS_SCHEMA]  # TOOLS_SCHEMA 不動（紅線 2）
 
 
 @pytest.mark.parametrize("call, ok", [

@@ -23,7 +23,7 @@ rule:
     - kind: import_from_statement
       has:
         field: module_name
-        regex: ^(subprocess|socket|urllib|http|requests|httpx)(\.|$)|^mac_ai\.router\.(llm\.(llm_client|cloud_client)|web\.(search_client|weather_client|youtube_client))$
+        regex: ^(subprocess|socket|urllib|http|requests|httpx)(\.|$)|^mac_ai\.router\.(llm\.cloud_client|web\.(search_client|weather_client|youtube_client))$
     - kind: import_from_statement
       all:
         - has:
@@ -32,8 +32,8 @@ rule:
         - has:
             stopBy: end
             kind: identifier
-            regex: ^(llm_client|cloud_client|search_client|weather_client|youtube_client)$
+            regex: ^(cloud_client|search_client|weather_client|youtube_client)$
     - kind: call
       has:
         field: function
-        regex: (^|\.)(_run|front_context|front_app|front_site|_llm|urlopen)$|^os\.(system|popen)$
+        regex: (^|\.)(_run|front_context|front_app|front_site|urlopen)$|^os\.(system|popen)$

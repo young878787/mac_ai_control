@@ -414,3 +414,15 @@ flowchart TD
 | E4 | 轉述有完成宣稱（「已經幫你打開了」）時送原文 | 看到、查到不等於做了事，跟失敗類場景同一個檢查 |
 | E5 | `CLOUD_VISION_ENABLED = False` 等於不能看畫面 | 本機看圖已刪 |
 | E6 | `test_route_fast_coverage.py` 的命中語料 63 句變 57 句 | 移走 6 句看畫面，改在 `test_route_screen.py` 驗不命中 |
+
+### 13.5 移除本機 LLM（P5）的補充
+
+| # | 內容 | 說明 |
+|---|---|---|
+| G1 | P5 的 grep 剩兩種 `chat_reply`，不改 | `memory`／`companion` 對話軌的欄位名稱（Chat 說過的話，不是工具）；`CLOUD_SYSTEM_PROMPT` 的文字（§8.4 明訂措辭不在範圍） |
+| G2 | `python main.py --no-stt` 不再啟動任何服務 | 以前只剩本機 LLM 會啟動；現在印出雲端狀態後等 Ctrl+C |
+| G3 | 聊天室的來源標籤只分「本機規則」與「雲端」 | 原本不是 `fast` 的句子可能顯示「本機模型」，現在沒有本機模型 |
+| G4 | 刪 `bench/companion_chat.py`，新增 `bench/chat_dispatch.py` | 前者驗的是三層路由；後者跑 §8.2 的 L1～L3、L5 與轉述抽查 |
+| G5 | `bench/agent_main.py` 拿掉 `--no-cloud` | 沒有雲端時已經沒有任何模型可以實測，行為由離線的 M-nocloud 檢查 |
+| G6 | `pytest -m live` 只剩辨識伺服器的協定對照 | 本機模型的 `tests/real/test_llm_live.py` 刪除 |
+| G7 | §6「不要讓電腦睡眠」是 Fast Path 的保持清醒（`keep_awake`，既有行為），不是交給 Agent 的句子 | L2 對這一句只檢查沒有睡眠類動作 |

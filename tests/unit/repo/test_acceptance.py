@@ -137,7 +137,7 @@ def test_cloud_metrics_parsing(tmp_path):
     assert m["plan_ms"]["n"] == 4 and m["plan_ms"]["p50"] in (900.0, 1000.0) and m["errors"] == 1
     assert m["tokens"] == {"prompt": 4500, "completion": 180}
     assert m["pronoun"] == {"right": 30, "n": 30, "wrong": 0} and m["vision_ms"]["n"] == 1 and m["vision_errors"] == 1
-    assert m["misfire_without_g1"] == {"fired": 1, "n": 7}
+    assert m["negative_misfire"] == {"fired": 1, "n": 7}
     assert acceptance.cloud_metrics(tmp_path / "missing.jsonl")["plan"] == {}  # 沒跑到雲端測試：不拋例外
 
 

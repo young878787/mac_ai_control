@@ -134,8 +134,6 @@ def test_hello_carries_state_snapshot(bus):
 @pytest.mark.parametrize("statuses, ok", [
     (["ok", "ok"], True),
     (["ok", "exec_failed"], False),
-    (["llm_unavailable"], False),
-    (["llm_error"], False),
     (["skipped", "fallback"], True),
     ([], True),
 ])

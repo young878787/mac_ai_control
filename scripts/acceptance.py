@@ -1,6 +1,6 @@
 """自動驗收的量化與監控（計劃書 §14）：跑測試、整理成數字存檔，和上一次比較有沒有變差。
 
-    python scripts/acceptance.py run [--app] [--live] [--cloud] [--label 名稱]   跑離線測試（加 --app 真實 App、--live 需 LLM、--cloud 連真的雲端會產生費用），結果寫到 logs/bench/acceptance_*.json
+    python scripts/acceptance.py run [--app] [--live] [--cloud] [--label 名稱]   跑離線測試（加 --app 真實 App、--live 需語音辨識伺服器、--cloud 連真的雲端會產生費用），結果寫到 logs/bench/acceptance_*.json
     python scripts/acceptance.py report [舊.json 新.json]              比較兩次（省略＝最近兩次）；變差時結束碼 1
     python scripts/acceptance.py list                                  列出歷次結果
 
@@ -168,7 +168,7 @@ def cloud_metrics(path: Path) -> dict:
         "pronoun": {"right": pron["right"], "n": pron["n"], "wrong": pron["wrong"]} if pron else None,
         "vision_ms": dist([r["total_ms"] for r in rows if r.get("kind") == "vision"]),
         "vision_errors": sum(1 for r in rows if r.get("kind") == "vision_error"),
-        "misfire_without_g1": next(({"fired": r["fired"], "n": r["n"]} for r in rows if r.get("kind") == "misfire"), None),
+        "negative_misfire": next(({"fired": r["fired"], "n": r["n"]} for r in rows if r.get("kind") == "misfire"), None),
     }
 
 
@@ -251,8 +251,8 @@ def print_summary(result: dict) -> None:
                 print(f"   回覆品質 n={q['n']}：超過 60 字 {q['over60']}（{q['pct_over60']:.0%}）、最長 {q['max_chars']} 字、超過三句 {q['over3']}、換行 {q['newline']}、殘留簡體 {q['simplified']}")
             if cloud["pronoun"]:
                 print(f"   代名詞動作 {cloud['pronoun']['right']}/{cloud['pronoun']['n']}（錯的對象 {cloud['pronoun']['wrong']}）；看圖 p50 {cloud['vision_ms']['p50']} ms")
-            if cloud["misfire_without_g1"]:
-                print(f"   繞過 G1 時雲端誤規劃動作 {cloud['misfire_without_g1']['fired']}/{cloud['misfire_without_g1']['n']}（僅記錄）")
+            if cloud.get("negative_misfire"):
+                print(f"   否定／敘述句誤執行 {cloud['negative_misfire']['fired']}/{cloud['negative_misfire']['n']}")
     r = result.get("routing_ms") or {}
     print(f"路由耗時 p50 {r.get('p50')} ms、p95 {r.get('p95')} ms（{r.get('n')} 句）")
 
@@ -348,7 +348,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--app", action="store_true", help="加跑真實 App 測試（會佔用螢幕約 2 分鐘）")
-    r.add_argument("--live", action="store_true", help="加跑 live 測試（需 mlx_vlm.server）")
+    r.add_argument("--live", action="store_true", help="加跑 live 測試（需語音辨識伺服器已啟動）")
     r.add_argument("--cloud", action="store_true", help="加跑雲端實測（需 .env 金鑰；約 200 次請求，會產生費用）")
     r.add_argument("--label", help="標籤，放進檔名與 meta")
     p = sub.add_parser("report")

@@ -9,11 +9,11 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 HEAVY = (
-    "mac_ai.router.llm.llm_client", "mac_ai.router.llm.cloud_client", "mac_ai.router.web.search_client",
+    "mac_ai.router.llm.cloud_client", "mac_ai.router.web.search_client",
     "mac_ai.router.web.weather_client", "mac_ai.router.web.youtube_client",
     "mac_ai.router.exec.actions", "mac_ai.router.local_tools.local_actions", "mac_ai.router.pipeline", "mac_ai.router.slow_path",
     "mac_ai.router.exec.exec_context", "mac_ai.router.exec.browser_tools", "mac_ai.router.exec.system_tools", "mac_ai.router.exec.screen_tools",
-    "mac_ai.router.exec.chat_tools", "mac_ai.router.state.prefs_db", "mac_ai.router.local_tools.music_tools", "mac_ai.router.local_tools.answer_tools",
+    "mac_ai.router.state.prefs_db", "mac_ai.router.local_tools.music_tools", "mac_ai.router.local_tools.answer_tools",
     "mac_ai.router.local_tools.front_tools", "mac_ai.router.local_tools.find_tools",
     "mac_ai.db", "sqlite3", "subprocess",
 )
