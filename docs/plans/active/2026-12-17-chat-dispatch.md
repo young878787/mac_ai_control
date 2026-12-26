@@ -1,7 +1,7 @@
 # 移除本機 LLM：Fast Path → Chat → Agent 單一路線
 
 - 日期：2026-12-17
-- 狀態：**方向已定（2026-12-17，見 §10），等使用者確認 §10 的 C1～C2 後從 P0 開工**
+- 狀態：**全部決定（2026-12-17，Q1～Q9、C1～C2，見 §10）；使用者指示先不實作，等開工指示再從 P0 開始**
 - 分支：`refactor/chat-dispatch`，每階段驗證 → commit → push，結尾開 PR
 - 參考：[docs/example/agent拷貝.md](../../example/agent拷貝.md)（解耦式 Agent 編排器）
 - 會推翻或修改的決定（結案時寫成 ADR 0042，見 §12）：
@@ -104,7 +104,7 @@ flowchart TD
 - 沿用 `chat_lane("reply", …, launched=True)`，也就是現在 `chat_agent` 線用的組合。不新增場景，`CHAT_SYSTEM_PROMPT` 原文不改。
 - 加上 `check_claims=True`：Agent 還沒做，Chat 不能說已經做好（現在 G1 用的同一個安全網）。
 - 承諾照舊交給 `TaskManager.attach_promise`：Chat 說「我去開」而 Agent 沒做 → unmet 旁白。
-- Chat 失敗（沒有雲端以外的 CloudError、`length`、空字串）：前景回固定句（`NO_CLOUD_REPLY`），Agent **照樣啟動**，只是 user 訊息沒有 Chat 的回話。這兩點是假設，見 C2。
+- Chat 失敗（沒有雲端以外的 CloudError、`length`、空字串）：前景回固定句（`NO_CLOUD_REPLY`），Agent **照樣啟動**，只是 user 訊息沒有 Chat 的回話（行為由 F8 鎖住）。
 
 ### 4.2 Agent 的輸入：原句＋Chat 的回話
 
@@ -123,14 +123,14 @@ flowchart TD
 
 | 入口 | origin | 說明 |
 |---|---|---|
-| slow 段 | `chat` | 等於現在的 `chat_agent`：排出步驟前看板不顯示、空計畫安靜結束、看不到電源工具（C1） |
+| slow 段 | `chat` | 等於現在的 `chat_agent`：排出步驟前看板不顯示、空計畫安靜結束、看不到電源工具（C1 已定：睡眠／鎖定只靠 Fast Path 規則） |
 | `local_miss`（找檔案 0 筆、前景不是瀏覽器） | `agent` | 等於現在的 opening：看板立刻顯示，空計畫回「找不到」。前景一樣先呼叫 Chat |
 
 ### 4.4 看畫面與查證結果交給 Chat（旁白規則 7）
 
 - 最後一步是 `read_screen`／`web_answer` 時，結果當成事實傳給 `narration_text`（result 場景），由 Chat 轉述。
 - Chat 失敗、`length`、有完成宣稱 → 退回直接送原文（等於現在的行為）。
-- 人設限制一句 70 字，長的畫面內容或查證答案會被壓縮，見 C2。
+- 人設限制一句 70 字，長的畫面內容或查證答案會被壓縮；C2 已定：只送 Chat 的轉述，不另外顯示原文。
 - 「找不到」（`local_miss`）維持固定句直接送。
 
 ### 4.5 仍保留的規則
@@ -279,7 +279,7 @@ flowchart TD
 | 每句都啟動 Agent，雲端費用增加（閒聊、否定句也多一次規劃） | 跟現在的 `chat_agent` 線相同；L3 記錄呼叫次數 |
 | 動作句、看畫面明顯變慢 | L5 清單＋補 Fast Path 規則 |
 | 沒有雲端時能力大幅下降 | 使用者 2026-12-17 接受 |
-| 轉述把長結果壓到 70 字，資訊不見 | C2 |
+| 轉述把長結果壓到 70 字，資訊不見 | C2 已定只送轉述；L1、L2 抽查轉述內容，資訊明顯不見就回報 |
 | 大量改寫測試時誤刪保護 | §11 逐檔分類；R1 凍結 Fast Path 預期值 |
 
 假設：
@@ -304,13 +304,8 @@ flowchart TD
 | Q7 | §8.2 的門檻照草案 |
 | Q8 | 開分支 `refactor/chat-dispatch` 實作，每階段 push，結尾開 PR |
 | Q9 | README 拿掉 `mlx-vlm` 安裝說明，`.venv` 不動 |
-
-**待確認（開工前）**
-
-| # | 問題 | 預設（不回覆就照這個做） |
-|---|---|---|
-| C1 | slow 段的任務用 `origin="chat"`，看不到電源工具（睡眠、鎖定）。Fast Path 沒命中的睡眠／鎖定說法就做不到 | 照預設：電源只靠 Fast Path 的規則，比較安全。另一個選項是開放給 Agent |
-| C2 | 看畫面、查證結果交給 Chat 轉述會壓到 70 字內 | 照預設：只送 Chat 的轉述，失敗才送原文。另一個選項是轉述加原文一起顯示 |
+| C1 | slow 段的任務用 `origin="chat"`，看不到電源工具；睡眠、鎖定只靠 Fast Path 的規則（Fast Path 沒命中的說法做不到） |
+| C2 | 看畫面、查證結果只送 Chat 的轉述（70 字內），Chat 失敗才送原文 |
 
 ---
 
