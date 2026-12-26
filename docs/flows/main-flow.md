@@ -92,7 +92,7 @@ flowchart TD
 3. 逐子句跑 `FastPathMatcher.match`。這是純比對：不執行、不讀前景、不碰網路或 LLM。順序：
    - 「讓電腦睡眠」固定句 → `canonicalize_clause`（去填充詞與句首應聲〔好、那、OK、對，只在後面接幫我／麻煩／請／可以時〕、「把 X 打開」「把 X 開起來」「叫 X 出來」改成「打開 X」）
    - → `_r_negated_command`（窄的否定即指令，依序比對 `_NEG_COMMANDS` 表；含「不要再放這首」、「聲音不要那麼大」→ `volume_step`、防止睡眠「別讓電腦睡眠（時長）」「電腦先不要睡」與結束「電腦可以睡了」→ 本機工具 `keep_awake`）→ `negation_blocked`（否定／敘述，含「不／沒＋動作動詞」「甭」「免了」；先排除假觸發詞〔別的、特別、有沒有…〕；`_narrative_exempt` 例外）→ None
-   - → `_read_screen_re` →「我最常聽什麼」（含「什麼」，所以在問句守門之前，只收這幾句）→ `classify_query(stage="lead")`（「我住 X」、天氣、會變的事實、查／搜尋＋問句或名詞、明說網路；只豁免問句這一關，要在 `negation_blocked` 之後；[0021](../decisions/0021-weather-answer.md)、[0023](../decisions/0023-query-routing.md)、[0024](../decisions/0024-home-city-and-answer-timeout.md)，見 G、I）→ `_route_query` → `_QUESTION_RE`（是問句 → 只有客氣請求〔可以／能不能／可不可以／能＋幫我／把…＋嗎〕去掉頭尾後再跑一次 `match()`，[0036](../decisions/0036-fastpath-coverage.md)；其餘 → None）
+   - →「我最常聽什麼」（含「什麼」，所以在問句守門之前，只收這幾句）→ `classify_query(stage="lead")`（「我住 X」、天氣、會變的事實、查／搜尋＋問句或名詞、明說網路；只豁免問句這一關，要在 `negation_blocked` 之後；[0021](../decisions/0021-weather-answer.md)、[0023](../decisions/0023-query-routing.md)、[0024](../decisions/0024-home-city-and-answer-timeout.md)，見 G、I）→ `_route_query` → `_QUESTION_RE`（是問句 → 只有客氣請求〔可以／能不能／可不可以／能＋幫我／把…＋嗎〕去掉頭尾後再跑一次 `match()`，[0036](../decisions/0036-fastpath-coverage.md)；其餘 → None）
    - → `_r_front`（「播放」「暫停」「下一首」這類整句說法先比對）→ `_r_music_feedback`（換一首、我喜歡這首）→ `_r_music`（點歌，比對**原句**，不是 canonicalize 後的）→ `_r_tab` → `_r_project` → `_r_volume`（絕對值與相對的 `volume_step`）→ `_r_mute` → `_r_brightness` → `_r_dark` → `_r_lock`
    - → `_r_find`（`classify_query(stage="find")`）→ `_r_pick` → `_r_site` → `_r_app` → `_r_front_degree`（第一個命中的規則勝出）
    - 例外：有進行中的任務（`runner.tm.active()`，`origin="chat"` 的要排出步驟後才算）、整句只有一個子句、而且 `query_intent.task_intent` 認得是好了沒／算了 → 不跑 `match()`，成一個 task 步驟（任務控制，見下面 4）。
@@ -113,7 +113,7 @@ flowchart TD
    - `step["status"] = _step_status`：`ctx.status` 優先，再看結果字串前綴（❌⚠️ → exec_failed、⏭️ → skipped）。
    - fast 步驟成功、沒有轉交、而且有分類結果 → `record_explicit_search`（明說範圍的找／搜尋記一筆統計，見 I）。
 5. `memory.STORE.add`（原句、工具與成敗、回覆；只有 Fast 命中、沒有回話的句子也記；最多 `MEMORY_TURNS`（25 輪），程式執行期間一直保留）；這一句有 `chat_reply` 以外的操作時再 `memory.STORE.add_action`（工具歷程軌道，`origin="fast"`；`fact_summary` 用 `agent.describe` 的事實句，給 Chat 看）→ 回傳 `{stages, steps, replies, total_ms}`，有 expand 才帶。
-6. `expand_reason`（聊天室主動展開，只看這一句的 ctx）：`read_screen` 成功 → screen；`ctx.ai_reply`（被採用的雲端文字）→ chat；動作數（`ctx.calls` 不含 `chat_reply`）≥ `EXPAND_MIN_ACTIONS`，或回覆總字數 > `EXPAND_REPLY_CHARS` → complex；都不是就沒有 expand。
+6. `expand_reason`（聊天室主動展開，只看這一句的 ctx）：`ctx.ai_reply`（被採用的雲端文字）→ chat；動作數（`ctx.calls` 不含 `chat_reply`）≥ `EXPAND_MIN_ACTIONS`，或回覆總字數 > `EXPAND_REPLY_CHARS` → complex；都不是就沒有 expand。
 
 ## E. 執行
 
@@ -125,7 +125,7 @@ flowchart TD
 - `web_search_or_open_url`／`browser_tab`／`open_project`／`read_screen`：前置失敗就 ⏭️ 略過；對象依序是明說 → 同句剛開 → 前景 → 預設。
 - `LOCAL_TOOLS`（`open_folder`、`find_file`、`federated_search`、`pick_choice`、`context_search`、`front_action`、`play_media`、`music_replace`、`music_feedback`、`music_top`、`get_weather`、`remember_home`、`web_answer`、`open_source`、`volume_step`、`keep_awake`）→ 依功能在 `find_tools`、`front_tools`、`music_tools`、`answer_tools`、`system_tools`（由 `local_actions` 登錄）。
 - `front_action` → `native.py`（視窗、選單、按鈕、App 指令；最後才送按鍵，送前重讀前景 pid）。
-- `read_screen` → `screencapture`；背景 Agent 規劃或補的 `read_screen` 在 `CLOUD_VISION_ENABLED` 時看圖走雲端；Fast Path 的用本機 VL。
+- `read_screen` → `screencapture`，看圖走雲端；只有背景 Agent 會呼叫（規劃或補的），Fast Path 不接看畫面的說法。沒有雲端或 `CLOUD_VISION_ENABLED` 關閉時不截圖，回 ❌。
 
 結果 → result 事件 →（`--ui`）`ui_bus` WebSocket :8766 → `desktop/main/`（`bus.js` 是唯一持有連線與 token 的地方）：
 
@@ -220,7 +220,7 @@ flowchart TD
     Brave -- "失敗／逾時／沒有結果" --> Fallback["⚠️ 開 Google 搜尋頁"]
     Brave -- "摘錄" --> Answer[["第二次雲端呼叫（不帶工具）：依摘錄回答 1～2 句"]]
     Answer -- "失敗／逾時／查不到／被 max_tokens 截斷" --> Fallback
-    Answer -- "答案" --> Reply["✅ 答案＋要打開來源嗎？<br/>前景放 ctx.replies；背景任務由旁白直接送"]
+    Answer -- "答案" --> Reply["✅ 答案＋要打開來源嗎？<br/>前景放 ctx.replies；背景任務由旁白轉述"]
     Reply --> Sources[("sources.STORE：第一筆網址")]
     Sources -.-> Next{"下一句"}
     Next -- "單一子句且是「好／要／打開來源」，60 秒內" --> OpenSource["open_source：開第一筆來源（不呼叫任何模型）"]

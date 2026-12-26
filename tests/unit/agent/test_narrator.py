@@ -142,14 +142,15 @@ def test_n5_scene_gets_the_last_narration_of_the_task():
     assert rig.spoken[1][2]["last_narration"] == "哼，好了啦" and t.last_narration == "哼，好了啦"
 
 
-# ---------- N6：工具結果直接送 ----------
-def test_n6_tool_reply_is_sent_without_chat():
-    rig = Rig()
+# ---------- N6：工具結果交給 Chat 轉述（失敗送原文）；找不到直接送 ----------
+@pytest.mark.parametrize("relay, sent", [("哼，這季有好幾部", "哼，這季有好幾部"), (None, "這季新番有：…")])
+def test_n6_tool_reply_is_relayed_and_falls_back_to_the_original(relay, sent):
+    rig = Rig(reply=relay)
     t = rig.task()
     t.extra["reply"] = "這季新番有：…"
     rig.tm.transition(t, "succeeded", fact="查到資料了")
     rig.at(0)
-    assert rig.spoken == [] and rig.sent[0]["text"] == "這季新番有：…" and rig.scenes == ["result"]
+    assert rig.spoken[0][2]["fact"] == "這季新番有：…" and rig.sent[0]["text"] == sent and rig.scenes == ["result"]
 
 
 def test_local_miss_empty_sends_the_fixed_reply():

@@ -251,7 +251,7 @@ def choices_test(bus: UiBus, received: list, capture_dir: Path) -> bool:
 
 LONG_REPLY = "今天台北多雲，氣溫約 24 度，晚上可能有短暫陣雨，出門記得帶傘。" * 8  # 約 270 字：泡泡放不下、聊天室要完整顯示
 EXPAND_RESULTS = [
-    {"type": "result", "command": "看一下畫面", "ok": True, "total_ms": 1500.0, "expand": "screen", "replies": [LONG_REPLY],
+    {"type": "result", "command": "看一下畫面", "ok": True, "total_ms": 1500.0, "expand": "chat", "replies": [LONG_REPLY],
      "steps": [{"kind": "slow", "text": "看一下畫面", "status": "ok", "route": "cloud", "ms": 1400.0, "logs": ["✅ 畫面內容（雲端）：" + LONG_REPLY]}]},
     {"type": "result", "command": "講個笑話", "ok": True, "total_ms": 900.0, "expand": "chat", "replies": ["為什麼程式設計師都分不清萬聖節和聖誕節？因為 Oct 31 == Dec 25。"],
      "steps": [{"kind": "slow", "text": "講個笑話", "status": "ok", "route": "cloud", "ms": 880.0, "logs": ["☁️ AI 回覆：..."]}]},

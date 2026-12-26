@@ -37,10 +37,8 @@ def _step_status(ctx: ExecContext) -> str:
 
 
 def expand_reason(ctx: ExecContext) -> Optional[str]:
-    """這一句要不要讓聊天室主動展開（result 事件的 expand）：screen 看畫面成功 → chat 模型寫了回覆 → complex 動作數或回覆字數過門檻；
+    """這一句要不要讓聊天室主動展開（result 事件的 expand）：chat 模型寫了回覆 → complex 動作數或回覆字數過門檻；
     都不是回傳 None（事件不帶這個欄位）。只看這一句的 ctx，不讀前景、不碰網路。chat_reply 是回覆不是動作，不算進動作數"""
-    if any(name == "read_screen" and ok for name, _, ok in ctx.calls):
-        return "screen"
     if ctx.ai_reply:
         return "chat"
     if sum(1 for name, _, _ in ctx.calls if name != "chat_reply") >= config.EXPAND_MIN_ACTIONS:

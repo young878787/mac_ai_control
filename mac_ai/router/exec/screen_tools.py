@@ -1,4 +1,4 @@
-"""讀畫面（read_screen）：等網頁載入 → 截圖 → 縮圖 → 本機 VL 或雲端辨識。"""
+"""讀畫面（read_screen）：等網頁載入 → 截圖 → 縮圖 → 雲端看圖。只有背景 Agent 會呼叫（ADR 0042）。"""
 import base64
 import json
 import re
@@ -9,12 +9,10 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 from mac_ai import config
-from mac_ai.config import CLOUD_IMAGE_MAX_BYTES, VISION_TIMEOUT_S
+from mac_ai.config import CLOUD_IMAGE_MAX_BYTES
 from mac_ai.router.llm import cloud_client
 from mac_ai.router.exec.browser_tools import TAB_BROWSERS
 from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S, POLL_TIMEOUT_S, ExecContext
-from mac_ai.router.llm.llm_client import LLMError, LLMUnavailable, _llm
-from mac_ai.router.text.normalize import to_traditional
 from mac_ai.router.macos.proc import _run
 
 
@@ -33,15 +31,7 @@ _FRONT_BROWSER_WINDOW_SCRIPT = (
     " && w.kCGWindowBounds.Width > 300 && w.kCGWindowBounds.Height > 200);"
     'w ? [w.kCGWindowNumber, w.kCGWindowOwnerName, (w.kCGWindowName || "").replace(/\\s+/g, " ")].join("\\t") : ""'
 )
-# 條列指示放在使用者訊息：實測只放 system 時 VL 模型不再條列、漏掉數字
-SCREEN_QUESTION = "這個畫面在顯示什麼？用繁體中文條列重點，最多 5 點。"
-SCREEN_SYSTEM_PROMPT = (
-    "# 角色\n"
-    "螢幕截圖辨識助手。\n"
-    "\n"
-    "# 規則\n"
-    "- 只描述畫面上看得到的內容，不推測、不編造。"
-)
+SCREEN_QUESTION = "這個畫面在顯示什麼？用繁體中文條列重點，最多 5 點。"  # 沒有使用者原句時的問題
 
 
 def _wait_for_page(ctx: ExecContext) -> None:
@@ -80,9 +70,11 @@ def _front_browser_window(browser: Optional[str]) -> Optional[Tuple[str, str, st
 
 
 def read_screen(ctx: Optional[ExecContext] = None) -> str:
-    """截圖 → sips 縮到 1280 → 送 VL 模型辨識；辨識結果寫入 ctx.replies。暫存檔一律刪除。
+    """截圖 → sips 縮到 1280 → 送雲端看圖；結果寫入 ctx.replies。暫存檔一律刪除。沒有雲端（或 CLOUD_VISION_ENABLED 關閉）不截圖，回 ❌。
     語句提到頁面／網頁時只截前景瀏覽器視窗（找不到或截失敗就退回整個主螢幕）；結果會註明截的是什麼"""
     ctx = ctx or ExecContext()
+    if not (config.CLOUD_VISION_ENABLED and cloud_client.available()):
+        return "❌ 沒有雲端 AI，看不了畫面"
     step = ctx.step if ctx.step is not None else {}
     t = time.perf_counter()
     _wait_for_page(ctx)
@@ -115,42 +107,15 @@ def read_screen(ctx: Optional[ExecContext] = None) -> str:
         step["resize_ms"] = (time.perf_counter() - t) * 1000
         if not ok or not small.exists():
             return f"❌ 縮圖失敗（{err}）"
-        if step.get("route") == "cloud" and config.CLOUD_VISION_ENABLED and cloud_client.available():
-            res = _cloud_read_screen(ctx, step, small, tmp, target)
-            if res is not None:
-                return res
-        data_uri = "data:image/png;base64," + base64.b64encode(small.read_bytes()).decode()
-        messages = [
-            {"role": "system", "content": SCREEN_SYSTEM_PROMPT},
-            {"role": "user", "content": [
-                {"type": "image_url", "image_url": {"url": data_uri}},
-                {"type": "text", "text": SCREEN_QUESTION},
-            ]},
-        ]
-        meta: dict = {}
-        t = time.perf_counter()
-        try:
-            message = _llm(messages, timeout=VISION_TIMEOUT_S, tools=False, max_tokens=256, meta=meta)
-        except LLMError as e:
-            ctx.status = "llm_unavailable" if isinstance(e, LLMUnavailable) else "llm_error"
-            return f"❌ AI 無法辨識畫面（{e}）"
-        finally:
-            step["vl_ms"] = (time.perf_counter() - t) * 1000
-            step["vl"] = meta
-        text = to_traditional((message.get("content") or "").strip())
-        if not text:
-            return "❌ 畫面辨識沒有輸出內容"
-        ctx.replies.append(text)
-        return f"✅ 畫面內容（{target}）：{text}"
+        return _describe(ctx, step, small, tmp, target)
     except OSError as e:
         return f"❌ 讀取截圖失敗（{e}）"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _cloud_read_screen(ctx: ExecContext, step: dict, small: Path, tmp: Path, target: str) -> Optional[str]:
-    """雲端看畫面（計畫 §6.4）：縮好的 PNG 轉 JPEG（sips 不能寫 WebP，實測）送雲端，問題用使用者原句。
-    太大或雲端失敗回傳 None，呼叫端改用本機 VL。只記大小與耗時，不記圖片"""
+def _describe(ctx: ExecContext, step: dict, small: Path, tmp: Path, target: str) -> str:
+    """縮好的 PNG 轉 JPEG（sips 不能寫 WebP，實測）送雲端，問題用使用者原句；太大、雲端失敗、沒有文字都回 ❌。只記大小與耗時，不記圖片"""
     jpg = tmp / "screen.jpg"
     for quality in (80, 60):
         ok, _ = _run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality), str(small), "--out", str(jpg)], EXTERNAL_TIMEOUT_S)
@@ -159,7 +124,7 @@ def _cloud_read_screen(ctx: ExecContext, step: dict, small: Path, tmp: Path, tar
         if 0 < size <= CLOUD_IMAGE_MAX_BYTES:
             break
     else:
-        return None
+        return "❌ 截圖太大或轉檔失敗，沒有送出"
     meta: dict = {}
     messages = [
         {"role": "system", "content": cloud_client.CLOUD_VISION_SYSTEM_PROMPT},
@@ -171,12 +136,11 @@ def _cloud_read_screen(ctx: ExecContext, step: dict, small: Path, tmp: Path, tar
     try:
         message = cloud_client.chat(messages, meta=meta)
     except cloud_client.CloudError as e:
-        print(f"☁️ 雲端看畫面失敗（{e}），改用本機")
-        return None
+        return f"❌ 雲端無法辨識畫面（{e}）"
     finally:
         step["vision_cloud"] = meta
     text = message.get("content") or ""
     if not text:
-        return None
+        return "❌ 畫面辨識沒有輸出內容"
     ctx.replies.append(text)
-    return f"✅ 畫面內容（{target}，雲端）：{text}"
+    return f"✅ 畫面內容（{target}）：{text}"

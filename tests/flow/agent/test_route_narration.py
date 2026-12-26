@@ -40,11 +40,12 @@ def _scenes(script):
     return [next(k for k, v in companion.SCENES.items() if v.split("{")[0] in b["messages"][1]["content"]) for b in script.bodies["chat"]]
 
 
-def test_s4_read_screen_result_is_sent_as_is_without_chat(cloud, ran, runner):
-    cloud.reply = script = Script(agent=[[tc("read_screen")]], chat=["本座瞄一眼"])
+def test_s4_read_screen_result_is_relayed_by_chat(cloud, ran, runner):
+    cloud.reply = script = Script(agent=[[tc("read_screen")]], chat=["本座瞄一眼", "哼，一隻貓睡死了"])
     r.process_voice_command(BRIGHT)
-    assert runner.finish() == ["畫面上是一隻在睡覺的貓"]
-    assert _scenes(script) == ["reply"] and len(script.bodies["agent"]) == 2  # 停在資訊採集：帶結果重新規劃一次（空）→ 收工
+    assert runner.finish() == ["哼，一隻貓睡死了"]
+    assert "畫面上是一隻在睡覺的貓" in script.bodies["chat"][1]["messages"][1]["content"]  # 看到的內容是轉述的事實
+    assert _scenes(script) == ["reply", "result"] and len(script.bodies["agent"]) == 2  # 停在資訊採集：帶結果重新規劃一次（空）→ 收工
 
 
 def test_s5_empty_plan_after_the_reply_is_silent(cloud, ran, runner):

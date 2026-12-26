@@ -39,7 +39,7 @@ CLOUD_REASONING_EFFORT = "low"  # 底層 Qwen 的思考深度；low 實測推理
 CLOUD_USER_AGENT = "mac-ai-control/1.0"  # 端點前有 Cloudflare：Python-urllib 預設 UA 會被擋（實測 403 error code 1010）
 CLOUD_NO_CACHE = False  # True＝請求帶 cache:{no-cache:true} 繞過 LiteLLM 的回應快取。proxy 對相同請求逐字回傳同一份答案（實測重複請求 1323→426→400 ms、內容完全相同），
 # 日常使用維持快取（快）；實測／A-B 比較一定要開，否則重複執行不是獨立樣本。header 的 Cache-Control 無效，要放 body
-CLOUD_VISION_ENABLED = True  # 雲端規劃的看畫面請求，截圖送雲端辨識（使用者 2026-11-15 同意）；失敗退回本機 VL
+CLOUD_VISION_ENABLED = True  # 看畫面的截圖送雲端辨識（使用者 2026-11-15 同意）；關閉就不能看畫面
 CLOUD_IMAGE_MAX_BYTES = 250_000  # 送雲端的截圖上限：JPEG 品質 80 超過就改 60（實測整個螢幕縮到 1280、品質 80 約 311 KB）
 # --- 背景 Agent（計畫 docs/plans/active/v1_0_chat_agent.md §3）：一次規劃、照計畫執行，不說話
 AGENT_REASONING_EFFORT = "high"  # 規劃的思考深度。端點只收 xhigh／high／low／off（medium 會 HTTP 400）；R0 後使用者 2026-12-11 定 high

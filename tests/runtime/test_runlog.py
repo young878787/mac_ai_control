@@ -232,5 +232,5 @@ def test_log_view_limits_rows_and_handles_empty_dir(tmp_path, capsys):
 def test_command_record_keeps_expand_only_when_present():
     base = {"command": "x", "ok": True, "total_ms": 1.0, "replies": []}
     outcome = {"stages": {}, "replies": [], "total_ms": 1.0, "steps": []}
-    assert command_record({**base, "expand": "screen"}, outcome)["expand"] == "screen"
+    assert command_record({**base, "expand": "chat"}, outcome)["expand"] == "chat"
     assert "expand" not in command_record(base, outcome)

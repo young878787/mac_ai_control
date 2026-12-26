@@ -382,13 +382,14 @@ def _fallback(fallback: Union[str, Callable[[], str]], ctx: ExecContext) -> List
 
 
 def narration_text(scene: str, tasks: Sequence[agent.Task], board: Sequence[dict] = (), **kw) -> Optional[str]:
-    """旁白的 Chat（narrator 的 speak，計畫 §5）：失敗回 None（CloudError、length、空字串、CLAIM_SCENES 的完成宣稱、
+    """旁白的 Chat（narrator 的 speak，計畫 §5）：失敗回 None（CloudError、length、空字串、CLAIM_SCENES 與轉述工具結果時的完成宣稱、
     終態場景承諾的動作不在任務的 calls 裡）。旁白不寫進任何記憶軌道"""
     user = companion.build_user_message(scene, chat_turns=memory.STORE.chat_turns(), actions=memory.STORE.action_history(), board=board,
                                         mood=COMPANION_MOOD, **kw)
     step: dict = {}
     text = _chat_text(user, step)
-    if text is None or (scene in CLAIM_SCENES and claims_done(text)):
+    relay = scene == "result" and any(t.extra.get("reply") for t in tasks)  # 轉述看到、查到的內容：沒有動手做什麼
+    if text is None or ((relay or scene in CLAIM_SCENES) and claims_done(text)):
         return None
     promised = promised_tools(text)
     if promised and scene in ("result", "failure", "empty", "unmet", "merged"):
@@ -485,7 +486,7 @@ def agent_fallback(info: dict) -> List[Tuple[str, dict]]:
 
 def agent_execute(ctx: ExecContext, name: str, args: dict) -> Tuple[bool, str]:
     """EXECUTING 的一步（任務自己的 ExecContext）：Agent 的工具名稱換成本機名稱再 run_tool；以 _FAIL_PREFIXES 判斷成敗。
-    回傳的文字＝這一步產生的回覆（read_screen、web_answer 的結果本身就是回覆），沒有就是結果字串"""
+    回傳的文字＝這一步產生的回覆（read_screen、web_answer：旁白轉述的內容），沒有就是結果字串"""
     before = len(ctx.replies)
     res = run_tool(cloud_client.CLOUD_TOOL_TARGETS.get(name, name), args, ctx)
     reply = " ".join(ctx.replies[before:]).strip()

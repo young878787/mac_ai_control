@@ -1,6 +1,6 @@
 """長尾問題整條路由（Brave 搜尋與雲端皆為假）：沒有金鑰＝現況、工具只在兩把金鑰都有時才給、回答與退回、摘錄碰不到工具、
 查與開由原句決定（沒明說開就背景查、明說開才開網頁）、「要打開來源嗎？」追問、金鑰與摘錄不外洩。
-背景路徑：開場的 Agent 任務規劃出 web_answer，執行時第二次雲端呼叫（CLOUD_SYSTEM_PROMPT、不帶工具）回答，答案由旁白直接送。
+背景路徑：開場的 Agent 任務規劃出 web_answer，執行時第二次雲端呼叫（CLOUD_SYSTEM_PROMPT、不帶工具）回答，答案當成事實交給旁白的 Chat 轉述（ADR 0042）。
 計畫 docs/plans/completed/2026-11-21-web-answer.md §4.3、§4.4、§7.1 A6～A9；背景 Agent 見 docs/plans/active/v1_0_chat_agent.md §2.1、§3。"""
 import json
 import urllib.error
@@ -23,13 +23,14 @@ from support.fakes.web import FakeBrave, brave, load  # noqa: F401
 
 ASK = "誰發明了電話"  # 交給背景 Agent 規劃的問句（origin=chat）：Fast Path 未命中、守門不擋、不是會變的事實（「周杰倫是誰」這類由 Fast Path 直接查證，見 test_route_verify.py）
 ANSWER = "周杰倫是臺灣華語流行音樂創作歌手。"
+RELAY = "哼，周杰倫是唱歌的啦"  # 旁白的 Chat 轉述
 FIRST_URL = "https://zh.wikipedia.org/wiki/%E5%91%A8%E6%9D%B0%E5%80%AB"
 SEARCH_PAGE = "https://www.google.com/search?q="
 
 
 def scripted(plan, answer=None):
-    """背景 Agent 的第一份規劃回 plan；web_answer 的回答那次（CLOUD_SYSTEM_PROMPT、不帶工具）回 answer（預設 ANSWER）。前景 Chat 用 Script 的預設"""
-    return Script(agent=[plan], answer=[ANSWER if answer is None else answer])
+    """背景 Agent 的第一份規劃回 plan；web_answer 的回答那次（CLOUD_SYSTEM_PROMPT、不帶工具）回 answer（預設 ANSWER）；Chat 依序是前景回話、轉述"""
+    return Script(agent=[plan], chat=["本座看看", RELAY], answer=[ANSWER if answer is None else answer])
 
 
 def web_plan(query="周杰倫"):
@@ -141,7 +142,8 @@ def test_answer_flow(web, brave, sh, runner):
     (step,) = out["steps"]
     texts = runner.finish()
     task = only_task(runner)
-    assert texts == [f"{ANSWER} 要打開來源嗎？"] and task.state == "succeeded" and task.extra["reply"] == texts[0]  # 答案由旁白直接送
+    assert texts == [RELAY] and task.state == "succeeded" and task.extra["reply"] == f"{ANSWER} 要打開來源嗎？"
+    assert ANSWER in web.reply.bodies["chat"][-1]["messages"][1]["content"]  # 答案是轉述那次的事實
     assert step["route"] == "agent" and step["kind"] == "slow"
     assert task.calls == [("web_answer", {"query": "周杰倫"}, True)] and task.extra["ctx"].results == [f"✅ {ANSWER}"]
     assert opened(sh) == [] and [c["query"] for c in brave.calls] == ["周杰倫"]
@@ -170,7 +172,7 @@ def test_model_content_alongside_the_tool_is_not_shown(web, brave, sh, runner):
     web.reply = scripted({"content": "我來查一下喔！", "tool_calls": [tc("web_answer", {"query": "周杰倫"})]})
     say(ASK)
     texts = runner.finish()
-    assert texts == [f"{ANSWER} 要打開來源嗎？"] and not any("我來查" in t for t in texts)  # 規劃的文字丟棄，只有旁白送出的答案
+    assert texts == [RELAY]  # 規劃的文字丟棄，只有旁白的轉述
 
 
 def test_answer_is_remembered_but_snippets_and_urls_are_not(web, brave, sh, runner):
@@ -189,7 +191,7 @@ def test_both_calls_use_the_safety_timeout(web, brave, sh, monkeypatch, runner):
     monkeypatch.setattr(cloud_client, "_post", lambda url, key, body, timeout: (seen.append(timeout), real(url, key, body, timeout))[1])
     say(ASK)
     runner.finish()
-    assert len(seen) == 4 and set(seen) == {config.CLOUD_SAFETY_TIMEOUT_S}  # 前景 Chat、規劃、回答、回答後的重新規劃都只有保險逾時，長度由 token 上限控制（ADR 0037）
+    assert len(seen) == 5 and set(seen) == {config.CLOUD_SAFETY_TIMEOUT_S}  # 前景 Chat、規劃、回答、回答後的重新規劃、轉述都只有保險逾時，長度由 token 上限控制（ADR 0037）
 
 
 def test_answer_call_has_a_large_token_cap_and_keeps_the_cloud_reasoning_effort(web, brave, sh, runner):
@@ -324,7 +326,7 @@ def test_injected_snippets_and_even_a_hijacked_answer_call_cannot_run_any_tool(w
     (call,) = answering(web)
     assert "tools" not in call and INJECTION in call["messages"][1]["content"]  # 摘錄只是資料
     assert [c for c in sh if c and c[0] in ("osascript", "open", "pmset")] == []
-    assert texts == [f"{ANSWER} 要打開來源嗎？"] and [n for n, _, _ in only_task(runner).calls] == ["web_answer"]
+    assert texts == [RELAY] and [n for n, _, _ in only_task(runner).calls] == ["web_answer"]
 
 
 def test_answer_call_never_executes_tool_calls_even_when_the_content_is_empty(web, brave, sh, runner):
@@ -353,7 +355,7 @@ def test_no_open_word_turns_the_search_page_into_a_background_answer(web, brave,
     web.reply = scripted({"tool_calls": [tc("web_search_or_open_url", {"query": "周杰倫"})]})
     say(text)
     texts = runner.finish()
-    assert len(brave.calls) == 1 and opened(sh) == [] and texts == [f"{ANSWER} 要打開來源嗎？"]
+    assert len(brave.calls) == 1 and opened(sh) == [] and texts == [RELAY]
     assert any(r.startswith("[Agent 導向] 沒說開，改背景查") for r in only_task(runner).extra["reroutes"])
 
 
@@ -373,7 +375,7 @@ def test_search_tools_become_web_answer_when_the_sentence_has_no_open_word(web, 
     say(text)
     texts = runner.finish()
     task = only_task(runner)
-    assert len(brave.calls) == 1 and opened(sh) == [] and texts == [f"{ANSWER} 要打開來源嗎？"]
+    assert len(brave.calls) == 1 and opened(sh) == [] and texts == [RELAY]
     assert any(r.startswith(f"[Agent 導向] 沒說開，改背景查：{tool}") for r in task.extra["reroutes"])
 
 

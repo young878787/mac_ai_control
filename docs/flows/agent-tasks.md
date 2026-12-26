@@ -75,9 +75,9 @@ flowchart TD
     Mem[("memory.STORE.add_action<br/>終態寫進工具歷程軌道")]
     Queue[("narrator.Narrator 佇列")]
     Gate{"narrator.TalkerGate<br/>前景正在講？"}
-    Direct{"最後一步是 read_screen／web_answer？"}
+    Direct{"本機搜尋的「找不到」？"}
     Chat[["slow_path.narration_text<br/>雲端 Chat（不帶工具）"]]
-    Fixed["⚠️ 固定文字<br/>narrator.FIXED_OK／FIXED_FAIL"]
+    Fixed["⚠️ 工具結果的原文或固定文字<br/>narrator.FIXED_OK／FIXED_FAIL"]
     Send["✅ narration 事件"]
     Trans --> Board
     Board --> Promise
@@ -99,5 +99,5 @@ flowchart TD
 4. memory：終態（succeeded／failed／cancelled）寫進工具歷程軌道（`origin="task"`），Agent 與 Chat 下一次都看得到；旁白不寫進任何記憶軌道。
 5. narrate：門檻（progress 的 salience ≥ 0.5；每個任務 progress／slow／終態各一則）、節流 `NARRATE_TASK_GAP_S`（8 秒，含前景的回話；終態不等）、同一個任務一輪最多一則進度類、不同任務 `NARRATE_MERGE_S`（1.5 秒）內的合成一則 merged。
 6. 講之前看 `narrator.TalkerGate`：前景正在講就等；progress 等超過 `NARRATE_TTL_S`（3 秒）丟掉，slow、終態、unmet 不過期。
-7. `read_screen`／`web_answer` 是任務最後一步時，結果本身就是回覆，直接送；後面還做了別的動作就走 Chat。「找不到」（`local_miss`）直接送。
+7. `read_screen`／`web_answer` 是任務最後一步時，工具結果當成事實交給 Chat 轉述（result 場景，自己一則、不合併；70 字內，不另外顯示原文）；轉述失敗或有完成宣稱就送原文。後面還做了別的動作，事實就是做過的事。「找不到」（`local_miss`）直接送，不經過 Chat。
 8. 其餘呼叫 `slow_path.narration_text`（場景句＋看板＋事實）；Chat 失敗、`length`、有完成宣稱（失敗類場景）或承諾的動作不在任務的 calls 裡 → 終態送固定文字，進度類不送。

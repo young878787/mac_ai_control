@@ -286,7 +286,7 @@ test('快捷泡泡：滑鼠停在上面不收，移開後重新計時；closeQui
 
 // ---------- 聊天室主動展開 ----------
 test('result 帶 expand：角色泡泡只放提示，種類仍依成敗；沒有 expand 照舊顯示摘要', () => {
-  for (const reason of ['screen', 'chat', 'complex']) {
+  for (const reason of ['chat', 'complex']) {
     const c = createController();
     c.handle(ok({ expand: reason, replies: ['很長很長的回覆'.repeat(20)] }), T0);
     assert.deepEqual(c.snapshot(T0).bubbles.map(b => [b.kind, b.text]), [['result', EXPAND_NOTICE]]);

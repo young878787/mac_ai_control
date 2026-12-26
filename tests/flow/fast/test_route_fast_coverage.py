@@ -7,7 +7,6 @@ from support.expect import fast_matches
 
 SCROLL_DOWN = ("front_action", {"id": "scroll_down"})
 SCROLL_UP = ("front_action", {"id": "scroll_up"})
-READ = ("read_screen", {})
 LOCK = ("system_power_action", {"action": "lock_screen"})
 MUTE = ("set_system_volume", {"mute": True})
 
@@ -61,9 +60,6 @@ HITS = [
     ("再往下", [SCROLL_DOWN]), ("繼續往下", [SCROLL_DOWN]), ("往下一點", [SCROLL_DOWN]), ("往上一點", [SCROLL_UP]),
     ("往下面滑", [SCROLL_DOWN]), ("往上面滑", [SCROLL_UP]),
     ("往下一頁", [("front_action", {"id": "page_forward"})]),   # 仍是下一頁，不被短說法吃掉
-    # E2 看畫面
-    ("幫我看一下這畫面是什麼", [READ]), ("看一下這個頁面寫了啥", [READ]), ("幫我瞄一下螢幕", [READ]),
-    ("screen 上寫了什麼", [READ]), ("好幫我看一下畫面", [READ]), ("瞄一下網頁在寫啥", [READ]),
     # E4 錯字（B 組 8 句；改正後命中既有規則）
     ("音量條到三十", [vol(30)]), ("開申色模式", [dark(True)]), ("幫我鎖定瑩幕", [LOCK]),
     ("把螢幕跳暗一點", [bright("down")]), ("把螢幕跳亮一點", [bright("up")]), ("把聲因關掉", [MUTE]),
@@ -102,7 +98,7 @@ HITS = [
 
 
 def test_hit_count():
-    assert len(HITS) >= 60
+    assert len(HITS) == 57
 
 
 @pytest.mark.parametrize("text,expected", HITS, ids=[h[0] for h in HITS])

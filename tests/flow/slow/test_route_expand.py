@@ -1,16 +1,13 @@
-"""聊天室主動展開（result 事件的 expand）整條路由：看畫面 screen → 模型回覆 chat → 動作數／回覆字數 complex，其餘不帶欄位。
+"""聊天室主動展開（result 事件的 expand）整條路由：模型回覆 chat → 動作數／回覆字數 complex，其餘不帶欄位。
 規格見 docs/plans/completed/2026-11-18-chat-window-expand.md §4.1"""
-import pytest
 
 import mac_ai.router as r
 from mac_ai import config
 from mac_ai.router import slow_path
-from mac_ai.router.llm import llm_client
 from mac_ai.router.exec.exec_context import ExecContext
 from mac_ai.router.pipeline import expand_reason
 from support.fakes.cloud_script import Script
 from support.fakes.cloud import forbid_cloud, tc
-from support.fakes.screen import Screen
 
 BRIGHT = "螢幕太亮了眼睛好痛"  # Fast Path 未命中，會交給 Slow Path
 DIM = tc("adjust_screen_brightness", {"direction": "down", "steps": 3})
@@ -30,8 +27,6 @@ def ctx_with(calls=(), replies=(), ai_reply=False):
 def test_expand_reason_priority_and_thresholds():
     ok = lambda name: (name, {}, True)  # noqa: E731
     assert expand_reason(ctx_with()) is None
-    assert expand_reason(ctx_with([("read_screen", {}, True)], ["a" * 99], ai_reply=True)) == "screen"
-    assert expand_reason(ctx_with([("read_screen", {}, False)])) is None  # 看畫面失敗不算
     assert expand_reason(ctx_with([ok("a"), ok("b")], ai_reply=True)) == "chat"
     assert expand_reason(ctx_with([ok("a")])) is None
     assert expand_reason(ctx_with([ok("a"), ok("b")])) == "complex"
@@ -65,18 +60,6 @@ def test_many_local_matches_reply_is_long_enough_to_expand(find_env):
     assert expand(out) == "complex" and out["steps"][0]["choices"]["total"] == 4  # 本機 3 筆＋Google 1 筆（聯合搜尋 U9）；清單仍在角色視窗，聊天室只是多一處看
 
 
-# ---------- 看畫面 ----------
-def test_read_screen_expands_as_screen(monkeypatch, tmp_path):
-    Screen(monkeypatch, tmp_path)
-    assert expand(r.process_voice_command("截圖")) == "screen"
-
-
-def test_failed_read_screen_does_not_expand(monkeypatch, tmp_path):
-    Screen(monkeypatch, tmp_path, vl_reply=llm_client.LLMUnavailable("連不上"))
-    out = r.process_voice_command("截圖")
-    assert out["steps"][0]["status"] == "llm_unavailable" and expand(out) is None
-
-
 # ---------- 沒有雲端 ----------
 def test_no_cloud_error_is_not_a_chat_reply(sh):
     out = r.process_voice_command("講個笑話")
@@ -103,10 +86,3 @@ def test_claim_of_done_is_replaced_and_does_not_expand(cloud, sh, runner):
     runner.finish()
     task = runner.tasks[0]
     assert task.state == "failed" and task.extra["fail_reason"] == "rejected" and task.calls == [] and sh == []
-
-
-@pytest.mark.parametrize("text", ["看一下畫面上有什麼"])
-def test_cloud_read_screen_expands_as_screen(cloud, monkeypatch, tmp_path, text):
-    Screen(monkeypatch, tmp_path)
-    cloud.reply = {"tool_calls": [tc("read_screen")]}
-    assert expand(r.process_voice_command(text)) in ("screen",)

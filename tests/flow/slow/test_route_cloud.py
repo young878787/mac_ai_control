@@ -368,8 +368,8 @@ def test_cloud_planned_read_screen_sends_one_jpeg_to_cloud(cloud, runner, monkey
     s = Screen(monkeypatch, tmp_path)
     script = cloud.reply = Script(agent=[[tc("read_screen")]], answer=["畫面上是一個 TypeError 錯誤～"])
     r.process_voice_command(SCREEN_TEXT)
-    texts = runner.finish()
-    assert "畫面上是一個 TypeError 錯誤～" in texts and s.vision_calls == []  # 讀到的結果由旁白直接送
+    runner.finish()
+    assert s.names == ["screencapture", "sips", "sips"]
     plan, vision = script.bodies["agent"][0], script.bodies["answer"][0]
     assert "tools" in plan and "tools" not in vision
     parts = vision["messages"][1]["content"]
@@ -380,39 +380,36 @@ def test_cloud_planned_read_screen_sends_one_jpeg_to_cloud(cloud, runner, monkey
     assert step["image"]["quality"] == 80 and "vision_cloud" in step and not list(tmp_path.glob("macvoice_*"))  # 暫存檔已刪
 
 
-def test_vision_flag_off_uses_local_vl_and_sends_no_image(cloud, runner, monkeypatch, tmp_path):
+def test_vision_flag_off_takes_no_screenshot(cloud, runner, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "CLOUD_VISION_ENABLED", False)
     s = Screen(monkeypatch, tmp_path)
-    cloud.reply = Script(agent=[[tc("read_screen")]])
+    cloud.reply = script = Script(agent=[[tc("read_screen")]])
     r.process_voice_command(SCREEN_TEXT)
-    assert "天氣：晴，氣溫 25 度" in runner.finish() and len(s.vision_calls) == 1
-    assert "image_url" not in json.dumps(cloud.requests)
+    runner.finish()
+    (task,) = runner.tasks
+    assert s.calls == [] and script.bodies["answer"] == [] and task.state == "failed"
+    assert task.extra["ctx"].results == ["❌ 沒有雲端 AI，看不了畫面"]
 
 
-def test_oversized_image_falls_back_to_local_vl(cloud, runner, monkeypatch, tmp_path):
+def test_oversized_image_is_not_sent(cloud, runner, monkeypatch, tmp_path):
     monkeypatch.setattr("mac_ai.router.exec.screen_tools.CLOUD_IMAGE_MAX_BYTES", 3)
-    s = Screen(monkeypatch, tmp_path)
+    Screen(monkeypatch, tmp_path)
     cloud.reply = Script(agent=[[tc("read_screen")]])
     r.process_voice_command(SCREEN_TEXT)
     runner.finish()
     (task,) = runner.tasks
-    assert len(s.vision_calls) == 1 and task.extra["ctx"].step["image"]["quality"] == 60 and "image_url" not in json.dumps(cloud.requests)
-    assert not list(tmp_path.glob("macvoice_*")) and task.kind == "succeeded"
+    assert task.extra["ctx"].step["image"]["quality"] == 60 and "image_url" not in json.dumps(cloud.requests)
+    assert not list(tmp_path.glob("macvoice_*")) and task.state == "failed" and task.extra["ctx"].results[0].startswith("❌ 截圖太大")
 
 
-def test_cloud_vision_failure_falls_back_to_local_vl(cloud, runner, monkeypatch, tmp_path):
-    s = Screen(monkeypatch, tmp_path)
+def test_cloud_vision_failure_fails_the_task(cloud, runner, monkeypatch, tmp_path):
+    Screen(monkeypatch, tmp_path)
     cloud.reply = Script(agent=[[tc("read_screen")]], answer=[OSError("down")])
     r.process_voice_command(SCREEN_TEXT)
     runner.finish()
     (task,) = runner.tasks
-    assert len(s.vision_calls) == 1 and task.extra["ctx"].step["vision_cloud"]["status"] == "unavailable"
-
-
-def test_fast_path_read_screen_stays_local(cloud, monkeypatch, tmp_path):
-    s = Screen(monkeypatch, tmp_path)
-    out = r.process_voice_command("截圖看一下")
-    assert out["steps"][0]["kind"] == "fast" and len(s.vl_messages) == 1 and cloud.requests == []
+    assert task.state == "failed" and task.extra["ctx"].step["vision_cloud"]["status"] == "unavailable"
+    assert task.extra["ctx"].results[0].startswith("❌ 雲端無法辨識畫面") and not list(tmp_path.glob("macvoice_*"))
 
 
 # ---------- 開網站：守門認得詞庫裡的網站名稱（site_open_home）----------

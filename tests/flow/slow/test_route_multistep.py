@@ -8,7 +8,6 @@ import urllib.error
 import pytest
 
 import mac_ai.router as r
-from mac_ai import config
 from mac_ai.router.exec import browser_tools, exec_context, screen_tools, system_tools
 from mac_ai.router.macos import proc
 from mac_ai.router.slow_path import NO_CLOUD_REPLY
@@ -128,74 +127,73 @@ def test_open_project_missing_path(sh, monkeypatch, tmp_path):
     assert sh == []
 
 
-@pytest.mark.parametrize("text", [
-    "開google，搜尋台北天氣，辨識這頁",
-    "開 google 搜尋台北天氣 然後辨識這頁",
-])
-def test_browse_search_then_read_screen(monkeypatch, tmp_path, text):
+# 看畫面由背景 Agent 執行：等頁面載入只看任務自己開的頁面（任務有自己的 ExecContext，不沿用這一句剛開的瀏覽器）
+OPEN_AND_LOOK = [tc("web_search_or_open_url", '{"query":"台北天氣"}'), tc("read_screen")]
+
+
+def _open_and_look(cloud, runner):
+    cloud.reply = script = Script(agent=[OPEN_AND_LOOK], answer=["天氣：晴，氣溫 25 度"])
+    r.process_voice_command("想知道網頁上的台北天氣長怎樣")
+    runner.finish()
+    (task,) = runner.tasks
+    return script, task
+
+
+def test_browse_search_then_read_screen(cloud, monkeypatch, tmp_path, runner):
     s = Screen(monkeypatch, tmp_path, loading_seq=("true", "true", "false"))
-    out = r.process_voice_command(text)
-    assert s.calls[:2] == [APP(CHROME), SEARCH("台北天氣", CHROME)]
-    # 輪詢 3 次後才截圖；說「這頁」會先查前景瀏覽器視窗（這裡沒有視窗，退回整個螢幕）
-    assert s.names == ["open", "open", "osascript", "osascript", "osascript", "osascript", "screencapture", "sips"]
-    assert s.calls[5][:3] == ["osascript", "-l", "JavaScript"]
-    assert s.calls[6][:3] == ["screencapture", "-x", "-m"]
-    assert s.calls[7][:3] == ["sips", "-Z", "1280"]
-    # VL 請求：不帶 tools、max_tokens 256、含縮圖的 data URI
-    (messages, kw), = s.vl_messages
-    assert kw["tools"] is False and kw["max_tokens"] == 256 and kw["timeout"] == config.VISION_TIMEOUT_S
-    image = messages[-1]["content"][0]["image_url"]["url"]
-    assert image == "data:image/png;base64," + base64.b64encode(b"SMALL").decode()
-    assert out["replies"] == ["天氣：晴，氣溫 25 度"]
-    assert all(st["status"] == "ok" for st in out["steps"])
+    script, task = _open_and_look(cloud, runner)
+    assert s.calls[0] == SEARCH("台北天氣")
+    # 查一次預設瀏覽器視窗；沒有視窗，退回整個螢幕
+    assert s.names[-4:] == ["osascript", "screencapture", "sips", "sips"]
+    assert s.calls[-4][:3] == ["osascript", "-l", "JavaScript"]
+    assert s.calls[-3][:3] == ["screencapture", "-x", "-m"]
+    assert s.calls[-2][:3] == ["sips", "-Z", "1280"]
+    (vision,) = script.bodies["answer"]
+    assert "tools" not in vision
+    assert vision["messages"][-1]["content"][0]["image_url"]["url"] == "data:image/jpeg;base64," + base64.b64encode(b"SMALL").decode()
+    assert task.state == "succeeded" and task.extra["reply"] == "天氣：晴，氣溫 25 度"
     assert list(tmp_path.glob("macvoice_*")) == []  # 暫存檔已刪除
-    last = out["steps"][-1]
-    assert {"wait_ms", "capture_ms", "resize_ms", "vl_ms"} <= set(last)
+    assert {"wait_ms", "capture_ms", "resize_ms", "vision_cloud"} <= set(task.extra["ctx"].step)
 
 
-def test_read_screen_waits_fixed_time_for_non_chrome(monkeypatch, tmp_path):
+@pytest.mark.parametrize("browser, waits", [("Google Chrome", 0.3 * 2), ("Safari", screen_tools.PAGE_FIXED_WAIT_S - 0.5)])
+def test_read_screen_waits_for_the_page_it_just_opened(cloud, monkeypatch, tmp_path, browser, waits):
+    """Chrome 輪詢 loading 到載完；其他瀏覽器查不到載入狀態，固定等待"""
+    s = Screen(monkeypatch, tmp_path, loading_seq=("true", "true", "false"))
+    ctx = exec_context.ExecContext(utterance="看畫面", last_browser=browser, page_pending={"t": time.monotonic()})
+    cloud.reply = Script(answer=["晴"])
+    assert r.read_screen(ctx).startswith("✅") and sum(s.sleeps) >= waits and ctx.page_pending is None
+    assert sum("loading of active tab" in " ".join(c) for c in s.calls) == (3 if browser == "Google Chrome" else 0)
+
+
+def test_read_screen_without_page_does_not_wait(cloud, monkeypatch, tmp_path):
     s = Screen(monkeypatch, tmp_path)
-    r.process_voice_command("開 Safari，搜尋台北天氣，辨識這頁")
-    assert not any("loading of active tab" in " ".join(c) for c in s.calls)  # Safari 無法查載入狀態
-    assert sum(s.sleeps) >= screen_tools.PAGE_FIXED_WAIT_S - 0.5
+    cloud.reply = Script(answer=["晴"])
+    assert r.read_screen(exec_context.ExecContext(utterance="辨識這頁")).startswith("✅")
+    assert s.names == ["osascript", "screencapture", "sips", "sips"] and s.sleeps == []  # osascript＝查瀏覽器視窗
 
 
-def test_read_screen_without_page_does_not_wait(monkeypatch, tmp_path):
-    s = Screen(monkeypatch, tmp_path)
-    out = r.process_voice_command("辨識這頁")
-    assert s.names == ["osascript", "screencapture", "sips"] and s.sleeps == []  # osascript＝查瀏覽器視窗
-    assert out["replies"] == ["天氣：晴，氣溫 25 度"]
-
-
-def test_read_screen_cleans_tmp_when_vl_fails(monkeypatch, tmp_path):
-    Screen(monkeypatch, tmp_path, vl_reply=urllib.error.URLError("down"))
-    out = r.process_voice_command("辨識這頁")
-    assert out["steps"][0]["status"] == "llm_unavailable"
-    assert out["replies"] == []
-    assert list(tmp_path.glob("macvoice_*")) == []
-
-
-def test_read_screen_reports_capture_failure(monkeypatch, tmp_path):
-    s = Screen(monkeypatch, tmp_path)
+def test_read_screen_reports_capture_failure(cloud, monkeypatch, tmp_path):
+    Screen(monkeypatch, tmp_path)
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(
         cmd, 1 if cmd[0] == "screencapture" else 0, "", "no permission"))
-    out = r.process_voice_command("辨識這頁")
-    assert out["steps"][0]["status"] == "exec_failed"
-    assert "螢幕錄製" in out["steps"][0]["logs"][0] and s.vl_messages == []
+    result = r.read_screen(exec_context.ExecContext(utterance="辨識這頁"))
+    assert result.startswith("❌ 截圖失敗") and "螢幕錄製" in result and cloud.requests == []
     assert list(tmp_path.glob("macvoice_*")) == []
 
 
-def test_read_screen_traditionalizes_reply(monkeypatch, tmp_path):
-    Screen(monkeypatch, tmp_path, vl_reply="这个网页在显示天气")
-    assert r.process_voice_command("辨識這頁")["replies"] == ["這個網頁在顯示天氣"]
+def test_read_screen_traditionalizes_reply(cloud, monkeypatch, tmp_path):
+    Screen(monkeypatch, tmp_path)
+    cloud.reply = Script(answer=["这个网页在显示天气"])
+    assert r.read_screen().endswith("：這個網頁在顯示天氣")
 
 
 def test_failed_browser_skips_dependent_steps(monkeypatch, sh):
     sh.fail(APP(CHROME))
     forbid_cloud(monkeypatch)
-    out = r.process_voice_command("開google，搜尋台北天氣，辨識這頁")
-    assert [s["status"] for s in out["steps"]] == ["exec_failed", "skipped", "skipped"]
-    assert sh == [APP(CHROME)]  # 搜尋、截圖都沒有執行
+    out = r.process_voice_command("開google，搜尋台北天氣")
+    assert [s["status"] for s in out["steps"]] == ["exec_failed", "skipped"]
+    assert sh == [APP(CHROME)]  # 搜尋沒有執行
 
 
 def test_failed_browser_does_not_block_unrelated_steps(sh):
@@ -314,7 +312,7 @@ def test_plain_actions_have_timeout_and_report_failure(monkeypatch, call):
     assert call().startswith("❌")
 
 
-def test_page_poll_timeout_does_not_block_read_screen(monkeypatch, tmp_path):
+def test_page_poll_timeout_does_not_block_read_screen(cloud, monkeypatch, tmp_path):
     s = Screen(monkeypatch, tmp_path)
     real_run = s.run
 
@@ -325,9 +323,9 @@ def test_page_poll_timeout_does_not_block_read_screen(monkeypatch, tmp_path):
         return real_run(cmd, **kw)
 
     monkeypatch.setattr(subprocess, "run", run)
-    out = r.process_voice_command("開google，搜尋台北天氣，辨識這頁")
-    assert [st["status"] for st in out["steps"]] == ["ok", "ok", "ok"]  # 輪詢失敗就直接截圖
-    assert out["replies"]
+    cloud.reply = Script(answer=["晴"])
+    ctx = exec_context.ExecContext(utterance="辨識這頁", last_browser="Google Chrome", page_pending={"t": time.monotonic()})
+    assert r.read_screen(ctx) == "✅ 畫面內容（整個螢幕）：晴"  # 輪詢失敗就直接截圖
 
 
 # ---------- Agent 回傳畸形內容時不得崩潰 ----------
