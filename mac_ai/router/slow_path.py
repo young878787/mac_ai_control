@@ -507,7 +507,7 @@ def narration_text(scene: str, tasks: Sequence[agent.Task], board: Sequence[dict
 # ---------- 背景 Agent 的接線（計畫 §3.2；task_runner 注入 ThinAgentFSM）。info＝task.extra ----------
 def agent_user_message(info: dict) -> str:
     """Agent 的 user 訊息（§4.1 上下文隔離）：build_user_message（原句、名稱對照、本機搜尋結果、目前視窗）＋最近對話（工具歷程＋極少量使用者原句，
-    不含 Chat 回覆與旁白）＋本機已用過的工具＋今天日期（有 web_answer 時）"""
+    不含旁白與更早的 Chat 回覆）＋本機已用過的工具＋今天日期（有 web_answer 時）＋前景 Chat 對這一句的回話（front_reply；沒有就不附）"""
     user = build_user_message(info["utterance"], info.get("local_miss"), info.get("front"))
     recent = memory.STORE.render_agent(info.get("done"), user_turns=AGENT_CHAT_CONTEXT_TURNS - 1,  # 啟動這一句本身算一句
                                        skip=info.get("said", ""))
@@ -517,6 +517,8 @@ def agent_user_message(info: dict) -> str:
         user += "\n\n## 本機已用過的工具\n" + "、".join(sorted(info["blocked"]))
     if info.get("web"):
         user += "\n\n## 今天日期\n" + today_taipei()
+    if info.get("front_reply"):
+        user += "\n\n## 前景剛說的話\n" + info["front_reply"]
     return user
 
 

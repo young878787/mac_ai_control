@@ -119,6 +119,14 @@ def test_agent_plan_request_body(cloud):
     assert plan.calls == [("control_mac_app", {"app_name": "Safari", "action": "open"})] and plan.completion_tokens == 20
 
 
+def test_agent_sees_what_the_front_just_said_only_when_chat_spoke():
+    """U1：前景這一句的回話放在 user 訊息最後；Chat 失敗（沒有回話）時沒有這一段"""
+    user = slow_path.agent_user_message(info("不要鎖定螢幕", front_reply="哼，知道了"))
+    assert user.startswith("不要鎖定螢幕") and user.endswith("\n\n## 前景剛說的話\n哼，知道了")
+    for silent in (info("不要鎖定螢幕"), info("不要鎖定螢幕", front_reply="")):
+        assert "前景剛說的話" not in slow_path.agent_user_message(silent)
+
+
 def test_agent_plan_chat_origin_hides_power_and_no_web_drops_date(cloud):
     cloud.reply = {"content": ""}
     plan = slow_path.agent_plan(info("幫我開 Safari", origin="chat", web=False), None)
