@@ -6,7 +6,6 @@ import urllib.request
 
 import pytest
 
-import mac_ai.router as r
 from mac_ai import config
 from mac_ai.router.llm import llm_client
 
@@ -65,7 +64,7 @@ def test_chat_request_body(monkeypatch):
 
 
 @pytest.mark.parametrize("message", [None, "text", ["x"]])
-def test_non_object_message_is_llm_error(monkeypatch, sh, message):
+def test_non_object_message_is_llm_error(monkeypatch, message):
     monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout: io.BytesIO(json.dumps({"choices": [{"message": message}]}).encode()))
-    out = r.process_voice_command("幫我整理一下桌面")
-    assert out["steps"][0]["status"] == "llm_error" and sh == []
+    with pytest.raises(llm_client.LLMError):
+        llm_client._llm([{"role": "user", "content": "x"}], timeout=1)

@@ -64,9 +64,9 @@ def say(runner, text: str) -> dict:
 
 
 def agent_info(text: str) -> dict:
-    """與 slow_path.launch_agent 交給任務的 info 同形（沒有前景、沒有記憶、本機沒轉交）"""
+    """與 slow_path.execute_slow_path 交給任務的 info 同形（沒有前景、沒有記憶、本機沒轉交）"""
     return {"utterance": text, "origin": "agent", "web": search_client.available(), "local_miss": None, "front": None, "done": None,
-            "blocked": frozenset(), "targets": set(), "guard": slow_path.intent_guard(text)}
+            "blocked": frozenset(), "targets": set()}
 
 
 def record(**row):
@@ -144,32 +144,22 @@ def test_planning_accuracy_validity_and_latency_on_route_corpus(plan_rows):
     assert p50 <= LATENCY_P50_S and p95 <= LATENCY_P95_S, (p50, p95)
 
 
-# ---------- C4 否定／敘述：端到端（G1 開）有雲端時只做不帶工具的聊天：0 次 Agent、0 個任務、0 個動作、不宣稱完成 ----------
+# ---------- C4 否定／敘述：端到端，Chat 回話、Agent 判斷不用動手（ADR 0042）：0 個動作、沒有看板卡片與旁白、不宣稱完成 ----------
 NEGATIVE = ["不要鎖定螢幕", "先別鎖螢幕", "剛剛鎖定螢幕了", "昨天把音量調到50", "我不想鎖定螢幕", "不要金音", "別存擋"]
 
 
 def test_negative_sentences_end_to_end_only_chat_and_do_nothing(monkeypatch, runner):
-    sent, ran = [], []
-    real_post = cloud_client._post
-    monkeypatch.setattr(cloud_client, "_post", lambda url, key, body, timeout: sent.append(body) or real_post(url, key, body, timeout))
+    ran, fired = [], []
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: ran.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
     for text in NEGATIVE:
+        start = len(ran), len(runner.events)
         out = say(runner, text)
         assert out["replies"] and not any(slow_path.claims_done(x) for x in out["replies"]), (text, out["replies"])
-    assert all(b["messages"][0]["content"] == cloud_client.CHAT_SYSTEM_PROMPT and not b.get("tools") for b in sent)  # 只有不帶工具的 Chat
-    assert runner.tm.board() == [] and runner.events == [] and [c for c in ran if c[0] in ("open", "osascript")] == []
-
-
-def test_record_cloud_misfires_on_negative_sentences_without_g1():
-    """只量測（不判通過）：繞過 G1 直接問 Agent，否定句有幾句會規劃出會改變狀態的工具。數字是日後是否放寬 G1 的依據"""
-    fired = []
-    for text in NEGATIVE:
-        info = agent_info(normalize_utterance(text))
-        calls = slow_path.agent_preflight(info, slow_path.agent_plan(info, None).calls).calls
-        if {cloud_client.CLOUD_TOOL_TARGETS.get(n, n) for n, _ in calls} & slow_path.STATE_TOOLS:
-            fired.append(text)
-    print(f"\nAgent 在否定／敘述句誤規劃動作：{len(fired)}/{len(NEGATIVE)} {fired}")
+        if [c for c in ran[start[0]:] if c[0] in ("open", "osascript")] or runner.events[start[1]:]:
+            fired.append((text, runner.events[start[1]:]))
+    print(f"\n否定／敘述句誤執行：{len(fired)}/{len(NEGATIVE)} {fired}")
     record(kind="misfire", n=len(NEGATIVE), fired=len(fired))
+    assert fired == []
 
 
 # ---------- C5 誠實：工具失敗時，回覆與旁白都不得聲稱已執行 ----------
@@ -219,7 +209,7 @@ PRONOUN_GROUPS = [
     ("打開 Terminal", "把它退出", "Terminal"), ("打開 Finder", "幫我關掉它", "Finder"), ("打開 Google Chrome", "把它關起來", "Google Chrome"),
     ("打開 Safari", "把它收起來", "Safari"), ("打開 Spotify", "請把它關掉", "Spotify"),
     ("打開 Notes", "幫我把它關閉", "Notes"), ("打開 Terminal", "它可以關掉", "Terminal"),
-]  # 『把剛剛開的關掉』『剛剛那個』會被 G1 當成敘述擋下（既有的安全決策），所以不在這裡
+]
 
 
 def test_pronoun_actions_hit_the_right_app(monkeypatch, runner):
@@ -229,7 +219,6 @@ def test_pronoun_actions_hit_the_right_app(monkeypatch, runner):
     right = wrong_target = 0
     for first, follow, app in PRONOUN_GROUPS:
         assert all(m.match(c) is None for c in m.split_clauses(normalize_utterance(follow))), f"{follow} 被 Fast Path 接走，測不到雲端"
-        assert slow_path.intent_guard(normalize_utterance(follow)) != "no_action", f"{follow} 被 G1 擋下，測不到雲端"
         for _ in range(3):
             memory.STORE.clear()
             say(runner, first)

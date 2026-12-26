@@ -82,30 +82,11 @@ def _narrative_exempt(s: str) -> bool:
     return starts_with_find_verb(s) and "了" not in s and all(m.group(0) == "昨天" for m in _NARR_RE.finditer(s))
 
 
-def _negated(s: str) -> bool:
-    return s in _NEG_WHOLE or (bool(_NEG_RE.search(s)) and bool(_NEG_RE.search(_PSEUDO_NEG_RE.sub("｜", s))))
-
-
 def negation_blocked(s: str) -> bool:
-    """安全守門（否定、敘述）：Fast Path、match_local、slow_path 的 intent_guard 與看畫面補救共用這一個判斷。s 是 canonicalize 過的子句"""
-    if s in _NEG_WHOLE or (_NEG_RE.search(s) and _NEG_RE.search(_PSEUDO_NEG_RE.sub("｜", s))):  # 與 _negated 相同；熱路徑不多一層呼叫
+    """安全守門（否定、敘述）：只擋 Fast Path 與看畫面補救（ADR 0042）：被擋的句子照樣走 slow 段，由 Chat 與 Agent 判斷。s 是 canonicalize 過的子句"""
+    if s in _NEG_WHOLE or (_NEG_RE.search(s) and _NEG_RE.search(_PSEUDO_NEG_RE.sub("｜", s))):
         return True
     return bool(_NARR_RE.search(s)) and not _narrative_exempt(s)
-
-
-# 用時間詞指稱對象的請求：『把剛剛關掉的 Safari 打開』『打開剛剛關掉的那個』。時間詞只在『…的』修飾的對象裡、沒有否定詞、
-# 句尾沒有『了』。守門照舊擋（不走 Fast、不給本機模型），slow_path 有雲端時交給背景 Agent（計畫 2026-12-12-negation-scope 改動 5）
-_REF_TIME_RE = re.compile(r"剛剛|剛才|之前|上次|昨天|前天")
-_REFERENCE_RE = re.compile(rf"^(?:幫我|請|麻煩)?\s*(?:把\s*(?P<a>.+?的.+?)\s*(?:{_VERB})|(?:{_VERB})\s*(?P<b>.+?的.+))$")
-
-
-def time_reference(s: str) -> bool:
-    m = _REFERENCE_RE.match(s)
-    if m is None or _negated(s) or s.endswith("了"):
-        return False
-    ref = m["a"] or m["b"]
-    rest = s.replace(ref, "｜", 1)
-    return bool(_REF_TIME_RE.search(ref[:ref.rindex("的")])) and not _NARR_RE.search(rest)
 
 
 # 否定範圍：『我不想再看了把 Safari 關掉』在『了』之後切開，前半句的否定不管到後半句的請求。只認『了＋請求詞』，
@@ -359,21 +340,6 @@ class FastPathMatcher:
             if m:
                 return Match(actions(m, s))
         return None
-
-    def match_local(self, clause: str) -> Optional[Match]:
-        """給 LLM 導向用：只做『找／打開』的範圍判斷（守門規則與 Fast Path 相同）。
-        命中 App、專案、資料夾、檔案才回傳；網頁（維持 LLM 的搜尋）與不確定都回傳 None。
-        『搜尋／查』沒帶 App 或本機範圍詞時也不處理（決策：維持網頁搜尋）"""
-        s = canonicalize_clause(clause.strip())
-        if not s or negation_blocked(s) or _QUESTION_RE.search(s):
-            return None
-        req = parse_find(s)
-        if req is None or (req.verb_class == "search" and not req.scope & {"app", "local"}):
-            return None
-        intent = resolve_intent(req, self.catalog)
-        if intent is None or intent.domain == "web":
-            return None
-        return Match(plan_actions(intent), intent.confidence, intent.note, intent)
 
     def _intent_match(self, s: str, candidates: bool, verbs: Tuple[str, ...], domains: Tuple[str, ...] = ()) -> Optional[Match]:
         """範圍判斷（第一層）→ 對應表（第二層）。verbs＝只處理這幾類動詞；domains＝只接受這幾種範圍"""

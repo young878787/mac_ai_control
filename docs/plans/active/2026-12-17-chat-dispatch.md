@@ -370,3 +370,36 @@ flowchart TD
   - 沒有雲端時能力下降。
   - 常見句靠補 Fast Path 規則追回延遲。
   - 附上 L1～L3 的實測數字。
+
+---
+
+## 13. 實作紀錄
+
+### 13.1 計畫沒寫明、實作時採用的做法
+
+| # | 做法 | 理由 |
+|---|---|---|
+| D1 | Chat 失敗而且雲端因此不能用（熔斷、金鑰被拒）時不啟動 Agent；逾時、`length`、空字串、格式錯照 F8 啟動 | Agent 用同一個雲端，一定連不上，只會多一則失敗旁白 |
+| D2 | `agent_fallback` 的「會變的事實補 `web_answer`」放寬到 `origin="chat"`，並排除否定、敘述句 | slow 段現在都是 `origin="chat"`，不放寬就沒有任何句子會補；不排除的話「不要查周杰倫是誰」會去查 |
+| D3 | 沒有雲端的候選補救用 `match(candidates=True, answer=False)` | 直接回答也要雲端，當成候選會什麼都沒回 |
+| D4 | Agent 的任務不沿用同一句剛開的瀏覽器（任務有自己的 `ExecContext`） | 本機規劃刪掉後的既有行為，Agent 的查詢一律在背景 |
+| D5 | 沒有雲端時 slow 段的 `status` 是 `exec_failed`（以前是 `llm_unavailable`） | 本機 LLM 的錯誤分類跟著刪除 |
+| D6 | P3 的程式改接（`local_miss`、`escalate kind="slow"`）與 F10～F12 的測試在 P2 一起完成 | 舊的轉交函式呼叫被 P2 刪掉的本機規劃，拆開就有一段時間不能跑 |
+| D7 | flows、AGENTS 紅線 4 與 9、索引裡指到 `test_guard.py` 的引用在 P2 先改 | AGENTS 規定改流程要同一個 commit 更新 flows；引用檢查每階段都要過 |
+
+### 13.2 凍結檔（§11.3）的例外
+
+其餘改動都是 `forbid_llm` → `forbid_cloud`。
+
+| 檔案 | 案例 | 改了什麼 | 沒變的預期 |
+|---|---|---|---|
+| `flow/fast/test_route_fast.py` | `test_fast_misses_never_execute` | 假的本機模型 → 假雲端＋背景跑完 | Fast Path 不命中、系統指令 0 次 |
+| `flow/fast/test_route_fast.py` | `test_site_misses_never_open_a_page` | 本機模型連不上 → 沒有雲端 | 不開網頁 |
+| `flow/music/test_route_music.py` | `test_c2_guarded_sentences_do_nothing_without_cloud`（改名） | 不呼叫模型 → 沒有雲端時回固定句 | 系統指令 0 次 |
+| `flow/music/test_route_music.py` | `test_c2_guard_gap_sentences_never_play_media`（改名） | 假的本機模型 → 假雲端＋背景跑完 | 不產生 `play_media` |
+| `flow/music/test_route_music.py` | `test_p5_negations_write_nothing`（改名） | `NO_ACTION_REPLY` → 任務空計畫 | slow 段、資料庫不寫入 |
+| `unit/intent/test_task_intent.py` | `has_action_cue` 的兩組 | 刪除（函式刪除） | 任務控制與承諾的案例 0 修改 |
+
+### 13.3 主測試三案例（`agent_main_cases.py`）的改寫
+
+句子、前景、`nocloud_baseline.json` 0 修改。改動：每句 slow 段都啟動 `origin="chat"` 的任務，所以閒聊句（1-1、1-6、2-4、3-6）多一個空計畫的任務，後面的任務編號順延；場景 `opening`、`reply_check` 併成 `reply`；拿掉 `guard`、`cue`、`local` 三欄。

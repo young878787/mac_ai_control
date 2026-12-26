@@ -9,7 +9,7 @@ import pytest
 import mac_ai.router as r
 from mac_ai.router.local_tools import music_tools
 from mac_ai.router.state import music_prefs, prefs_db
-from support.fakes.llm import forbid_llm
+from support.fakes.cloud import forbid_cloud
 from support.music import DAY, T0, Y_ID, Y_QUERY, _control, _events, _rows, _step
 from support.music import bg, mclock, tabs  # noqa: F401  fixture
 from support.fakes.youtube import set_real
@@ -33,7 +33,7 @@ def _open_ids(tabs):
 def test_k7_replace_walks_the_candidates_pins_and_runs_out(net, tabs, music_db, mclock, monkeypatch):
     cands = _play_qingtian(net, mclock)
     assert cands[0] == Y_ID and len(cands) == 5
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     seen = []
     for k in (1, 2, 3, 4):
         step = _step("換一首")
@@ -102,7 +102,7 @@ def test_k7_open_failure_changes_nothing(net, tabs, music_db, mclock):
 
 
 def test_k7_nothing_played_yet(music_db, tabs, monkeypatch):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     step = _step("換一首")
     assert step["logs"] == [music_tools.NO_RECENT_PLAY_MESSAGE] and tabs.cmds == [] and _events(music_db) == []
 
@@ -140,7 +140,7 @@ def _seed_song(music_db, vid=VID_A, title="晴天", artist="周杰倫", plays=1)
 
 
 def test_k8_like_reads_the_music_tab_with_one_osascript_and_writes_one_event(bg, music_db, mclock, monkeypatch):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     _seed_song(music_db)
     timeouts = []
     fake = subprocess.run
@@ -159,7 +159,7 @@ def test_k8_like_reads_the_music_tab_with_one_osascript_and_writes_one_event(bg,
 
 
 def test_k8_dislike_writes_event_removes_cache_and_excludes_the_song(bg, music_db, mclock, monkeypatch):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     _seed_song(music_db)
     bg.url = RD(VID_A)
     step = _step("不要再放這首")
@@ -200,7 +200,7 @@ def test_k8_picks_the_rd_tab_first(bg, music_db, url, tabs_, expect):
     (None, []),  # osascript 失敗
 ])
 def test_k8_unreadable_tab_warns_and_writes_nothing(bg, music_db, monkeypatch, kind_text, url, tabs_):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     _seed_song(music_db)
     n = len(_events(music_db))
     bg.url, bg.tabs = url, tabs_
@@ -236,7 +236,7 @@ def _seed_ranked(music_db, n=7):
 
 @pytest.mark.parametrize("text", ["我最常聽什麼", "我最常聽什麼歌", "我最常聽誰"])
 def test_s8_lists_top_five_in_score_order_without_llm_or_network(net, tabs, music_db, mclock, monkeypatch, text):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     _seed_ranked(music_db)
     out = r.process_voice_command(text)
     step = out["steps"][0]
@@ -252,7 +252,7 @@ def test_s8_lists_top_five_in_score_order_without_llm_or_network(net, tabs, musi
 
 
 def test_s8_empty_database_says_no_history(music_db, monkeypatch):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     out = r.process_voice_command("我最常聽什麼")
     assert out["steps"][0]["logs"] == [music_prefs.NO_HISTORY_MESSAGE] and out["steps"][0]["status"] == "exec_failed" and out["replies"] == []
 
@@ -275,7 +275,7 @@ CONTROL_EVENTS = [("下一首", "next"), ("上一首", "prev"), ("暫停", "paus
 
 @pytest.mark.parametrize("text,kind", CONTROL_EVENTS)
 def test_control_success_writes_one_event_with_its_source(bg, native_calls, front, music_db, mclock, monkeypatch, text, kind):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     front("Visual Studio Code")
     _control(text)
     assert [(e[0], e[1], e[4], e[5], e[7]) for e in _events(music_db)] == [(kind, text, None, "ax", 1)]

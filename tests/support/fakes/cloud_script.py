@@ -1,7 +1,7 @@
 """假雲端的劇本（計畫 §10.1 ScriptedCloud 的精簡版）：依 system 分流，各自一個佇列，當成 cloud fixture 的 reply。
 
     cloud.reply = script = Script(agent=[[tc("set_system_volume", {"level": 30})]], chat=["哼，交給本座"])
-    out = r.process_voice_command("...")   # 前景：Agent 線先啟動任務、再呼叫 Chat（opening／reply_check）
+    out = r.process_voice_command("...")   # 前景：Chat 回話，再把原句與回話交給背景任務
     runner.run(); runner.narrate()          # 背景：Agent 規劃、執行、旁白
     script.bodies["agent"]                  # 依序記下每一種請求的 body
 
@@ -9,7 +9,7 @@
 佇列的每一項：tool_call 清單 → {"tool_calls": [...]}；字串 → {"content": 字串}；dict 原樣；Exception 拋出；callable(body) 先呼叫。
 佇列用完：agent 回空計畫（EMPTY）、chat 回 CHAT_DEFAULT、answer 回 ANSWER_DEFAULT。"""
 from mac_ai.router.llm import cloud_client
-from support.fakes.llm import message
+from support.fakes.cloud import message
 
 CHAT_DEFAULT = "哼，知道了啦"
 ANSWER_DEFAULT = "查不到"

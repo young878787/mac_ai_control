@@ -1,4 +1,4 @@
-"""看畫面整條路由：截圖片語走 Fast Path、LLM 沒呼叫 read_screen 的補救、頁面／網頁只截前景瀏覽器視窗"""
+"""看畫面整條路由：截圖片語走 Fast Path、Agent 沒選 read_screen 的補救、頁面／網頁只截前景瀏覽器視窗"""
 import subprocess
 
 import pytest
@@ -7,7 +7,8 @@ import mac_ai.router as r
 from mac_ai.router.exec import exec_context
 from mac_ai.router.llm import llm_client
 from support.expect import fast_matches
-from support.fakes.llm import llm_always, tc
+from support.fakes.cloud import tc
+from support.fakes.cloud_script import Script
 from support.fakes.screen import Screen
 
 
@@ -36,11 +37,11 @@ def test_screenshot_phrases_go_straight_to_read_screen(monkeypatch, tmp_path, te
 @pytest.mark.parametrize("text", [
     "不要截圖", "剛剛截圖了", "我昨天截圖", "怎麼截圖", "對這張圖片", "截圖在哪裡", "這張圖片",
 ])
-def test_screenshot_negative_or_incomplete_phrases_do_not_capture(monkeypatch, tmp_path, text):
+def test_screenshot_negative_or_incomplete_phrases_do_not_capture(cloud, monkeypatch, tmp_path, runner, text):
     assert all(m is None for m in fast_matches(text)), text
     s = Screen(monkeypatch, tmp_path)
-    llm_always(monkeypatch, {"content": "好"})
     r.process_voice_command(text)
+    runner.finish()
     assert s.names == []
 
 
@@ -74,57 +75,24 @@ def test_look_question_guards_still_block_fast_read_screen(text):
     assert not any(m is not None and ("read_screen", {}) in m.actions for m in ms), text
 
 
-# ---------- LLM 沒呼叫 read_screen 的『看畫面』請求：直接讀畫面，不讓 chat call 編內容 ----------
-def _screen_llm(monkeypatch, tmp_path, plan_content="好的，請提供截圖"):
-    """規劃請求（帶 tools）一律不呼叫工具；畫面辨識（含圖片）回固定內容；其餘請求記在 other"""
-    s = Screen(monkeypatch, tmp_path)
-    s.other = []
-
-    def chat(messages, **kw):
-        if isinstance(messages[-1]["content"], list):
-            return s.chat(messages, **kw)
-        s.other.append((messages, kw))
-        return {"content": plan_content}
-
-    monkeypatch.setattr(llm_client, "_chat", chat)
-    return s
-
-
+# ---------- Agent 沒選 read_screen 的『看畫面』請求：補上，不讓 Chat 編內容 ----------
 @pytest.mark.parametrize("text", ["看一下現在畫面的內容是什麼", "麻煩念一下螢幕上的字"])
-def test_look_request_missed_by_llm_runs_read_screen_directly(monkeypatch, tmp_path, text):
-    assert all(m is None for m in fast_matches(text)), "這句不該被 Fast Path 接走，否則測不到 LLM 補救"
-    s = _screen_llm(monkeypatch, tmp_path)
-    out = r.process_voice_command(text)
-    (step,) = out["steps"]
-    assert step["kind"] == "slow" and step["status"] == "ok"
-    assert s.names == ["screencapture", "sips"] and len(s.vl_messages) == 1
-    assert len(s.other) == 1  # 只有規劃請求，沒有 chat call
-    assert out["replies"] == ["天氣：晴，氣溫 25 度"]
-    assert step["logs"][0].startswith("[Slow Path - 補救] read_screen")
+def test_look_request_missed_by_the_agent_still_reads_the_screen(cloud, monkeypatch, tmp_path, runner, text):
+    assert all(m is None for m in fast_matches(text)), "這句不該被 Fast Path 接走，否則測不到補救"
+    s = Screen(monkeypatch, tmp_path)
+    cloud.reply = Script(answer=["天氣：晴"])
+    assert r.process_voice_command(text)["steps"][0]["kind"] == "slow"
+    runner.finish()
+    (task,) = runner.tasks
+    assert s.names == ["screencapture", "sips", "sips"] and [n for n, _, _ in task.calls] == ["read_screen"]
 
 
-@pytest.mark.parametrize("text,calls,reply", [
-    ("網頁是什麼", 1, None), ("螢幕解析度是什麼", 1, None), ("怎麼看螢幕亮度", 1, None), ("能看到畫面嗎", 1, None),
-    ("不要看畫面上寫什麼", 0, "好，我沒有執行任何動作。"), ("昨天看過畫面", 0, "好，我沒有執行任何動作。"),  # 否定／敘述（G1）：不呼叫 LLM
-])
-def test_non_look_requests_are_not_read_from_the_screen(monkeypatch, tmp_path, text, calls, reply):
-    """不是要看畫面：不截圖；本機只有規劃請求，沒有雲端時回錯誤（本機不聊天，ADR 0037）"""
-    s = _screen_llm(monkeypatch, tmp_path, plan_content="一般回覆")
-    out = r.process_voice_command(text)
-    assert s.names == [] and s.vl_messages == []  # 沒有截圖
-    assert len(s.other) == calls  # 只有規劃，沒有 chat call
-    assert out["replies"] == [reply or r.slow_path.NO_CLOUD_REPLY.format(text)]
-
-
-def test_look_request_after_failed_browser_is_skipped(monkeypatch, tmp_path):
-    """前置步驟（開瀏覽器）失敗時，補救的 read_screen 也要略過，與一般的 read_screen 行為一致"""
-    s = _screen_llm(monkeypatch, tmp_path)
-    ctx = r.ExecContext()
-    ctx.failed.add("browser")
-    ctx.step = {}
-    from mac_ai.router.slow_path import execute_slow_path_llm
-    logs = execute_slow_path_llm("看一下現在畫面的內容是什麼", ctx.step, ctx)
-    assert logs[0].endswith("⏭️ 略過 read_screen：前一步失敗") and s.names == []
+@pytest.mark.parametrize("text", ["網頁是什麼", "螢幕解析度是什麼", "怎麼看螢幕亮度", "能看到畫面嗎", "不要看畫面上寫什麼", "昨天看過畫面"])
+def test_non_look_requests_are_not_read_from_the_screen(cloud, monkeypatch, tmp_path, runner, text):
+    """不是要看畫面（含否定、敘述）：Agent 空計畫時不補 read_screen"""
+    s = Screen(monkeypatch, tmp_path)
+    r.process_voice_command(text)
+    assert runner.finish() == [] and s.names == [] and runner.tasks[0].kind == "empty"
 
 
 # ---------- 5. 說「頁面／網頁」只截前景瀏覽器視窗 ----------
@@ -203,12 +171,12 @@ def test_window_lookup_is_limited_to_browser_opened_in_this_command(monkeypatch,
     assert _shots(s)[0][:5] == ["screencapture", "-x", "-o", "-l", "7029"]
 
 
-def test_llm_planned_read_screen_also_uses_page_scope(monkeypatch, tmp_path):
+def test_agent_planned_read_screen_also_uses_page_scope(cloud, monkeypatch, tmp_path, runner):
     s = Screen(monkeypatch, tmp_path, window_out=WIN)
-    monkeypatch.setattr(llm_client, "_chat", lambda messages, **kw: s.chat(messages, **kw) if kw.get("tools") is False
-                        else {"tool_calls": [tc("read_screen", "{}")]})
-    out = r.process_voice_command("幫我想想這個網頁到底在寫什麼東西")  # Fast 規則外的說法，交給 LLM
+    cloud.reply = Script(agent=[[tc("read_screen", "{}")]], answer=["天氣：晴"])
+    out = r.process_voice_command("幫我想想這個網頁到底在寫什麼東西")  # Fast 規則外的說法
     assert out["steps"][0]["kind"] == "slow"
+    runner.finish()
     assert _shots(s)[0][:5] == ["screencapture", "-x", "-o", "-l", "16304"]
 
 

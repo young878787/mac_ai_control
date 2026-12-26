@@ -9,7 +9,7 @@ from mac_ai.router.local_tools import front_tools, music_tools
 from mac_ai.router.macos import context
 from mac_ai.router.intent.fast_path import FastPathMatcher
 from support.expect import fast_matches
-from support.fakes.llm import forbid_llm
+from support.fakes.cloud import forbid_cloud
 from support.music import SAFARI_PID, WATCH, _control
 from support.music import bg  # noqa: F401  fixture
 
@@ -39,7 +39,7 @@ def test_k1_fast_path_hits_front_action(text, sid, direction):
 
 @pytest.mark.parametrize("text", [c[0] for c in K1_CASES])
 def test_k1_routes_without_llm(monkeypatch, bg, text):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     step = r.process_voice_command(text)["steps"][0]
     assert step["status"] == "ok"
 

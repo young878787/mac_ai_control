@@ -1,4 +1,4 @@
-"""找東西整條路由：語句 → Fast Path → 本機搜尋 → 選擇；本機 0 筆才轉交 LLM（假 LLM）；查詢用使用者原話"""
+"""找東西整條路由：語句 → Fast Path → 本機搜尋 → 選擇；本機 0 筆才轉交 Chat＋背景 Agent（假雲端）；查詢用使用者原話"""
 import json
 import subprocess
 
@@ -6,82 +6,47 @@ import pytest
 
 import mac_ai.router as r
 from support.fakes.cloud_script import Script
-from support.fakes.llm import FakeLLM, forbid_llm, llm_always, tc
+from support.fakes.cloud import forbid_cloud, tc
 
 
-@pytest.fixture
-def xcode(installed_apps):
-    installed_apps({"xcode": "Xcode"})
+WEB = "web_search_or_open_url"
 
 
-def test_reroute_find_to_app(monkeypatch, xcode):
-    llm_always(monkeypatch, [tc("web_search_or_open_url", '{"query":"Xcode"}')])
-    meta = {}
-    calls, _, rejected = r.plan_slow_path("幫我把那個 Xcode 找出來", meta)
-    assert rejected == [] and calls == [("control_mac_app", {"app_name": "Xcode", "action": "open"})]
-    assert meta["reroutes"] == ["[Domain 導向] 搜尋「Xcode」→ app"] and meta["intent"]["domain"] == "app"
+def _planned(cloud, *calls):
+    """背景 Agent 兩份計畫都回同樣的 calls（第一份被拒時重新規劃還是一樣）"""
+    cloud.reply = script = Script(agent=[list(calls), list(calls)], chat=["哼，等著"])
+    return script
 
 
-def test_reroute_find_to_folder_and_file(monkeypatch, xcode):
-    llm_always(monkeypatch, [tc("web_search_or_open_url", '{"query":"下載"}')])
-    calls, _, _ = r.plan_slow_path("找一下下載資料夾")
-    assert calls == [("open_folder", {"path_key": "Downloads"})]
-    llm_always(monkeypatch, [tc("web_search_or_open_url", '{"query":"履歷.pdf"}')])
-    calls, _, _ = r.plan_slow_path("找一下履歷.pdf")
-    assert calls == [("find_file", {"name": "履歷", "kinds": ["pdf"], "filename": "履歷.pdf", "local_only": True, "action": "reveal"})]
-
-
-@pytest.mark.parametrize("utterance,query", [
-    ("搜尋 Xcode", "Xcode"),  # 『搜尋／查』沒有範圍詞：維持網頁搜尋
-    ("查一下 Xcode", "Xcode"),
-    ("幫我找一下最近的新聞", "最近的新聞"),  # 即時資訊維持網頁（天氣改走回答，見 test_route_weather.py）
-    ("網路上找 Xcode", "Xcode"),
-    ("不要找 Xcode", "Xcode"),  # 否定句不導向（維持 LLM 原本的決定）
-    ("找 Xcode 嗎", "Xcode"),  # 提問不導向
-    ("找一下 Xcode", "完全不同的東西"),  # 受詞和 LLM 的 query 對不上：不導向
-])
-def test_web_search_stays_web(monkeypatch, xcode, utterance, query):
-    llm_always(monkeypatch, [tc("web_search_or_open_url", '{"query":"%s"}' % query)])
-    calls, _, rejected = r.plan_slow_path(utterance)
-    assert rejected == [] and calls == [("web_search_or_open_url", {"query": query})]
-
-
-def test_reroute_is_logged_when_executed(monkeypatch, sh, xcode):
-    llm_always(monkeypatch, [tc("web_search_or_open_url", '{"query":"Xcode"}')])
-    step = {}
-    logs = r.execute_slow_path_llm("幫我把那個 Xcode 找出來", step)
-    assert sh == [["open", "-a", "Xcode"]]
-    assert logs[0] == "[Domain 導向] 搜尋「Xcode」→ app" and "control_mac_app" in logs[1]
-    assert step["intent"]["domain"] == "app"
-
-
-def test_llm_app_not_installed_is_rejected_and_opens_nothing(monkeypatch, sh):
-    llm_always(monkeypatch, [tc("control_mac_app", '{"app_name":"Photoshop","action":"open"}')])
+def test_agent_app_not_installed_is_rejected_and_opens_nothing(cloud, sh, runner):
+    _planned(cloud, tc("control_mac_app", '{"app_name":"Photoshop","action":"open"}'))
     out = r.process_voice_command("打開 Photoshop")
-    assert sh == []  # 沒有任何 open -a
-    (step,) = out["steps"]
-    assert step["kind"] == "slow" and step["status"] == "rejected"
-    assert "找不到 App：Photoshop（沒有安裝）" in step["logs"][0]
+    runner.finish()
+    (task,) = runner.tasks
+    assert sh == [] and out["steps"][0]["kind"] == "slow"  # 沒有任何 open -a
+    assert task.extra["fail_reason"] == "rejected" and "找不到 App：Photoshop（沒有安裝）" in task.extra["fail_detail"]
 
 
-def test_llm_installed_app_is_opened(monkeypatch, sh, installed_apps):
+def test_agent_installed_app_is_opened(cloud, sh, installed_apps, runner):
     installed_apps({"chatgpt": "ChatGPT"})
-    llm_always(monkeypatch, [tc("control_mac_app", '{"app_name":"chatgpt","action":"open"}')])
+    _planned(cloud, tc("control_mac_app", '{"app_name":"chatgpt","action":"open"}'))
     r.process_voice_command("我想用 ChatGPT")
+    runner.finish()
     assert sh == [["open", "-a", "ChatGPT"]]
 
 
 @pytest.mark.parametrize("name,args", [
     ("find_file", '{"name":"履歷"}'), ("open_folder", '{"path_key":"Home"}'), ("pick_choice", '{"n":1}'),
 ])
-def test_llm_cannot_call_internal_tools(monkeypatch, sh, name, args):
-    llm_always(monkeypatch, [tc(name, args)])
-    out = r.process_voice_command("我想用電腦做點事")
-    assert sh == [] and out["steps"][0]["status"] == "rejected"
-    assert f"未知工具：{name}" in out["steps"][0]["logs"][0]
+def test_agent_cannot_call_internal_tools(cloud, sh, runner, name, args):
+    _planned(cloud, tc(name, args))
+    r.process_voice_command("我想用電腦做點事")
+    runner.finish()
+    (task,) = runner.tasks
+    assert sh == [] and task.extra["fail_reason"] == "rejected" and f"未知工具：{name}" in task.extra["fail_detail"]
 
 
-# 有本機證據的句子：就算 0 筆也不呼叫 LLM（只回『本機沒有』）；網頁類由 Fast Path 直接搜尋
+# 有本機證據的句子：就算 0 筆也不轉交（只回『本機沒有』）；網頁類由 Fast Path 直接搜尋
 NO_LLM_CASES = [
     ("欸你幫我在電腦裡面找那個叫做履歷的檔案", "local"),
     ("找 report.pdf", "local"),
@@ -93,7 +58,7 @@ NO_LLM_CASES = [
 
 @pytest.mark.parametrize("utterance,kind", NO_LLM_CASES, ids=[c[0] for c in NO_LLM_CASES])
 def test_requests_with_clear_scope_never_call_the_llm(monkeypatch, find_env, utterance, kind):
-    forbid_llm(monkeypatch, "不該呼叫 LLM")
+    forbid_cloud(monkeypatch, "不該轉交")
     (find_env.home / "Downloads").mkdir()
     out = r.process_voice_command(utterance)
     (step,) = out["steps"]
@@ -105,66 +70,59 @@ def test_requests_with_clear_scope_never_call_the_llm(monkeypatch, find_env, utt
         assert google and not find_env.mdfinds()
 
 
-# ---------- 閉環：本機 0 筆、沒有本機證據 → 轉交模型判斷 → 開網頁／確認找不到 ----------
-# 沒說範圍的『找 X』改走聯合搜尋（查詢路由 U6，test_route_federated.py）；轉交只剩『找我的 X』與模型自己選 find_file，這裡用『找我的 X』
+# ---------- 閉環：本機 0 筆、沒有本機證據 → Chat 回話＋背景 Agent 判斷 → 開網頁／確認找不到（F10）----------
+# 沒說範圍的『找 X』改走聯合搜尋（查詢路由 U6，test_route_federated.py）；轉交只剩『找我的 X』，這裡用它
 
-def test_escalated_query_can_become_a_web_search(monkeypatch, find_env):
-    llm = FakeLLM([tc("web_search_or_open_url", '{"query":"python 教學"}')]).install(monkeypatch)
+def test_escalated_query_can_become_a_web_search(cloud, find_env, runner):
+    script = _planned(cloud, tc(WEB, '{"query":"python 教學"}'))
     out = r.process_voice_command("找我的 python 教學")
     (step,) = out["steps"]
-    assert len(find_env.mdfinds()) == 1  # 先搜本機一次；模型的搜尋不會再被導回本機（不繞圈）
-    assert any("google.com/search" in " ".join(c) for c in find_env.opens())
-    assert step["escalated"] == {"label": "python 教學", "scope": "家目錄，不含 ~/Library", "query": "我的 python 教學"}
-    assert step["status"] == "ok" and step["llm_ms"] >= 0
-    assert step["logs"][0].startswith("🔎 本機沒有符合「python 教學」")
-    system, user = llm.calls[0][0]["content"], llm.calls[0][-1]["content"]
-    assert "本機沒有名為" not in system  # 放在使用者訊息：system＋工具定義的前綴快取才不會失效（實測差 2 秒）
-    assert user == "找我的 python 教學\n\n## 本機搜尋結果\n本機沒有名為「python 教學」的檔案。"
-
-
-def test_escalated_query_without_any_action_confirms_not_found(monkeypatch, find_env):
-    llm = FakeLLM("好").install(monkeypatch)  # 模型沒有選任何工具
-    out = r.process_voice_command("找我的履歷")
-    (step,) = out["steps"]
-    assert len(llm.calls) == 1  # 不另外觸發 chat call 閒聊
-    assert out["replies"] == ["⚠️ 找不到「履歷」：本機沒有符合的檔案（範圍：家目錄，不含 ~/Library）；AI 沒有選擇上網搜尋。要上網查請說「搜尋 履歷」"]
-    assert step["status"] == "exec_failed" and find_env.opens() == []
-
-
-def test_escalation_when_llm_is_unavailable_still_answers(monkeypatch, find_env):
-    FakeLLM(error=True).install(monkeypatch)
-    out = r.process_voice_command("找我的 python 教學")
-    (step,) = out["steps"]
-    assert step["status"] == "llm_unavailable" and find_env.opens() == []
-    assert out["replies"][0].startswith("⚠️ 找不到「python 教學」：本機沒有符合的檔案") and "AI 目前無法判斷要不要上網找" in out["replies"][0] and out["replies"][0].endswith("要上網查請說「搜尋 python 教學」")
-
-
-def test_escalation_chat_reply_without_cloud_confirms_not_found(monkeypatch, find_env):
-    llm = FakeLLM([tc("chat_reply", "{}")], {"content": "不該出現"}).install(monkeypatch)
-    out = r.process_voice_command("找我的履歷")
-    assert len(llm.calls) == 1 and out["replies"][0].startswith("⚠️ 找不到「履歷」")  # 本機不聊天（ADR 0037）：保底的找不到
-
-
-def test_escalation_chat_reply_with_cloud_tells_the_cloud_nothing_was_found(monkeypatch, find_env, cloud, runner):
-    FakeLLM([tc("chat_reply", "{}")]).install(monkeypatch)
-    cloud.reply = script = Script(agent=[], chat=["電腦裡沒有這份檔案喔"])
-    out = r.process_voice_command("找我的履歷")
-    assert out["replies"] == ["電腦裡沒有這份檔案喔"]  # 前景 Chat 開場
+    (task,) = runner.tasks
+    assert out["replies"] == ["哼，等著"] and len(script.bodies["chat"]) == 1 and find_env.opens() == []  # 前景只回話
+    assert task.origin == "agent" and [e["state"] for e in runner.of("task")][:1]  # 看板立刻顯示
     runner.finish()
-    assert "本機沒有名為「履歷」的檔案" in script.bodies["agent"][0]["messages"][1]["content"]  # 背景 Agent 規劃帶著本機 0 筆的事實
-    assert runner.of("narration")[-1]["text"].startswith("⚠️ 找不到「履歷」")  # 背景沒找到：保底的找不到（固定句，不再呼叫 Chat）
+    assert len(find_env.mdfinds()) == 1  # 只搜本機一次
+    assert any("google.com/search" in " ".join(c) for c in find_env.opens()) and task.kind == "succeeded"
+    assert step["escalated"] == {"label": "python 教學", "scope": "家目錄，不含 ~/Library", "query": "我的 python 教學"}
+    assert step["status"] == "ok" and step["route"] == "agent" and step["logs"][0].startswith("🔎 本機沒有符合「python 教學」")
+    system, user = (m["content"] for m in script.bodies["agent"][0]["messages"])
+    assert "本機沒有名為" not in system  # 放在使用者訊息：system＋工具定義的前綴快取才不會失效
+    assert user.startswith("找我的 python 教學\n\n## 本機搜尋結果\n本機沒有名為「python 教學」的檔案。")
 
 
-def test_escalation_with_rejected_tool_still_confirms_not_found(monkeypatch, find_env):
-    FakeLLM([tc("control_mac_app", '{"app_name":"Photoshop","action":"open"}')]).install(monkeypatch)
+def test_escalated_query_without_any_action_confirms_not_found(cloud, find_env, runner):
+    cloud.reply = script = Script(chat=["電腦裡沒有這份檔案喔"])  # Agent 空計畫
     out = r.process_voice_command("找我的履歷")
+    assert out["replies"] == ["電腦裡沒有這份檔案喔"]
+    assert runner.finish() == ["⚠️ 找不到「履歷」：本機沒有符合的檔案（範圍：家目錄，不含 ~/Library）；AI 沒有選擇上網搜尋。要上網查請說「搜尋 履歷」"]
+    assert len(script.bodies["chat"]) == 1 and find_env.opens() == []  # 固定句直接送，不再呼叫 Chat
+
+
+def test_escalation_without_cloud_confirms_not_found(find_env, runner):
+    """F11"""
+    out = r.process_voice_command("找我的 python 教學")
     (step,) = out["steps"]
-    assert any("找不到 App：Photoshop" in log for log in step["logs"])
-    assert out["replies"][-1].startswith("⚠️ 找不到「履歷」") and find_env.opens() == []
+    assert step["status"] == "exec_failed" and step["route"] == "local" and find_env.opens() == [] and runner.tasks == []
+    assert out["replies"] == ["⚠️ 找不到「python 教學」：本機沒有符合的檔案（範圍：家目錄，不含 ~/Library）；沒有雲端 AI 可以判斷要不要上網找。"
+                              "要上網查請說「搜尋 python 教學」"]
+
+
+def test_escalation_when_the_cloud_just_went_down_confirms_not_found(cloud, find_env, runner):
+    cloud.reply = OSError("refused")
+    out = r.process_voice_command("找我的履歷")
+    assert out["replies"][0].startswith("⚠️ 找不到「履歷」") and len(out["replies"]) == 1 and runner.tasks == []
+
+
+def test_escalation_with_rejected_tool_opens_nothing(cloud, find_env, runner):
+    _planned(cloud, tc("control_mac_app", '{"app_name":"Photoshop","action":"open"}'))
+    r.process_voice_command("找我的履歷")
+    texts = runner.finish()
+    (task,) = runner.tasks
+    assert "找不到 App：Photoshop" in task.extra["fail_detail"] and texts and find_env.opens() == []
 
 
 def test_found_locally_does_not_call_the_llm(monkeypatch, find_env):
-    forbid_llm(monkeypatch, "本機找得到就不該呼叫 LLM")
+    forbid_cloud(monkeypatch, "本機找得到就不該轉交")
     path = find_env.touch("docs/履歷.pdf")
     find_env.mdfind_paths = [path]
     out = r.process_voice_command("找我的履歷")
@@ -172,15 +130,14 @@ def test_found_locally_does_not_call_the_llm(monkeypatch, find_env):
 
 
 def test_search_failure_is_reported_not_escalated(monkeypatch, find_env):
-    forbid_llm(monkeypatch, "搜尋失敗不該轉交 LLM")
+    forbid_cloud(monkeypatch, "搜尋失敗不該轉交")
     find_env.mdfind_error = subprocess.TimeoutExpired("mdfind", 3)
     out = r.process_voice_command("找我的履歷")
     assert out["steps"][0]["logs"][0].startswith("❌ 檔案搜尋失敗") and out["steps"][0]["status"] == "exec_failed"
 
 
 @pytest.mark.parametrize("utterance", ["找到了", "找不到我的鑰匙", "找最近的電影", "找影片教學"])
-def test_exception_sentences_go_straight_to_the_model(monkeypatch, find_env, cloud, runner, utterance):
-    FakeLLM({"content": "x"}).install(monkeypatch)
+def test_exception_sentences_go_straight_to_chat_and_agent(find_env, cloud, runner, utterance):
     cloud.reply = {"content": "這是回覆"}
     out = r.process_voice_command(utterance)
     (step,) = out["steps"]
@@ -188,24 +145,18 @@ def test_exception_sentences_go_straight_to_the_model(monkeypatch, find_env, clo
     assert out["replies"] == ["這是回覆"]
 
 
-def test_escalation_keeps_spoken_order_with_other_clauses(monkeypatch, find_env):
-    FakeLLM([tc("web_search_or_open_url", '{"query":"python 教學"}')]).install(monkeypatch)
+def test_escalation_does_not_hold_up_the_other_clauses(cloud, find_env, runner):
+    _planned(cloud, tc(WEB, '{"query":"python 教學"}'))
     out = r.process_voice_command("找我的 python 教學，靜音")
     assert [s["kind"] for s in out["steps"]] == ["fast", "fast"]
-    kinds = [c[0] for c in find_env.calls]
-    assert kinds == ["mdfind", "open", "osascript"]  # 搜本機 → 轉交後開網頁 → 靜音，照說話順序
-
-
-def test_model_web_decision_without_local_evidence_is_not_rerouted_back_to_files(monkeypatch):
-    """沒有本機證據的『找 X』：模型判斷要上網就尊重它（本機已由 Fast Path 先找過），不再被導回檔案搜尋"""
-    llm_always(monkeypatch, [tc("web_search_or_open_url", '{"query":"swift 入門教材"}')])
-    calls, _, _ = r.plan_slow_path("找 swift 入門教材")
-    assert calls == [("web_search_or_open_url", {"query": "swift 入門教材"})]
+    assert [c[0] for c in find_env.calls] == ["mdfind", "osascript"]  # 上網找在背景，不擋後面的靜音
+    runner.finish()
+    assert [c[0] for c in find_env.calls] == ["mdfind", "osascript", "open"]
 
 
 def test_the_suggested_next_step_really_searches_the_web(monkeypatch, find_env):
     """保底訊息說『要上網查請說「搜尋 履歷」』：照著說就真的開網頁搜尋，不再問模型"""
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     r.process_voice_command("搜尋 履歷")
     assert [c for c in find_env.opens()] == [["open", "https://www.google.com/search?q=%E5%B1%A5%E6%AD%B7"]]
 
@@ -223,26 +174,18 @@ def google_queries(find_env):
     ("找我的靈感", "灵感 概念 灵感 想法", "我的靈感"),  # 模型混進簡體
     ("找我的 python 教學", "Python 教學", "我的 python 教學"),  # 只差大小寫也一律用原話
 ])
-def test_escalated_web_search_uses_original_words(monkeypatch, find_env, spoken, model_query, expected):
-    FakeLLM([tc("web_search_or_open_url", json.dumps({"query": model_query}))]).install(monkeypatch)
-    out = r.process_voice_command(spoken)
-    (step,) = out["steps"]
+def test_escalated_web_search_uses_original_words(cloud, find_env, runner, spoken, model_query, expected):
+    _planned(cloud, tc(WEB, json.dumps({"query": model_query})))
+    r.process_voice_command(spoken)
+    runner.finish()
     assert google_queries(find_env) == [expected] and len(find_env.mdfinds()) == 1
-    assert step["model_query"] == model_query and step["used_query"] == expected  # 兩者都記下來，方便追查
-    assert step["status"] == "ok"
 
 
-def test_escalation_with_two_web_searches_opens_one_page(monkeypatch, find_env):
-    two = {"tool_calls": [tc("web_search_or_open_url", '{"query":"A 一"}'), tc("web_search_or_open_url", '{"query":"A 二"}')]}
-    FakeLLM(two).install(monkeypatch)
-    r.process_voice_command("找我的附近的餐廳")
-    assert google_queries(find_env) == ["我的附近的餐廳"]
-
-
-def test_model_search_outside_escalation_keeps_the_models_keywords(monkeypatch, sh):
-    """範圍：一般由模型發起的網頁搜尋（不是本機 0 筆轉交）這次不動，仍用模型給的關鍵字"""
-    llm_always(monkeypatch, [tc("web_search_or_open_url", '{"query":"台北天氣"}')])
+def test_agent_search_outside_escalation_keeps_the_agents_keywords(cloud, sh, runner):
+    """範圍：一般由 Agent 發起的網頁搜尋（不是本機 0 筆轉交）用 Agent 給的關鍵字"""
+    _planned(cloud, tc(WEB, '{"query":"台北天氣"}'))
     r.process_voice_command("今天台北天氣會很熱嗎")
+    runner.finish()
     assert sh == [["open", "https://www.google.com/search?q=%E5%8F%B0%E5%8C%97%E5%A4%A9%E6%B0%A3"]]
 
 
@@ -255,9 +198,10 @@ def test_normalize_records_each_misheard_replacement_in_order():
     assert normalize_utterance("開谷哥") == "開Google Chrome"  # 不傳 replacements：行為不變
 
 
-def test_misheard_word_in_a_query_is_restored_to_what_the_user_said(monkeypatch, find_env):
-    FakeLLM([tc("web_search_or_open_url", '{"query":"x"}')]).install(monkeypatch)
+def test_misheard_word_in_a_query_is_restored_to_what_the_user_said(cloud, find_env, runner):
+    _planned(cloud, tc(WEB, '{"query":"x"}'))
     r.process_voice_command("找我的谷哥評價")
+    runner.finish()
     assert google_queries(find_env) == ["我的谷哥評價"]  # 不是「Google Chrome的評價」
 
 
@@ -266,9 +210,10 @@ def test_misheard_word_still_opens_the_app_when_it_is_a_command(find_env):
     assert find_env.opens() == [["open", "-a", "Google Chrome"]]
 
 
-def test_restore_picks_the_right_occurrence_across_clauses(monkeypatch, find_env):
-    FakeLLM([tc("web_search_or_open_url", '{"query":"x"}')]).install(monkeypatch)
+def test_restore_picks_the_right_occurrence_across_clauses(cloud, find_env, runner):
+    _planned(cloud, tc(WEB, '{"query":"x"}'))
     r.process_voice_command("開谷哥瀏覽器，找我的谷哥評價")  # 兩個子句各有一個替換：第二句要對到第二筆（谷哥），不是第一筆（谷哥瀏覽器）
+    runner.finish()
     assert find_env.opens()[0] == ["open", "-a", "Google Chrome"]
     assert google_queries(find_env) == ["我的谷哥評價"]
 
@@ -284,14 +229,12 @@ def test_restore_is_skipped_when_it_cannot_be_matched():
 
 
 # ---------- 運算時間記錄 ----------
-def test_escalation_records_stage_timings(monkeypatch, find_env):
-    FakeLLM([tc("web_search_or_open_url", '{"query":"x"}')]).install(monkeypatch)
+def test_escalation_records_stage_timings(cloud, find_env, runner):
     out = r.process_voice_command("找我的 python 教學")
     (step,) = out["steps"]
-    assert {"find_ms", "extract_ms", "llm_ms", "validate_ms", "ms"} <= set(step)
+    assert {"find_ms", "extract_ms", "llm_ms", "ms"} <= set(step)
     assert 0 <= step["extract_ms"] < 5 and step["find_ms"] >= 0  # 原話查詢（含誤聽還原）的運算時間
     assert step["ms"] >= step["find_ms"] + step["llm_ms"]
-    print(f"\n轉交各階段：搜本機 {step['find_ms']:.2f}ms｜截取原話 {step['extract_ms']:.3f}ms｜LLM(假) {step['llm_ms']:.2f}ms｜整步 {step['ms']:.2f}ms")
 
 
 # ---------- 整條路徑：語句 → Fast Path → 檔案搜尋 → 選擇 ----------

@@ -8,7 +8,6 @@ from mac_ai import config
 from mac_ai.router.llm import cloud_client
 from mac_ai.stt import completeness
 from support.fakes.cloud_script import Script
-from support.fakes.llm import FakeLLM
 
 
 # ---------- .env ----------
@@ -137,9 +136,8 @@ def test_success_and_bad_response_have_no_breaker_field(cloud, monkeypatch):
 
 # ---------- 回應快取開關 ----------
 def test_no_cache_flag_is_on_for_chat_and_off_for_the_agent_plan(cloud, monkeypatch, runner):
-    FakeLLM(plan={"content": "本機回覆"}).install(monkeypatch)
     cloud.reply = script = Script(agent=[], chat=["哼，知道了"])
-    r.process_voice_command("今天心情不錯")  # 本機沒選工具 → 前景 Chat 開場＋背景 Agent 規劃
+    r.process_voice_command("今天心情不錯")  # 前景 Chat 回話＋背景 Agent 規劃
     runner.finish()
     assert script.bodies["chat"] and script.bodies["agent"]
     assert all(b["cache"] == {"no-cache": True} for b in script.bodies["chat"])  # Chat 永遠繞過回應快取（同一句再說要有新回答）
@@ -277,7 +275,7 @@ def test_agent_split_tools_only_accept_their_own_actions(call, ok):
 
 def test_agent_dark_mode_runs_the_local_power_tool_and_shares_its_block():
     from mac_ai.router import slow_path
-    from support.fakes.llm import tc
+    from support.fakes.cloud import tc
     call = [tc("dark_mode", {"action": "dark_mode_on"})]
     calls, rejected, _ = slow_path.validate_calls(call, "開深色模式", None, None, set(), cloud_client.agent_schemas(True))
     assert calls == [("dark_mode", {"action": "dark_mode_on"})] and rejected == []  # 驗證回 Agent 的名稱，執行時才換

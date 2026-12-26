@@ -10,7 +10,7 @@ import pytest
 from mac_ai import config
 from mac_ai.router.local_tools import music_tools
 from mac_ai.router.state import music_prefs
-from support.fakes.llm import forbid_llm
+from support.fakes.cloud import forbid_cloud
 from support.music import DAY, T0, Y_ID, Y_QUERY, Y_URL, _events, _rows, _step
 from support.music import mclock, tabs  # noqa: F401  fixture
 from support.fakes.youtube import load, set_real, video, web_response
@@ -18,7 +18,7 @@ from support.fakes.youtube import net  # noqa: F401  fixture
 
 
 def test_y_play_whole_route_writes_everything(net, tabs, music_db, mclock, monkeypatch):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     set_real(net, "qingtian")
     step = _step("我想聽晴天")
     assert step["logs"][0].startswith("✅ 播放：") and step["status"] == "ok"
@@ -286,7 +286,7 @@ def test_y16_all_connects_and_writes_happen_on_the_calling_thread(net, tabs, mus
 
 # ---------- S6：常聽的歌 ----------
 def test_s6_empty_history_says_so_and_opens_nothing(net, tabs, music_db, mclock, monkeypatch):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     step = _step("我想聽歌")
     assert step["logs"] == [music_prefs.NO_HISTORY_MESSAGE] and step["status"] == "exec_failed"
     assert net.calls == [] and tabs.of("open") == [] and tabs.of("osascript") == [] and _events(music_db) == []

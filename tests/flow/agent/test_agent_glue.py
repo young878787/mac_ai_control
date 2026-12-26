@@ -11,14 +11,14 @@ from mac_ai.router.chat import memory
 from mac_ai.router.llm import cloud_client
 from mac_ai.router.exec.exec_context import ExecContext
 from mac_ai.router.intent.query_intent import explicit_open
-from support.fakes.llm import tc
+from support.fakes.cloud import tc
 
 pytestmark = pytest.mark.flow
 
 
 def info(utterance, **kw):
     return {"utterance": utterance, "origin": "agent", "web": True, "local_miss": None, "front": None, "done": None,
-            "blocked": frozenset(), "targets": set(), "guard": None, **kw}
+            "blocked": frozenset(), "targets": set(), **kw}
 
 
 def preflight(utterance, *calls, **kw):
@@ -91,11 +91,6 @@ def test_preflight_rejects_one_step_keeps_others_and_skips_blocked():
     assert list(check.rejected) == [2]
 
 
-def test_question_does_not_run_state_tools_including_dark_mode():
-    check = preflight("現在是深色模式嗎？", ("dark_mode", {"action": "dark_mode_on"}), guard="info_question")
-    assert check.calls == [] and "提問句" in check.rejected[0]
-
-
 def test_preflight_keeps_agent_tool_names():
     check = preflight("切成深色模式", ("dark_mode", {"action": "dark_mode_on"}))
     assert check.calls == [("dark_mode", {"action": "dark_mode_on"})]
@@ -164,7 +159,12 @@ def test_fallback_changing_fact_queries_in_background():
     assert slow_path.agent_fallback(info("台積電現在股價多少")) == [("web_answer", {"query": "台積電現在股價多少"})]
     assert slow_path.agent_fallback(info("台積電現在股價多少", web=False)) == []
     assert slow_path.agent_fallback(info("台積電現在股價多少", blocked=frozenset({"web_search_or_open_url"}))) == []
-    assert slow_path.agent_fallback(info("台積電現在股價多少", origin="chat")) == []  # 已經回過話：安靜結束
+    assert slow_path.agent_fallback(info("台積電現在股價多少", origin="chat")) == [("web_answer", {"query": "台積電現在股價多少"})]  # 前景 Chat 只能憑記憶說
+
+
+@pytest.mark.parametrize("text", ["不要查台積電現在股價多少", "剛剛查過台積電現在股價多少"])
+def test_fallback_never_queries_for_a_negated_or_narrated_sentence(text):
+    assert slow_path.agent_fallback(info(text, origin="chat")) == []
 
 
 def test_fallback_local_miss_sets_the_reply():

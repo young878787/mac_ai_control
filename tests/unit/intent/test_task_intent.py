@@ -1,18 +1,8 @@
-"""前景 Chat＋背景 Agent 的兩個純比對（計畫 docs/plans/active/v1_0_chat_agent.md §2.1、§2.2、A9）：動作詞與任務控制"""
+"""前景 Chat＋背景 Agent 的兩個純比對（v1.0 計畫 §2.2、§6.6）：任務控制與回話裡的承諾"""
 import pytest
 
 from mac_ai.router.text.lexicon import QUERY_CUES
-from mac_ai.router.intent.query_intent import has_action_cue, task_intent
-
-
-@pytest.mark.parametrize("word", QUERY_CUES["action_cue"])
-def test_every_action_cue_word_counts(word):
-    assert has_action_cue(f"好累喔，{word}一下好了")
-
-
-@pytest.mark.parametrize("text", ["我今天好開心", "沒關係啦", "你開玩笑吧", "好無聊喔", "今天好累喔", "謝謝你喔，你好棒"])
-def test_chat_without_action_words_is_not_an_action(text):
-    assert not has_action_cue(text)
+from mac_ai.router.intent.query_intent import task_intent
 
 
 @pytest.mark.parametrize("word, intent", [(w, "status") for w in QUERY_CUES["task_status"]]

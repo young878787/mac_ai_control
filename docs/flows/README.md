@@ -7,7 +7,7 @@
 | 檔案 | 類別 | 內容 | 章節字母 |
 |---|---|---|---|
 | [main-flow.md](main-flow.md) | 流程檔 | 輸入 → 路由 → 執行 → 回報，以及點歌、天氣、長尾回答、查詢路由、桌面端事件流 | A、B、C、E、F、G、H、I、J、N |
-| [slow-path.md](slow-path.md) | 流程檔 | LLM 規劃、只聊天的一步、`validate_calls` 順序 | D、K |
+| [slow-path.md](slow-path.md) | 流程檔 | 前景 Chat 回話、沒有雲端的補救、`validate_calls` 順序 | D、K |
 | [agent-tasks.md](agent-tasks.md) | 流程檔 | 背景任務：Agent 規劃與執行、Hook 閉環、旁白 | L、M |
 | [module-deps.md](module-deps.md) | 結構檔 | `mac_ai/` 的分層、編排流向、例外與結構債（規則以 `.importlinter` 為準） | — |
 
@@ -55,7 +55,7 @@
   | 外部服務（雲端、本機 LLM、Brave、氣象署、Open-Meteo、InnerTube） | `Id[["…"]]` |
 
 - 結果節點以 ✅／⚠️／❌／⏭️ 開頭（紅線 11）。
-- 守門與信任邊界（`negation_blocked`、`intent_guard`、`validate_calls`、`validate_tool_call`）出現在流程上時一定要畫成判斷節點。
+- 守門與信任邊界（`negation_blocked`、`validate_calls`、`validate_tool_call`）出現在流程上時一定要畫成判斷節點。
 - 識別字照程式碼原樣寫，不加反引號，方便 grep。
 
 ### 4.3 邊

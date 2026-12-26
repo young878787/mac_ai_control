@@ -2,7 +2,7 @@
 純邏輯、時鐘注入；Chat 呼叫（speak）與送出（send）都由上層注入（task_runner），這裡不 import 編排層、不起執行緒。
 - 當 Hook（優先序 90）收事件，tick() 由旁白執行緒定期呼叫。
 - 門檻：progress 要 salience ≥ 0.5、每個任務最多一則；slow 一則；終態一則（N9：每個任務的旁白 Chat ≤ 3）。
-- 節流：同一個任務兩則旁白（含前景開場，note_spoken）至少隔 NARRATE_TASK_GAP_S；progress、slow 要等，終態不等。
+- 節流：同一個任務兩則旁白（含前景的回話，note_spoken）至少隔 NARRATE_TASK_GAP_S；progress、slow 要等，終態不等。
 - 合併：同一次 tick 裡能講的、不同任務、事件時間相差 NARRATE_MERGE_S 內的合成一則（merged）。
 - 讓位：前景 Chat 持有 TalkerGate 時不講；progress 等超過 NARRATE_TTL_S 就丟掉，其他不過期。
 - 結果類：計畫裡有 read_screen／web_answer 的直接送工具結果、local_miss 直接送「找不到」，都不呼叫 Chat；
@@ -110,7 +110,7 @@ class Narrator:
         return None  # created、queued、planned、step、replanning：不講；cancelled：前景的 cancelled 場景講過了
 
     def note_spoken(self, task_id: int) -> None:
-        """前景開場（opening／reply_check）也算這個任務的一則旁白（節流用）"""
+        """前景 Chat 這一句的回話也算這個任務的一則旁白（節流用）"""
         with self._lock:
             self._said.setdefault(task_id, _Said()).last_t = self.clock()
 

@@ -12,7 +12,7 @@ import pytest
 import mac_ai.router as r
 from mac_ai.router.state import prefs_db, weather_prefs
 from support.expect import fast_matches
-from support.fakes.llm import FakeLLM, forbid_llm
+from support.fakes.cloud import forbid_cloud
 from support.fakes.weather import CWA_TODAY, CWA_TOMORROW, KEY, METEO_TODAY, METEO_TOMORROW, NOW_EPOCH, net  # noqa: F401
 
 COLD = weather_prefs.COLD_START_MESSAGE
@@ -75,10 +75,10 @@ def test_negative_never_produces_get_weather(text):
 
 
 @pytest.mark.parametrize("text", GUARDED)
-def test_guarded_sentences_never_call_the_llm_or_fetch(monkeypatch, sh, net, text):
-    forbid_llm(monkeypatch)
-    r.process_voice_command(text)
-    assert sh == [] and net.calls == []
+def test_guarded_sentences_never_fetch(sh, net, text):
+    """否定、敘述不查天氣：交給 Chat 與背景 Agent（這裡沒有雲端 → 固定句）"""
+    out = r.process_voice_command(text)
+    assert out["steps"][0]["kind"] == "slow" and out["replies"][0].startswith("⚠️ 沒有雲端 AI") and sh == [] and net.calls == []
 
 
 def test_match_has_no_io(monkeypatch):
@@ -93,7 +93,7 @@ def test_match_has_no_io(monkeypatch):
 
 def test_open_the_web_sentences_keep_their_current_behaviour(monkeypatch, sh):
     """明說要看畫面的句子：照舊開 Google 搜尋頁，天氣規則不攔（句首的「搜尋」不再算明說，U7）"""
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     r.process_voice_command("上網查台北天氣")
     assert sh == [["open", "https://www.google.com/search?q=%E5%8F%B0%E5%8C%97%E5%A4%A9%E6%B0%A3"]]
 
@@ -114,7 +114,7 @@ def say(text):
 
 
 def test_answer_with_key_uses_cwa_and_opens_nothing(monkeypatch, sh, net, at_noon, with_key):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     out = say("台北天氣")
     step = out["steps"][0]
     assert out["replies"] == [CWA_TODAY] and step["logs"] == [f"✅ {CWA_TODAY}"] and step["status"] == "ok"
@@ -123,12 +123,12 @@ def test_answer_with_key_uses_cwa_and_opens_nothing(monkeypatch, sh, net, at_noo
 
 
 def test_tomorrow_questions(monkeypatch, sh, net, at_noon, with_key):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     assert say("台北明天會下雨嗎")["replies"] == [CWA_TOMORROW]
 
 
 def test_without_key_uses_open_meteo(monkeypatch, sh, net, at_noon):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     out = say("台北天氣")
     assert out["replies"] == [METEO_TODAY] and net.names() == ["meteo"] and out["steps"][0]["weather"]["source"] == "Open-Meteo"
     assert say("台北明天天氣")["replies"] == [METEO_TOMORROW]
@@ -136,7 +136,7 @@ def test_without_key_uses_open_meteo(monkeypatch, sh, net, at_noon):
 
 @pytest.mark.parametrize("failure", [urllib.error.URLError(TimeoutError()), 500, b"<html>", {"success": "true", "records": {"location": []}}])
 def test_cwa_failure_falls_back_to_open_meteo_and_is_still_a_success(monkeypatch, sh, net, at_noon, with_key, failure):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     net.set("cwa", failure)
     out = say("台北天氣")
     step = out["steps"][0]
@@ -145,7 +145,7 @@ def test_cwa_failure_falls_back_to_open_meteo_and_is_still_a_success(monkeypatch
 
 
 def test_both_sources_down_replies_not_found_without_opening_anything(monkeypatch, sh, net, at_noon, with_key):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     net.set("cwa", urllib.error.URLError(TimeoutError())).set("meteo", urllib.error.URLError(TimeoutError()))
     out = say("台北天氣")
     step = out["steps"][0]
@@ -155,20 +155,20 @@ def test_both_sources_down_replies_not_found_without_opening_anything(monkeypatc
 
 
 def test_no_key_and_open_meteo_down_is_not_found(monkeypatch, sh, net, at_noon):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     net.set("meteo", 503)
     out = say("今天台北天氣")
     assert out["steps"][0]["logs"][0].startswith("❌ 嗚…我查不到臺北市的天氣") and net.names() == ["meteo"]
 
 
 def test_an_exception_in_the_client_never_escapes(monkeypatch, sh, net, at_noon, with_key):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     net.set("cwa", MemoryError("boom"))
     assert say("台北天氣")["steps"][0]["status"] == "ok"  # 當成失敗改查 Open-Meteo
 
 
 def test_key_never_appears_in_outputs_or_urls(monkeypatch, capsys, sh, net, at_noon, with_key):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     net.set("cwa", urllib.error.HTTPError(f"https://x/?Authorization={KEY}", 401, "bad", {}, None))
     outputs = [say("台北天氣"), say("高雄明天會下雨嗎")]
     shown = json.dumps(outputs, ensure_ascii=False, default=str) + capsys.readouterr().out
@@ -182,20 +182,20 @@ def rows(music_db):
 
 
 def test_cold_start_asks_for_a_city_without_any_network(monkeypatch, sh, net, at_noon, music_db):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     out = say("明天天氣")
     assert out["steps"][0]["logs"] == [COLD] and out["replies"] == [] and net.calls == [] and sh == [] and rows(music_db) == []
 
 
 def test_database_not_ready_is_cold_start_but_explicit_city_still_answers(monkeypatch, sh, net, at_noon):
     """資料庫還沒準備好（music_db fixture 沒啟動）：說了縣市照常回答、不記；沒說縣市當冷啟動"""
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     assert say("台北天氣")["replies"] == [METEO_TODAY]
     assert say("明天天氣")["steps"][0]["logs"] == [COLD]
 
 
 def test_explicit_cities_are_recorded_and_default_uses_the_most_asked(monkeypatch, sh, net, at_noon, music_db):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     for text in ("高雄天氣", "台北天氣", "高雄明天會下雨嗎"):
         say(text)
     assert rows(music_db) == [(KAOHSIUNG,), (TAIPEI,), (KAOHSIUNG,)]
@@ -206,14 +206,14 @@ def test_explicit_cities_are_recorded_and_default_uses_the_most_asked(monkeypatc
 
 
 def test_a_city_is_recorded_even_when_the_lookup_fails(monkeypatch, sh, net, at_noon, music_db):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     net.set("meteo", 500)
     say("台中天氣")
     assert rows(music_db) == [("臺中市",)]
 
 
 def test_database_error_does_not_break_the_answer(monkeypatch, sh, net, at_noon, music_db):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     music_db.conn().execute("DROP TABLE weather_queries")
     out = say("台北天氣")
     assert out["replies"] == [METEO_TODAY] and out["steps"][0]["weather"]["db_error"] == "OperationalError"
@@ -223,7 +223,7 @@ def test_clock_is_taipei_time_even_if_machine_timezone_differs(monkeypatch, sh, 
     """氣象署時段是台北時間：現在時間用 UTC+8 換算，不依賴這台電腦的時區（洛杉磯此刻還是 11-22 18:00）"""
     import os
     import time
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     monkeypatch.setattr(prefs_db, "_now", lambda: NOW_EPOCH)
     old = os.environ.get("TZ")
     os.environ["TZ"] = "America/Los_Angeles"
@@ -238,25 +238,24 @@ def test_clock_is_taipei_time_even_if_machine_timezone_differs(monkeypatch, sh, 
         time.tzset()
 
 
-# ---------- 超過 36 小時、LLM 路徑不受影響 ----------
+# ---------- 超過 36 小時、slow 段不受影響 ----------
 def test_far_future_goes_where_it_went_before(monkeypatch, sh, net, at_noon):
-    """後天天氣不在窄規則內：Fast Path 不命中，照舊交給 Slow Path（這裡 LLM 預設不可用 → 告知沒處理），不碰天氣來源"""
+    """後天天氣不在窄規則內：Fast Path 不命中，照舊交給 Slow Path（這裡沒有雲端 → 告知沒處理），不碰天氣來源"""
     out = say("後天天氣")
     assert out["steps"][0]["kind"] == "slow" and "cwa" not in net.names() and "meteo" not in net.names()
 
 
-def test_weather_sentences_do_not_reach_the_llm_or_cloud(monkeypatch, sh, net, at_noon, with_key):
-    llm = FakeLLM().install(monkeypatch)
+def test_weather_sentences_do_not_reach_the_cloud(monkeypatch, sh, net, at_noon, with_key):
+    forbid_cloud(monkeypatch)
     for text, _ in POSITIVE[:12]:
         say(text)
-    assert llm.plans == [] and llm.chats == []
 
 
 # ---------- 居住地、冷啟動接續、「我住 X」（計畫 2026-11-24-weather-city-and-answer-timeout.md；A5～A7、A9）----------
 from mac_ai.router.state import profile_store, weather_followup  # noqa: E402
 from mac_ai.router.llm import cloud_client
 from support.clock import Clock  # noqa: E402
-from support.fakes.llm import tc  # noqa: E402
+from support.fakes.cloud import tc# noqa: E402
 
 
 def home(music_db):
@@ -276,7 +275,7 @@ def chat_cloud(cloud):
 
 # A5：居住地優先於統計
 def test_home_city_beats_the_statistics(monkeypatch, sh, net, at_noon, music_db):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     for _ in range(5):
         weather_prefs.record_city(music_db.conn(), KAOHSIUNG, NOW_EPOCH)
     profile_store.set(music_db.conn(), profile_store.HOME_CITY, TAIPEI, "said", NOW_EPOCH)
@@ -285,14 +284,14 @@ def test_home_city_beats_the_statistics(monkeypatch, sh, net, at_noon, music_db)
 
 
 def test_explicit_city_still_wins_and_does_not_change_the_home(monkeypatch, sh, net, at_noon, music_db):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     profile_store.set(music_db.conn(), profile_store.HOME_CITY, TAIPEI, "said", NOW_EPOCH)
     out = say("高雄明天天氣")
     assert out["replies"][0].startswith("高雄市明天") and home(music_db) == TAIPEI
 
 
 def test_without_a_home_the_statistics_are_used_as_before(monkeypatch, sh, net, at_noon, music_db):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     weather_prefs.record_city(music_db.conn(), KAOHSIUNG, NOW_EPOCH)
     out = say("明天天氣")
     assert out["replies"][0].startswith("高雄市明天") and out["steps"][0]["weather"]["default"] == "stats"
@@ -302,7 +301,7 @@ def test_without_a_home_the_statistics_are_used_as_before(monkeypatch, sh, net, 
 @pytest.mark.parametrize("reply, city", [("台北", TAIPEI), ("台北啦", TAIPEI), ("我住台北", TAIPEI), ("在台中", "臺中市"),
                                          ("我家在高雄", KAOHSIUNG)])
 def test_city_reply_after_cold_start_answers_the_original_question(monkeypatch, sh, net, at_noon, music_db, reply, city):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     assert say("明天天氣")["steps"][0]["logs"] == [COLD]
     out = say(reply)
     (step,) = out["steps"]
@@ -312,7 +311,7 @@ def test_city_reply_after_cold_start_answers_the_original_question(monkeypatch, 
 
 
 def test_city_reply_keeps_the_part_of_day(monkeypatch, sh, net, at_noon, music_db):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     say("明晚會下雨嗎")
     out = say("台北")
     assert out["replies"][0].startswith("臺北市明晚") and "明天白天" not in out["replies"][0]
@@ -364,32 +363,21 @@ def test_tools_proposed_by_the_cloud_are_never_run(chat_cloud, sh, net, at_noon,
     assert out["replies"] == ["好～記住你住臺北市了，之後問天氣就查臺北市喔"] and home(music_db) == TAIPEI
 
 
-def test_breaker_open_uses_the_fixed_sentence_without_any_model(cloud, sh, net, at_noon, music_db, monkeypatch):
-    llm = FakeLLM(plan=[tc("read_screen")], chat="不該用到").install(monkeypatch)
+def test_breaker_open_uses_the_fixed_sentence_without_any_model(cloud, sh, net, at_noon, music_db):
     cloud_client._down_until = float("inf")
     out = say("我住台北")
-    assert llm.calls == [] and cloud.requests == [] and out["replies"] == ["好～記住你住臺北市了，之後問天氣就查臺北市喔"]
-    assert out["steps"][0]["route"] == "local" and home(music_db) == TAIPEI  # 本機不聊天（ADR 0037）
+    assert cloud.requests == [] and out["replies"] == ["好～記住你住臺北市了，之後問天氣就查臺北市喔"]
+    assert out["steps"][0]["route"] == "local" and home(music_db) == TAIPEI
 
 
-def test_no_cloud_uses_the_fixed_sentence(sh, net, at_noon, music_db, monkeypatch):
-    llm = FakeLLM(plan=[tc("read_screen")], chat="不該用到").install(monkeypatch)
+def test_no_cloud_uses_the_fixed_sentence(sh, net, at_noon, music_db):
     out = say("我住台北")
-    assert llm.calls == [] and out["replies"] == ["好～記住你住臺北市了，之後問天氣就查臺北市喔"] and home(music_db) == TAIPEI
+    assert out["replies"] == ["好～記住你住臺北市了，之後問天氣就查臺北市喔"] and home(music_db) == TAIPEI
 
 
-@pytest.mark.parametrize("setup", ["cloud_empty", "cloud_down", "local_error", "local_empty"])
-def test_no_text_from_the_model_falls_back_to_a_fixed_sentence(cloud, sh, net, at_noon, music_db, monkeypatch, setup):
-    import urllib.error
-    if setup == "cloud_empty":
-        cloud.reply = {"content": ""}
-        FakeLLM(chat="不該用到").install(monkeypatch)
-    elif setup == "cloud_down":
-        cloud.reply = urllib.error.URLError("down")
-        FakeLLM(chat="").install(monkeypatch)
-    else:
-        cloud_client._down_until = float("inf")
-        FakeLLM(error=True).install(monkeypatch) if setup == "local_error" else FakeLLM(chat="").install(monkeypatch)
+@pytest.mark.parametrize("reply", [{"content": ""}, OSError("down")], ids=["cloud_empty", "cloud_down"])
+def test_no_text_from_the_model_falls_back_to_a_fixed_sentence(cloud, sh, net, at_noon, music_db, reply):
+    cloud.reply = reply
     out = say("我住台北")
     assert out["replies"] == ["好～記住你住臺北市了，之後問天氣就查臺北市喔"] and out["steps"][0]["status"] == "ok"
     assert home(music_db) == TAIPEI
@@ -416,7 +404,7 @@ def test_saying_it_again_overwrites_the_home(chat_cloud, sh, net, at_noon, music
 # A9：「我住 X＋天氣」
 @pytest.mark.parametrize("text, day", [("我住台北幫我查台北的天氣", "today"), ("我住台北明天天氣如何", "tomorrow")])
 def test_i_live_in_x_plus_weather_answers_and_sets_home(monkeypatch, sh, net, at_noon, music_db, text, day):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     out = say(text)
     assert out["replies"] == [METEO_TODAY if day == "today" else METEO_TOMORROW]
     assert home_row(music_db) == (TAIPEI, "said") and rows(music_db) == [(TAIPEI,)]

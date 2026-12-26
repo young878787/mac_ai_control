@@ -6,7 +6,6 @@ import pytest
 
 from mac_ai.router.intent.fast_path import FastPathMatcher
 from mac_ai.router.text.normalize import normalize_utterance
-from mac_ai.router.slow_path import intent_guard
 from support.corpus.route_corpus import CORPUS, LABEL, MIN_COUNT
 
 
@@ -16,7 +15,6 @@ def test_sentence_reaches_router(text):
     normalized = normalize_utterance(text)
     hits = [c for c in m.split_clauses(normalized) if m.match(c)]
     assert hits == [], f"{text!r} 有子句命中 Fast Path：{hits}（不會整句交給分流）"
-    assert intent_guard(normalized) != "no_action", f"{text!r} 被 G1 擋下，到不了分流"
 
 
 def test_no_duplicates():

@@ -17,11 +17,11 @@ from mac_ai.router.state import prefs_db, sources
 from mac_ai.router.llm import cloud_client
 from support.fakes.cloud import KEY as AI_KEY
 from support.fakes.cloud_script import Script
-from support.fakes.llm import FakeLLM, tc
+from support.fakes.cloud import tc
 from support.fakes.web import KEY as BRAVE_KEY
 from support.fakes.web import FakeBrave, brave, load  # noqa: F401
 
-ASK = "誰發明了電話"  # 交給雲端規劃的問句（chat_agent 線，origin=chat）：Fast Path 未命中、守門不擋、不是會變的事實（「周杰倫是誰」這類由 Fast Path 直接查證，見 test_route_verify.py）
+ASK = "誰發明了電話"  # 交給背景 Agent 規劃的問句（origin=chat）：Fast Path 未命中、守門不擋、不是會變的事實（「周杰倫是誰」這類由 Fast Path 直接查證，見 test_route_verify.py）
 ANSWER = "周杰倫是臺灣華語流行音樂創作歌手。"
 FIRST_URL = "https://zh.wikipedia.org/wiki/%E5%91%A8%E6%9D%B0%E5%80%AB"
 SEARCH_PAGE = "https://www.google.com/search?q="
@@ -37,12 +37,7 @@ def web_plan(query="周杰倫"):
 
 
 @pytest.fixture
-def local(monkeypatch):
-    return FakeLLM(plan={"content": "本機回覆"}, chat="本機聊天").install(monkeypatch)
-
-
-@pytest.fixture
-def web(cloud, brave, local, runner):
+def web(cloud, brave, runner):
     """兩把金鑰都有：背景 Agent 規劃選 web_answer、回答那次回 ANSWER（任務由 runner.finish() 跑完）"""
     cloud.reply = scripted(web_plan())
     return cloud
@@ -72,7 +67,7 @@ def only_task(runner):
 
 
 # ---------- 沒有金鑰＝現況（A6）----------
-def test_without_search_key_tools_are_exactly_as_before_and_search_is_never_called(cloud, local, sh, monkeypatch, runner):
+def test_without_search_key_tools_are_exactly_as_before_and_search_is_never_called(cloud, sh, monkeypatch, runner):
     fake = FakeBrave()
     monkeypatch.setattr("urllib.request.urlopen", fake)
     cloud.reply = {"content": "好的～"}
@@ -82,7 +77,7 @@ def test_without_search_key_tools_are_exactly_as_before_and_search_is_never_call
     assert plan["tools"] == cloud_client.agent_tools(False, "chat") and "web_answer" not in json.dumps(plan["tools"]) and fake.calls == []
 
 
-def test_a_misbehaving_cloud_cannot_call_web_answer_without_the_search_key(cloud, local, sh, runner):
+def test_a_misbehaving_cloud_cannot_call_web_answer_without_the_search_key(cloud, sh, runner):
     bad = {"tool_calls": [tc("web_answer", {"query": "周杰倫"})]}
     cloud.reply = Script(agent=[bad, bad])  # 規劃一次、重新規劃一次，都被拒
     say(ASK)
@@ -92,10 +87,9 @@ def test_a_misbehaving_cloud_cannot_call_web_answer_without_the_search_key(cloud
     assert opened(sh) == [] and task.calls == []
 
 
-def test_without_cloud_key_search_key_alone_does_nothing(brave, local, sh):
-    local.plan = {"tool_calls": [tc("chat_reply")]}
-    say(ASK)
-    assert brave.calls == [] and local.plans and "web_answer" not in json.dumps(local.plans[0])
+def test_without_cloud_key_search_key_alone_does_nothing(brave, sh):
+    out = say(ASK)
+    assert brave.calls == [] and out["replies"] == [slow_path.NO_CLOUD_REPLY.format(ASK)] and sh == []
 
 
 def test_search_key_without_search_never_changes_other_cloud_sentences(web, sh, runner):
@@ -116,13 +110,13 @@ def test_search_key_adds_web_answer_as_the_last_tool(web, brave, sh, runner):
     assert plan["tools"][:-1] == cloud_client.agent_tools(False, "chat") and plan["tools"][-1]["function"]["name"] == "web_answer"
 
 
-def test_planning_message_ends_with_taipei_date_only_when_web_answer_is_offered(web, brave, sh, monkeypatch, runner):
+def test_planning_message_has_taipei_date_only_when_web_answer_is_offered(web, brave, sh, monkeypatch, runner):
     monkeypatch.setattr(prefs_db, "_now", lambda: 1795365000.0)  # 2026-11-22 16:30 UTC＝台北 2026-11-23 00:30
     say(ASK)
     runner.finish()
     plan = planning(web)[0]
     assert plan["messages"][0]["content"] == cloud_client.AGENT_SYSTEM_PROMPT  # system 不變，日期只放 user
-    assert plan["messages"][1]["content"].endswith("\n\n## 今天日期\n2026-11-23")
+    assert plan["messages"][1]["content"].startswith(f"{ASK}\n\n## 今天日期\n2026-11-23\n\n## 前景剛說的話\n")
     (answer,) = answering(web)
     assert '<search_results today="2026-11-23">' in answer["messages"][1]["content"]  # 規劃與回答兩次呼叫同一個日期
 
@@ -134,7 +128,7 @@ def test_who_won_question_is_answered_not_rewritten_to_open_web(web, brave, sh):
     assert step["status"] == "ok" and out["replies"] == [f"{ANSWER} 要打開來源嗎？"] and opened(sh) == []
 
 
-def test_without_search_key_planning_message_has_no_date(cloud, local, sh, runner):
+def test_without_search_key_planning_message_has_no_date(cloud, sh, runner):
     cloud.reply = {"content": "好的～"}
     say(ASK)
     runner.finish()
@@ -391,8 +385,8 @@ def test_neutral_statement_without_open_word_is_answered_in_background(web, brav
     assert len(brave.calls) == 1 and opened(sh) == []
 
 
-def test_state_tools_in_info_questions_reject_the_whole_plan(web, brave, sh, runner):
-    """提問句：會改變狀態的工具不執行（提問守門）；這一份計畫有一步被拒，整份不執行（web_answer 也不跑），重新規劃沒有內容 → EMPTY"""
+def test_a_hidden_tool_in_the_plan_rejects_the_whole_plan(web, brave, sh, runner):
+    """看不到的工具（origin=chat 的電源工具）不執行；這一份計畫有一步被拒，整份不執行（web_answer 也不跑），重新規劃沒有內容 → EMPTY"""
     web.reply = Script(agent=[{"tool_calls": [tc("web_answer", {"query": "日本首都"}), tc("system_power_action", {"action": "sleep"})]}])
     say("日本的首都是哪裡")
     runner.finish()
@@ -401,12 +395,13 @@ def test_state_tools_in_info_questions_reject_the_whole_plan(web, brave, sh, run
     assert task.kind == "empty"
 
 
-# ---------- G1 與熱路徑 ----------
+# ---------- 否定、敘述與熱路徑 ----------
 @pytest.mark.parametrize("text", ["不要查周杰倫是誰", "我不想知道周杰倫是誰", "剛剛查過周杰倫是誰了"])
-def test_negative_and_narrative_sentences_never_search(web, brave, sh, text):
-    web.reply = {"tool_calls": [{"type": "function", "function": {"name": "web_answer", "arguments": '{"query":"周杰倫"}'}}]}
-    out = say(text)  # 有雲端：只聊天（ADR 0037），模型提的 web_answer 不執行
-    assert brave.calls == [] and len(web.requests) == 1 and out["replies"] == [slow_path.NO_ACTION_REPLY] and sh == []
+def test_negative_and_narrative_sentences_do_not_search_when_the_agent_plans_nothing(web, brave, sh, runner, text):
+    """空計畫的安全網（會變的事實補 web_answer）不套用在否定、敘述句"""
+    web.reply = Script(chat=["知道了啦"])
+    out = say(text)
+    assert runner.finish() == [] and brave.calls == [] and out["replies"] == ["知道了啦"] and sh == []
 
 
 def test_fast_path_and_weather_never_touch_the_search_service(web, brave, sh):
@@ -521,7 +516,7 @@ def test_keys_and_snippets_leak_nowhere(web, brave, sh, capsys, tmp_path, monkey
     assert BRAVE_KEY not in json.dumps(brave.calls[0]["url"])
 
 
-def test_key_read_from_dotenv_is_never_written_back_to_the_environment(cloud, local, sh, monkeypatch, runner):
+def test_key_read_from_dotenv_is_never_written_back_to_the_environment(cloud, sh, monkeypatch, runner):
     """金鑰在 .env 時，env_value 讀到的值不寫回 os.environ（子程序會繼承它）；子程序（open）也收不到金鑰"""
     import os
     import urllib.request
@@ -536,22 +531,6 @@ def test_key_read_from_dotenv_is_never_written_back_to_the_environment(cloud, lo
     runner.finish()
     assert fake.calls and fake.calls[0]["headers"]["x-subscription-token"] == BRAVE_KEY
     assert "BRAVE_API_KEY" not in os.environ and BRAVE_KEY not in "".join(os.environ.values())
-
-
-# ---------- 本機規劃搜尋網頁、句子其實是找本機：導回本機（查詢路由計畫 §4.5，§7.1 A12）----------
-def _validated(name, query, utterance):
-    calls, rejected, reroutes = slow_path.validate_calls([tc(name, {"query": query})], utterance, None, {}, set())
-    return calls, rejected, reroutes
-
-
-@pytest.mark.parametrize("utterance, query, tool", [
-    ("找一下下載資料夾", "下載", "open_folder"),
-    ("找下載裡的履歷", "履歷", "find_file"),
-    ("在電腦裡找履歷", "履歷", "find_file"),
-])  # 只有『找／打開』句會導回本機（_local_reroute 現況；『搜尋 report.pdf』Fast Path 已經直接找檔案，不會到這裡）
-def test_model_searches_the_web_but_sentence_is_local(utterance, query, tool):
-    calls, _, reroutes = _validated("web_search_or_open_url", query, utterance)
-    assert [n for n, _ in calls] == [tool] and reroutes[0].startswith("[Domain 導向]")
 
 
 # ---------- 逾時不熔斷（回答那次見計畫 2026-11-24-weather-city-and-answer-timeout.md T1、T3；規劃那次見 ADR 0037）----------
@@ -587,13 +566,13 @@ def test_answer_timeout_does_not_trip_the_breaker_and_the_next_sentence_still_us
     assert out["steps"][0]["route"] == "agent" and any(b["messages"][1]["content"].startswith(CHAT) for b in planning(web))
 
 
-def test_planning_timeout_does_not_trip_the_breaker_either(web, brave, sh, local, runner):
+def test_planning_timeout_does_not_trip_the_breaker_either(web, brave, sh, runner):
     web.reply = _timeout_on("plan")
     out = say(ASK)
     runner.finish()
     task = only_task(runner)
     assert out["steps"][0]["route"] == "agent" and task.state == "failed" and task.extra["fail_reason"] == "plan_error"
-    assert cloud_client.available() and local.chats == [] and task.calls == []
+    assert cloud_client.available() and task.calls == []
     out = say(CHAT)
     runner.finish()
     assert out["steps"][0]["route"] == "agent" and any(b["messages"][1]["content"].startswith(CHAT) for b in planning(web))

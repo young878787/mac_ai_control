@@ -4,9 +4,8 @@ import subprocess
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router.llm import llm_client
 from support.expect import APP, BRIGHT, CHROME, DARK, LOCK, MDFIND, MUTE, QUIT, SEARCH, SLEEP, TOGGLE_DARK, VOL, VSCODE, fast_matches
-from support.fakes.llm import forbid_llm, llm_always
+from support.fakes.cloud import forbid_cloud
 
 HITS = [
     # --- 開／關 App ---
@@ -128,7 +127,7 @@ def test_hit_count():
 
 @pytest.mark.parametrize("text,expected", HITS, ids=[h[0] for h in HITS])
 def test_fast_hits_execute_expected_commands(monkeypatch, sh, text, expected):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     out = r.process_voice_command(text)
     assert sh == expected
     assert all(s["kind"] == "fast" for s in out["steps"])
@@ -136,7 +135,7 @@ def test_fast_hits_execute_expected_commands(monkeypatch, sh, text, expected):
 
 
 def test_fuzzy_hit_records_correction(monkeypatch, sh):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     out = r.process_voice_command("開 chorme")
     assert out["steps"][0]["match"]["confidence"] == "fuzzy"
     assert "chorme→Google Chrome" in out["steps"][0]["match"]["note"]
@@ -191,7 +190,7 @@ def test_fast_path_miss(sh, clause):
     ("開 mac_ai_contrl 專案", None, "mac_ai_control"),      # 專案名拼錯（容錯）
 ])
 def test_fast_open_project(monkeypatch, sh, projects, text, editor, project):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     r.process_voice_command(text)
     assert sh == [["open", "-a", editor or VSCODE, str(projects / project)]]
 
@@ -230,17 +229,18 @@ def test_miss_count():
 
 
 @pytest.mark.parametrize("text", MISSES)
-def test_fast_misses_never_execute(monkeypatch, sh, text):
+def test_fast_misses_never_execute(cloud, sh, runner, text):
     assert all(m is None for m in fast_matches(text)), text
-    # 整條流程：LLM 即使回覆『好』，也不會有任何系統指令
-    llm_always(monkeypatch, {"content": "好"})
+    # 整條流程：Chat 即使回覆『好』，也不會有任何系統指令
+    cloud.reply = {"content": "好"}
     r.process_voice_command(text)
+    runner.finish()
     assert sh == []
 
 
 def test_setting_alias_not_triggered_by_volume_phrase(sh, monkeypatch):
     """『音量設定為 50』要設音量，不可以開系統設定"""
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     r.process_voice_command("音量設定為50")
     assert sh == [VOL(50)]
 
@@ -292,7 +292,7 @@ SITE_HITS = [
 
 @pytest.mark.parametrize("text,home", SITE_HITS, ids=[h[0] for h in SITE_HITS])
 def test_site_open_is_fast_and_opens_the_home_page(monkeypatch, sh, text, home):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     out = r.process_voice_command(text)
     assert sh == [["open", home]] and [s["kind"] for s in out["steps"]] == ["fast"] and out["steps"][0]["status"] == "ok"
     assert out["steps"][0]["intent"] == {"domain": "web", "verb": "open", "slots": {"query": home}, "source": "site"}
@@ -306,16 +306,15 @@ SITE_MISSES = [
 
 
 @pytest.mark.parametrize("text", SITE_MISSES)
-def test_site_misses_never_open_a_page(monkeypatch, sh, text):
+def test_site_misses_never_open_a_page(sh, text):
     m = r.FastPathMatcher()
     assert all(m.match(c) is None or m.match(c).actions[0][0] != "web_search_or_open_url" for c in m.split_clauses(r.normalize_utterance(text)))
-    monkeypatch.setattr(llm_client, "_chat", lambda *a, **k: (_ for _ in ()).throw(llm_client.LLMUnavailable("測試")))
     r.process_voice_command(text)
     assert [c for c in sh if c[0] == "open" and c[-1].startswith("http")] == []   # 沒有開任何網頁（開 App 是另一回事）
 
 
 def test_site_defers_to_same_name_app(monkeypatch, sh, installed_apps):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     r.process_voice_command("開 Google")                 # 詞庫別名＝Chrome App
     assert sh == [APP(CHROME)]
     sh.clear()
@@ -366,7 +365,7 @@ def test_site_open_target_browser_priority(front, sh, text):
     ("上網查今天有什麼新聞", "今天有什麼新聞"),
 ])
 def test_search_extracts_keyword_only(monkeypatch, sh, text, query):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     out = r.process_voice_command(text)
     federated = not text.startswith(("上網", "google"))  # 沒說範圍的走聯合搜尋：本機也用同一個關鍵字（U6）
     assert sh == ([MDFIND(query)] if federated else []) + [SEARCH(query)]
@@ -374,7 +373,7 @@ def test_search_extracts_keyword_only(monkeypatch, sh, text, query):
 
 
 def test_open_browser_then_search_keyword_only(monkeypatch, sh):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     r.process_voice_command("開 chrome 搜尋一下今天台北天氣")
     assert sh == [APP(CHROME), SEARCH("今天台北天氣", CHROME)]
 

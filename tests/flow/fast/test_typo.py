@@ -2,13 +2,13 @@
 import pytest
 
 import mac_ai.router as r
-from support.fakes.llm import forbid_llm
+from support.fakes.cloud import forbid_cloud
 from support.corpus.typo_corpus import CASES, CATEGORIES, NEGATIVE, case_ids
 
 
 @pytest.fixture
 def no_llm(monkeypatch):
-    forbid_llm(monkeypatch, "錯字矯正不能靠 LLM")
+    forbid_cloud(monkeypatch, "錯字矯正不能靠 LLM")
 
 
 def test_every_category_has_cases():

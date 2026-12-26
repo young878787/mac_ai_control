@@ -1,6 +1,6 @@
 # 主流程：輸入 → 路由 → 執行 → 回報
 
-從三種輸入到執行結果回到桌面角色。Slow Path（LLM 規劃）的細節見 [slow-path.md](slow-path.md)，背景任務見 [agent-tasks.md](agent-tasks.md)；模組依賴見 [module-deps.md](module-deps.md)；圖的寫法見 [README.md](README.md)。
+從三種輸入到執行結果回到桌面角色。Slow Path（前景 Chat 回話）的細節見 [slow-path.md](slow-path.md)，背景任務見 [agent-tasks.md](agent-tasks.md)；模組依賴見 [module-deps.md](module-deps.md)；圖的寫法見 [README.md](README.md)。
 
 ```mermaid
 flowchart TD
@@ -16,8 +16,8 @@ flowchart TD
     Worker -- "dict" --> Choice["process_choice → pick_choice"]
     ProcessVoice --> Norm["normalize_utterance"] --> Split["split_clauses"] --> Match{"逐子句<br/>FastPathMatcher.match"}
     Match -- "命中" --> Fast["fast 步驟 → pipeline._run_match → run_tool"]
-    Match -- "未命中" --> Slow["slow 段 → execute_slow_path_llm<br/>本機 LLM 先，needs_cloud 才上雲端<br/>動作交給背景 Agent（agent-tasks.md）"]
-    Fast -- "find_file 0 筆且沒有本機證據" --> Escalate["轉交：瀏覽器在前景 → context_search<br/>否則 Slow Path local_miss"]
+    Match -- "未命中" --> Slow["slow 段 → execute_slow_path<br/>前景 Chat 回話，再交給背景 Agent（agent-tasks.md）<br/>沒有雲端 → _no_cloud"]
+    Fast -- "find_file 0 筆且沒有本機證據" --> Escalate["轉交：瀏覽器在前景 → context_search<br/>否則 execute_slow_path（local_miss）"]
     Fast --> Run["actions.run_tool → _dispatch"]
     Slow --> Run
     Escalate --> Run
@@ -79,17 +79,16 @@ flowchart TD
     NegCmd -- "沒有" --> Blocked{"negation_blocked<br/>排除假觸發詞後，有否定詞或敘述詞？"}
     Blocked -- "沒有" --> Rest["繼續比對：問句守門 → 其他 _r_* 規則"]
     Blocked -- "有" --> ToSlow["match 回 None → 併進 slow 段"]
-    ToSlow --> Guard{"intent_guard（見 slow-path.md D）"}
-    Guard -- "reference 且有雲端＋runner：被擋的都是用時間詞指稱對象的請求" --> AgentRef[["launch_agent（opening）<br/>跳過本機 LLM"]]
-    Guard -- "reference 但沒有雲端或 runner" --> G1
-    Guard -- "no_action" --> G1["💬 G1：有雲端只聊天，沒有雲端回 NO_ACTION_REPLY<br/>不呼叫本機 LLM、不執行工具"]
+    ToSlow --> HasCloud{"有雲端？（見 slow-path.md D）"}
+    HasCloud -- "有" --> ChatAgent[["前景 Chat 回話＋背景 Agent<br/>要不要動手由 Agent 判斷"]]
+    HasCloud -- "沒有" --> NoCloud["⚠️ NO_CLOUD_REPLY，不執行工具"]
 ```
 
 
 0. 有背景任務執行器（`task_runner.RUNNER`）時，整句包在 `runner.foreground()` 裡：任務的下一步等這句做完、旁白等前景講完；前景不拿資源鎖、不等任務。
    `catalog.DEFAULT.refresh_if_stale()`：已安裝 App 清單超過 60 s 才重掃，在指令執行緒上做。
 1. `normalize_utterance`：NFKC＋空白 → 簡轉繁（詞庫 s2t）→ 誤聽詞（記下 misheard，供還原原話）→ 中文數字（只在數值語境）→ 疊詞。接著 `log_normalization`，只記詞庫造成的改動。
-2. `split_clauses`：依標點與「然後／接著／再幫我／順便／還有／並且／以及」切，不以空白切。再看否定範圍（`_split_scope`）：子句是「…了＋把／幫我／幫忙／請／給我…」而且前半句被 `negation_blocked` 擋下時，在「了」之後切開（「我不想再看了｜把 Safari 關掉」）；後半句 Fast 沒命中就和前半句合成一個 slow 段，照舊 G1。
+2. `split_clauses`：依標點與「然後／接著／再幫我／順便／還有／並且／以及」切，不以空白切。再看否定範圍（`_split_scope`）：子句是「…了＋把／幫我／幫忙／請／給我…」而且前半句被 `negation_blocked` 擋下時，在「了」之後切開（「我不想再看了｜把 Safari 關掉」）；後半句 Fast 沒命中就和前半句合成一個 slow 段。
 3. 逐子句跑 `FastPathMatcher.match`。這是純比對：不執行、不讀前景、不碰網路或 LLM。順序：
    - 「讓電腦睡眠」固定句 → `canonicalize_clause`（去填充詞與句首應聲〔好、那、OK、對，只在後面接幫我／麻煩／請／可以時〕、「把 X 打開」「把 X 開起來」「叫 X 出來」改成「打開 X」）
    - → `_r_negated_command`（窄的否定即指令，依序比對 `_NEG_COMMANDS` 表；含「不要再放這首」、「聲音不要那麼大」→ `volume_step`、防止睡眠「別讓電腦睡眠（時長）」「電腦先不要睡」與結束「電腦可以睡了」→ 本機工具 `keep_awake`）→ `negation_blocked`（否定／敘述，含「不／沒＋動作動詞」「甭」「免了」；先排除假觸發詞〔別的、特別、有沒有…〕；`_narrative_exempt` 例外）→ None
@@ -102,14 +101,15 @@ flowchart TD
    - 命中 → `("fast", [子句], Match)`，各自成一步；未命中 → 併進前一個 slow 段（連續的才合併），否則新開 slow 段。
 4. 建立 `ExecContext`（整句共用、不跨語句），依說話順序跑每一段：
    - **fast** → `pipeline._run_match` → `run_tool`（逐個動作）
-     - `find_file` 0 筆且不是 `local_only` → `ctx.escalate` → `_escalate_to_llm`（查詢用原話＋`restore_misheard`）
+     - `find_file` 0 筆且不是 `local_only` → `ctx.escalate` → `pipeline._escalate`（查詢用原話＋`restore_misheard`）
        - 前景是瀏覽器 → `context_search`（不問模型）
-       - 否則 → `execute_slow_path_llm(local_miss=…)`（本機 LLM 先，需要時才上雲端，見 D）；LLMError → `local_miss_reply`
+       - 否則有雲端 → `execute_slow_path(local_miss=…)`（見 D）；沒有雲端 → `local_miss_reply`
      - `remember_home`（「我住 X」，已在背景記下居住地）→ `ctx.escalate`（kind chat）→ `slow_path.chat_lane`：同一步只聊天，不帶工具（見 G）
-     - `web_answer` 沒有雲端（不論有沒有搜尋金鑰）→ `ctx.escalate`（kind slow）→ `_escalate_to_llm` 用 `match(answer=False)` 重比：命中就走舊路線（開網頁、找檔案），沒命中交給本機 Slow Path
+     - `web_answer` 沒有雲端（不論有沒有搜尋金鑰）→ `ctx.escalate`（kind slow）→ `pipeline._escalate` 用 `match(answer=False)` 重比：命中就走原本的路線（開網頁、找檔案），沒命中照沒有雲端的 slow 段
    - **task** → `pipeline._task_control`：status → `chat_lane("status", board)`（Chat 照看板實際狀態說，失敗回 `TASK_STATUS_REPLY`）；cancel → `TaskManager.cancel(最新的進行中任務)`（下一次 tick 前生效，做完的不復原）→ `chat_lane("cancelled")`（失敗回 `TASK_CANCEL_REPLY`）。不呼叫 Agent、不執行任何電腦操作。
-   - **slow** → `execute_slow_path_llm`（送原句，不是 canonicalize 後的）：本機 LLM 先規劃並執行，`needs_cloud` 成立才上雲端，雲端不能再用這一句前面 Fast 步驟與本機用過的工具；沒有雲端時回錯誤，不改用本機模型聊天（見 D，[0037](../decisions/0037-three-tier-routing.md)）
-     - LLMError → `_recover_slow_segment`：`match(candidates=True)` 有候選才執行，否則回「AI 無法使用」
+   - **slow** → `pipeline._slow_segment`（送原句，不是 canonicalize 後的；見 D）：
+     - 有雲端 → `slow_path.execute_slow_path`：前景 Chat 回話一次，再把原句與回話交給背景 Agent；Agent 不能再用這一句前面 Fast 步驟用過的工具
+     - 沒有雲端 → `pipeline._no_cloud`：有 Fast 候選才執行，其餘回 `NO_CLOUD_REPLY`
    - `step["status"] = _step_status`：`ctx.status` 優先，再看結果字串前綴（❌⚠️ → exec_failed、⏭️ → skipped）。
    - fast 步驟成功、沒有轉交、而且有分類結果 → `record_explicit_search`（明說範圍的找／搜尋記一筆統計，見 I）。
 5. `memory.STORE.add`（原句、工具與成敗、回覆；只有 Fast 命中、沒有回話的句子也記；最多 `MEMORY_TURNS`（25 輪），程式執行期間一直保留）；這一句有 `chat_reply` 以外的操作時再 `memory.STORE.add_action`（工具歷程軌道，`origin="fast"`；`fact_summary` 用 `agent.describe` 的事實句，給 Chat 看）→ 回傳 `{stages, steps, replies, total_ms}`，有 expand 才帶。
@@ -125,7 +125,7 @@ flowchart TD
 - `web_search_or_open_url`／`browser_tab`／`open_project`／`read_screen`：前置失敗就 ⏭️ 略過；對象依序是明說 → 同句剛開 → 前景 → 預設。
 - `LOCAL_TOOLS`（`open_folder`、`find_file`、`federated_search`、`pick_choice`、`context_search`、`front_action`、`play_media`、`music_replace`、`music_feedback`、`music_top`、`get_weather`、`remember_home`、`web_answer`、`open_source`、`volume_step`、`keep_awake`）→ 依功能在 `find_tools`、`front_tools`、`music_tools`、`answer_tools`、`system_tools`（由 `local_actions` 登錄）。
 - `front_action` → `native.py`（視窗、選單、按鈕、App 指令；最後才送按鍵，送前重讀前景 pid）。
-- `read_screen` → `screencapture`；由雲端規劃（雲端路線）且 `CLOUD_VISION_ENABLED` 時，看圖走雲端；本機規劃或補救的 `read_screen` 用本機 VL。
+- `read_screen` → `screencapture`；背景 Agent 規劃或補的 `read_screen` 在 `CLOUD_VISION_ENABLED` 時看圖走雲端；Fast Path 的用本機 VL。
 
 結果 → result 事件 →（`--ui`）`ui_bus` WebSocket :8766 → `desktop/main/`（`bus.js` 是唯一持有連線與 token 的地方）：
 
@@ -199,23 +199,21 @@ flowchart TD
 - 預設縣市：居住地 `profile.home_city` → 最近 90 天明說次數最多（同票取最近）→ 全部歷史 → 冷啟動。用預設補上的縣市不記。`step["weather"]` 記 `default`（`home`／`stats`）。
 - 居住地只記使用者明說的（`source`：`said`＝我住 X、`cold_start_reply`＝冷啟動後回答的縣市），再說一次就覆寫；只在本機，不送雲端、不進對話記憶。
 - 冷啟動接續：待答在每句開頭取走，下一句不是縣市回答（或有兩個以上子句、超過 60 秒）就作廢。
-- 「我住 X」（`remember_home`）：寫居住地與統計，結果行只進 log；接著 `slow_path.chat_lane` 只聊天。有雲端走前景 Chat（不帶工具，note 是敘事句「它已經默默記下使用者住在…」）；沒有雲端、熔斷、`length` 或雲端沒給文字回固定句，不呼叫本機模型（[0037](../decisions/0037-three-tier-routing.md)）。資料庫還沒準備好：回 ⚠️，不說已記住。
+- 「我住 X」（`remember_home`）：寫居住地與統計，結果行只進 log；接著 `slow_path.chat_lane` 只聊天。有雲端走前景 Chat（不帶工具，note 是敘事句「它已經默默記下使用者住在…」）；沒有雲端、熔斷、`length` 或雲端沒給文字回固定句。資料庫還沒準備好：回 ⚠️，不說已記住。
 - 氣象署的 36 小時資料在凌晨問明天、中午問明晚時沒有那個時段，視同失敗改查 Open-Meteo。
 - 錯誤只留分類（timeout、network、http_NNN、bad_json、bad_format、no_data），不含金鑰、網址與回應內容；每個來源各自逾時 `WEATHER_TIMEOUT_S`。
 - 資料庫還沒準備好：明說縣市照常回答、不記；沒說縣市當冷啟動。
 
 ## H. 長尾回答與來源追問
 
-階段：入口由比對階段（純函式）或雲端規劃決定；搜尋、回答與來源追問是執行階段（`command_worker` 執行緒）。決策見 [0022](../decisions/0022-web-answer.md)、[0023](../decisions/0023-query-routing.md)。
+階段：入口由比對階段（純函式）或背景 Agent 的規劃決定；搜尋、回答與來源追問是執行階段（`command_worker` 執行緒）。決策見 [0022](../decisions/0022-web-answer.md)、[0023](../decisions/0023-query-routing.md)。
 
-兩條入口：會變的事實與查／找＋問句由 Fast Path 直接產生 `web_answer`（不經規劃）；其他問句在本機 LLM 升級到雲端後（`needs_cloud`），由 `cloud_lanes` 的 answer 線或背景 Agent 選（Agent 沒明說要開的開網頁類一律改成 `web_answer`）；同一句已經開過搜尋頁時 `web_answer` 被封鎖（網路查詢類算同一個工具）。`match()` 不看金鑰，缺金鑰怎麼退回由 `web_answer` 執行時決定（見 I）。
+兩條入口：會變的事實與查／找＋問句由 Fast Path 直接產生 `web_answer`（不經規劃）；其他問句由背景 Agent 選（空計畫而且是會變的事實時由 `slow_path.agent_fallback` 補；Agent 沒明說要開的開網頁類一律改成 `web_answer`）；同一句已經開過搜尋頁時 `web_answer` 被封鎖（網路查詢類算同一個工具）。`match()` 不看金鑰，缺金鑰怎麼退回由 `web_answer` 執行時決定（見 I）。
 
 ```mermaid
 flowchart TD
     FastHit["Fast Path：會變的事實、查／找＋問句"] --> Brave
-    Question["Fast Path 沒命中、守門沒擋的問句<br/>本機 LLM 判斷不了才升級"] --> Lanes{"cloud_lanes"}
-    Lanes -- "本機只選 chat_reply、原句是會變的事實（answer 線）" --> Brave
-    Lanes -- "其他" --> AgentPlan[["背景 Agent 規劃（工具含 web_answer）<br/>空計畫且是會變的事實：agent_fallback 補 web_answer"]]
+    Question["Fast Path 沒命中的問句（前景 Chat 已經回過話）"] --> AgentPlan[["背景 Agent 規劃（工具含 web_answer）<br/>空計畫且是會變的事實：agent_fallback 補 web_answer"]]
     AgentPlan -- "web_answer 或開網頁類" --> Validate{"validate_calls：查與開（explicit_open）"}
     Validate -- "原句明說要開" --> OpenPage["web_search_or_open_url → 開 Google 頁"]
     Validate -- "沒明說要開" --> Brave[["Brave 搜尋，只送 query（原句有「最近／今天／今年…」時加 freshness；近期沒結果就不過濾再搜一次）"]]
@@ -245,7 +243,7 @@ flowchart TD
     Classify -- "會變的事實、查／找＋問句" --> Keys{"web_answer：金鑰"}
     Keys -- "兩把都有" --> BraveAnswer[["Brave＋雲端回答（H）"]]
     Keys -- "只有雲端" --> GooglePage["⚠️ 開 Google 搜尋頁<br/>web_fallback=no_search_key"]
-    Keys -- "沒有雲端" --> Escalate["_escalate_to_llm：match(answer=False) 舊路線或本機 AI"]
+    Keys -- "沒有雲端" --> Escalate["_escalate：match(answer=False) 原本的路線<br/>或沒有雲端的 slow 段"]
     Classify -- "查／找＋名詞、沒有證據" --> Federated{"federated_search"}
     Federated -- "前景是詞庫網站／同句剛開瀏覽器" --> ContextSearch["context_search"]
     Federated -- "U8 偏本機且路徑還在" --> Reveal["Finder 顯示記錄的路徑"]

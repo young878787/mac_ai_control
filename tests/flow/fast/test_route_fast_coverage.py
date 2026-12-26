@@ -199,15 +199,15 @@ def test_canonicalize_leading_acknowledgement_and_open_phrases(text, expected):
     ("開 Netflix", "https://www.netflix.com"), ("開 Gmail", "https://mail.google.com"), ("開 get hub", "https://github.com"),
 ])
 def test_new_sites_open_their_home_page(monkeypatch, sh, text, home):
-    from support.fakes.llm import forbid_llm
-    forbid_llm(monkeypatch)
+    from support.fakes.cloud import forbid_cloud
+    forbid_cloud(monkeypatch)
     out = r.process_voice_command(text)
     assert sh == [["open", home]] and out["steps"][0]["kind"] == "fast" and out["steps"][0]["status"] == "ok"
 
 
 def test_google_alone_is_still_the_chrome_app_not_gmail(monkeypatch, sh):
-    from support.fakes.llm import forbid_llm
-    forbid_llm(monkeypatch)
+    from support.fakes.cloud import forbid_cloud
+    forbid_cloud(monkeypatch)
     r.process_voice_command("開 Google")
     assert sh == [["open", "-a", "Google Chrome"]]
 

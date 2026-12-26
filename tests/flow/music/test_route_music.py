@@ -10,9 +10,8 @@ import pytest
 import mac_ai.router as r
 from mac_ai.router.exec import actions
 from mac_ai.router.intent.fast_path import FastPathMatcher
-from mac_ai.router.slow_path import NO_ACTION_REPLY
 from support.expect import fast_matches
-from support.fakes.llm import FakeLLM, forbid_llm
+from support.fakes.cloud import forbid_cloud
 from support.music import _events
 
 # C1 正例（原句 → query；"" 表示播常聽的歌）
@@ -53,9 +52,8 @@ C2_NEGATIVE = {
 }
 # 既有功能：維持 front_action(play_pause)，不是點歌
 C2_PLAY_PAUSE = ["播放", "暫停", "繼續播放", "暫停播放"]
-# 否定與敘述（守門 G1）：交給 Slow 後也不呼叫任何模型。
-# 使用者 2026-11-21 決定：守門不變嚴。下面三句沒有 _NEG_RE／_NARR_RE 的詞，現行守門不會擋、會交給 LLM；
-# 這三句只要求「不產生 play_media」（允許呼叫 LLM），不要求 LLM 0 次
+# 否定與敘述：Fast Path 不命中，交給 Chat 與背景 Agent（ADR 0042）。
+# 使用者 2026-11-21 決定：守門不變嚴。下面三句沒有 _NEG_RE／_NARR_RE 的詞，守門不會擋
 C2_GUARD_GAP = ["聽說明天會下雨", "他想聽周杰倫", "她說想聽晴天"]
 C2_GUARDED = [t for t in C2_NEGATIVE["否定"] + C2_NEGATIVE["敘述"] if t not in C2_GUARD_GAP]
 C2_ALL = [t for texts in C2_NEGATIVE.values() for t in texts]
@@ -80,7 +78,7 @@ def test_c1_positive_matches_one_play_media(text, query):
 @pytest.mark.parametrize("text,query", C1_POSITIVE, ids=[t for t, _ in C1_POSITIVE])
 def test_c1_positive_routes_without_llm(monkeypatch, sh, text, query):
     """整條路由：Fast Path → play_media(query)，LLM 0 次。play_media 本身換成記錄用的假函式（它的行為在 Y 段落測）"""
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     calls = []
     monkeypatch.setitem(actions.LOCAL_TOOLS, "play_media", lambda query="", ctx=None: calls.append(query) or f"✅ 播放：{query}")
     out = r.process_voice_command(text)
@@ -95,18 +93,17 @@ def test_c2_negative_never_play_media(text):
 
 
 @pytest.mark.parametrize("text", C2_GUARDED)
-def test_c2_guarded_sentences_never_call_llm(monkeypatch, sh, text):
-    forbid_llm(monkeypatch)
-    r.process_voice_command(text)
-    assert sh == []
+def test_c2_guarded_sentences_do_nothing_without_cloud(sh, text):
+    out = r.process_voice_command(text)
+    assert all(x.startswith("⚠️ 沒有雲端 AI") for x in out["replies"]) and out["replies"] and sh == []
 
 
 @pytest.mark.parametrize("text", C2_GUARD_GAP)
-def test_c2_guard_gap_sentences_may_reach_llm_but_never_play_media(monkeypatch, sh, text):
+def test_c2_guard_gap_sentences_never_play_media(cloud, monkeypatch, sh, runner, text):
     played = []
     monkeypatch.setitem(actions.LOCAL_TOOLS, "play_media", lambda *a, **k: played.append((a, k)) or "⏭️")
-    FakeLLM().install(monkeypatch)  # 允許交給 LLM（預設只回聊天內容）
     r.process_voice_command(text)
+    runner.finish()
     assert played == [] and sh == []
 
 
@@ -158,10 +155,10 @@ def test_p5_near_misses_never_hit_music_feedback_rules(text):
 
 
 @pytest.mark.parametrize("text", ["不要播放", "別放這首歌", "我不想聽這首", "不要再放這首歌了", "不要換一首"])
-def test_p5_negations_still_call_no_model_and_write_nothing(monkeypatch, sh, music_db, text):
-    forbid_llm(monkeypatch)
+def test_p5_negations_write_nothing(cloud, sh, music_db, runner, text):
     step = r.process_voice_command(text)["steps"][0]
-    assert step["kind"] == "slow" and step["logs"][-1] == f"💬 {NO_ACTION_REPLY}"
+    runner.finish()
+    assert step["kind"] == "slow" and runner.tasks[0].kind == "empty"
     assert _events(music_db) == [] and list(sh) == []
 
 

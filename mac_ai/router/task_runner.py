@@ -106,7 +106,7 @@ class TaskRunner:
 
     # ---- 啟動 ----
     def launch(self, intent: str, origin: str = "agent", front_app: Optional[str] = None, **info) -> tasks.Task:
-        """建立任務並交給 AgentPool（立刻回來）。info：slow_path 的 agent_* 要的欄位（local_miss、front、done、blocked、targets、web、guard）；
+        """建立任務並交給 AgentPool（立刻回來）。info：slow_path 的 agent_* 要的欄位（local_miss、front、done、blocked、targets、web、said、front_reply）；
         front_app：啟動時的前景 App（front_action 的視窗漂移檢查）。滿了就排隊（queued 事件）"""
         self.tm.forget_done()  # 前面幾句的 attach_promise 都已經做完（command_worker 單執行緒）
         info.setdefault("web", True)

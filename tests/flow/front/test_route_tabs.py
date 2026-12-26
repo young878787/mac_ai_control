@@ -1,4 +1,4 @@
-"""瀏覽器分頁整條路由：分頁片語走 Fast Path、瀏覽器選擇、失敗回報、LLM 看不到也叫不動 browser_tab"""
+"""瀏覽器分頁整條路由：分頁片語走 Fast Path、瀏覽器選擇、失敗回報、Agent 看不到也叫不動 browser_tab"""
 import subprocess
 
 import pytest
@@ -6,7 +6,8 @@ import pytest
 import mac_ai.router as r
 from mac_ai.router.exec import browser_tools
 from support.expect import APP, CHROME, SAFARI, fast_matches
-from support.fakes.llm import forbid_llm, llm_always, tc
+from support.fakes.cloud import forbid_cloud, tc
+from support.fakes.cloud_script import Script
 
 
 # ---------- 4. 瀏覽器分頁 ----------
@@ -51,7 +52,7 @@ TAB_PHRASES = [
 
 @pytest.mark.parametrize("text, action", TAB_PHRASES, ids=[t[0] for t in TAB_PHRASES])
 def test_tab_phrases_run_browser_tab_without_llm(monkeypatch, text, action):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     env = Browsers(monkeypatch, front="Safari", running=["Safari", "Finder"])
     out = r.process_voice_command(text)
     assert env.calls == [QUERY, TAB(SAFARI, action)]
@@ -63,11 +64,11 @@ def test_tab_phrases_run_browser_tab_without_llm(monkeypatch, text, action):
     "不要開新分頁", "剛剛開了新分頁", "怎麼開新分頁", "分頁", "新增", "關掉所有分頁", "關掉其他分頁", "開會",
     "重新整理電腦",  # 『上一頁』『下一頁』自 2026-11-14 起是常用功能（瀏覽器後退／前進），見 test_context_offline
 ])
-def test_tab_negative_phrases_do_not_touch_browser(monkeypatch, text):
+def test_tab_negative_phrases_do_not_touch_browser(cloud, monkeypatch, runner, text):
     assert all(m is None for m in fast_matches(text)), text
     env = Browsers(monkeypatch)
-    llm_always(monkeypatch, {"content": "好"})
     r.process_voice_command(text)
+    runner.finish()
     assert env.calls == []
 
 
@@ -91,7 +92,7 @@ def test_tab_without_browser_reports_failure(monkeypatch):
 
 def test_tab_hint_from_this_command_beats_frontmost(monkeypatch):
     """『開 Chrome 然後開新分頁』：剛開的瀏覽器優先，不必（也不該）去問最前景是誰"""
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     env = Browsers(monkeypatch, front="Safari", running=["Safari", "Google Chrome"])
     out = r.process_voice_command("開 Chrome，然後開新分頁")
     assert env.calls == [APP(CHROME), TAB("Google Chrome", "new")]
@@ -123,12 +124,12 @@ def test_tab_unknown_action_is_rejected(monkeypatch):
     assert r.browser_tab("explode").startswith("⚠️") and env.calls == []
 
 
-# ---------- 工具 schema 與 LLM 路徑 ----------
-
-
-def test_llm_planned_browser_tab_is_rejected(monkeypatch):
+# ---------- Agent 看不到也叫不動 browser_tab ----------
+def test_agent_planned_browser_tab_is_rejected(cloud, monkeypatch, runner):
     env = Browsers(monkeypatch, front="Safari", running=["Safari"])
-    llm_always(monkeypatch, {"tool_calls": [tc("browser_tab", '{"action":"new"}')]})
-    out = r.process_voice_command("幫我弄一個空白的頁籤出來")  # Fast 規則外的說法，交給 LLM
-    assert env.calls == []
-    assert out["steps"][0]["status"] == "rejected" and "未知工具：browser_tab" in out["steps"][0]["logs"][0]
+    call = [tc("browser_tab", '{"action":"new"}')]
+    cloud.reply = Script(agent=[call, call])
+    r.process_voice_command("幫我弄一個空白的頁籤出來")  # Fast 規則外的說法
+    runner.finish()
+    (task,) = runner.tasks
+    assert env.calls == [] and "未知工具：browser_tab" in task.extra["fail_detail"]

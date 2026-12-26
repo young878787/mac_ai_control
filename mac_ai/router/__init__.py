@@ -18,7 +18,7 @@ _EXPORTS = {
     "text.normalize": ("normalize_utterance", "to_traditional", "zh_to_int"),
     "pipeline": ("process_choice", "process_voice_command"),
     "exec.screen_tools": ("read_screen",),
-    "slow_path": ("execute_slow_path_llm", "plan_slow_path", "warmup_llm"),
+    "slow_path": ("execute_slow_path", "warmup_llm"),
     "exec.system_tools": (
         "adjust_screen_brightness", "control_mac_app", "open_project", "set_system_volume", "system_power_action",
     ),

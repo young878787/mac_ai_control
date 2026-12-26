@@ -33,7 +33,6 @@ class ExecContext:
     front_loaded: bool = False
     front_host: Optional[str] = None  # 前景瀏覽器目前分頁的 host（None＝還沒讀；見 front_site）
     calls: List[Tuple[str, dict, bool]] = field(default_factory=list)  # 這一句執行過的工具 (名稱, 參數, 成功)；句尾寫進對話記憶
-    cloud_calls: List[int] = field(default_factory=list)  # calls 裡由雲端規劃執行的索引；其餘是 fastpath（Fast Path 規則＋本機 LLM），雲端不能再用（slow_path.fastpath_tools）
     ai_reply: bool = False  # 這一句採用了模型寫的回覆（雲端文字）；聊天室主動展開的依據（見 pipeline.expand_reason）
     runner: Optional[Any] = None  # 背景任務（task_runner.TaskRunner，由 pipeline 注入；這裡不 import 編排層）；None＝沒有背景，Agent 線照沒有雲端處理
 

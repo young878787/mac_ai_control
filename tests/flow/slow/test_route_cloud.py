@@ -1,5 +1,5 @@
-"""三層路由（雲端與本機 LLM 皆為假，ADR 0037）：沒金鑰＝只有本機、熱路徑不碰雲端、G1、本機先＋需要才升級、工具名稱封鎖、同一套驗證、
-雲端失敗不改用本機聊天、金鑰不外洩、記錄欄位、記憶、對象守門、看畫面、開網站；升級後的前景開場＋背景 Agent（v1.0，計畫 v1_0_chat_agent §3）"""
+"""雲端路線的安全網（雲端為假，ADR 0042）：熱路徑不碰雲端、Agent 計畫的驗證與工具名稱封鎖、雲端失敗與熔斷、本機 0 筆轉交、金鑰不外洩、
+記錄欄位、記憶、對象守門、看畫面、開網站、目前視窗工具。單一路線本身（Chat → Agent、沒有雲端）見 test_route_slow.py"""
 import io
 import json
 import urllib.error
@@ -11,13 +11,13 @@ from mac_ai import config
 from mac_ai.assistant import command_record
 from mac_ai.router import slow_path
 from mac_ai.router.chat import memory
-from mac_ai.router.llm import cloud_client
 from mac_ai.router.exec.exec_context import ExecContext
+from mac_ai.router.llm import cloud_client
 from mac_ai.stt import completeness
 from support.clock import Clock
 from support.fakes.cloud import KEY
 from support.fakes.cloud_script import Script
-from support.fakes.llm import FakeLLM, tc
+from support.fakes.cloud import tc
 from support.fakes.screen import Screen
 
 BRIGHT = "螢幕太亮了眼睛好痛"  # Fast Path 未命中（route_corpus 驗證過），會交給 Slow Path
@@ -30,60 +30,17 @@ def http_error(code, body=b""):
     return urllib.error.HTTPError("https://cloud.test", code, "err", {}, io.BytesIO(body))
 
 
-@pytest.fixture
-def local(monkeypatch):
-    """假本機 LLM：local.plan 是規劃請求（帶 tools）要回的 message（預設只有文字＝沒選工具，會升級到雲端）；chat 請求回「本機聊天」（不該發生）。
-    local.calls 記錄每次的 messages"""
-    return FakeLLM(plan={"content": "本機回覆"}, chat="本機聊天").install(monkeypatch)
-
-
-# ---------- 沒有金鑰＝現狀 ----------
-def test_without_key_slow_path_is_exactly_the_local_path(local, sh):
-    local.plan = {"tool_calls": [tc("adjust_screen_brightness", {"direction": "down", "steps": 3})]}
-    out = r.process_voice_command(BRIGHT)
-    (step,) = out["steps"]
-    assert step["route"] == "local" and "cloud" not in step
-    messages, = local.calls
-    assert messages[0] == {"role": "system", "content": slow_path.SYSTEM_PROMPT} and "最近對話" not in messages[1]["content"]
-    assert any("osascript" == c[0] for c in sh)
-
-
 # ---------- Fast Path／熱路徑不碰雲端 ----------
-def test_fast_path_and_completeness_never_call_cloud(cloud, local, sh):
+def test_fast_path_and_completeness_never_call_cloud(cloud, sh):
     out = r.process_voice_command("打開小算盤，音量調到 30")
     assert [s["kind"] for s in out["steps"]] == ["fast", "fast"]
     from support.corpus.typo_corpus import CASES
     for _, text, _, _ in CASES:
         completeness.classify(text)
-    assert cloud.requests == [] and local.calls == []
+    assert cloud.requests == []
 
 
-# ---------- G1：本機 LLM 不送；有雲端只聊天，工具一律不執行（ADR 0037）----------
-@pytest.mark.parametrize("text", ["不要鎖定螢幕", "我不想鎖定螢幕", "剛剛鎖定螢幕了", "別存擋", "不要關閉試窗"])
-def test_negative_and_narrative_sentences_never_reach_the_local_model_or_run_tools(cloud, local, sh, native_calls, text):
-    cloud.reply = {"tool_calls": [tc("system_power_action", {"action": "lock_screen"})]}
-    out = r.process_voice_command(text)
-    assert len(cloud.requests) == 1 and local.calls == [] and out["replies"] == [slow_path.NO_ACTION_REPLY]
-    assert [c for c in sh if c[0] in ("open", "osascript")] == [] and native_calls == []
-
-
-# ---------- 雲端規劃（背景 Agent）：同一套驗證 ----------
-def test_cloud_plan_runs_same_commands_as_local_plan(cloud, local, sh, runner):
-    call = tc("adjust_screen_brightness", {"direction": "down", "steps": 3})
-    cloud.reply = script = Script(agent=[[call]], chat=["哼，交給本座"])
-    out = r.process_voice_command(BRIGHT)
-    assert out["steps"][0]["route"] == "agent" and len(local.calls) == 1  # 本機沒選工具 → 升級 → 背景任務＋前景開場
-    assert out["replies"] == ["哼，交給本座"] and sh == []  # 前景只開場，工具在背景執行
-    runner.finish()
-    cloud_cmds = list(sh)
-    (task,) = runner.tasks
-    assert task.kind == "succeeded" and [n for n, _, ok in task.calls if ok] == ["adjust_screen_brightness"]
-    sh.clear()
-    local.plan = {"tool_calls": [call]}  # 本機選了同一個呼叫：本機做完、不上雲端
-    r.process_voice_command(BRIGHT)
-    assert sh == cloud_cmds and cloud_cmds and len(script.bodies["agent"]) == 1
-
-
+# ---------- Agent 的計畫：信任邊界 ----------
 @pytest.mark.parametrize("calls", [
     [tc("rm_rf", {})],
     [tc("control_mac_app", {"app_name": "FooBarApp", "action": "open"})],
@@ -113,26 +70,13 @@ def test_cloud_search_page_on_correction_sentence_is_refused(cloud, sh, runner):
     assert [c for c in sh if c[0] == "open"] == [] and task.calls == [] and task.extra["fail_reason"] == "rejected"
 
 
-@pytest.mark.parametrize("text, call", [
-    ("什麼是深色模式", tc("dark_mode", {"action": "dark_mode_on"})),  # 深色模式對應 system_power_action（CLOUD_TOOL_TARGETS），提問守門照樣丟掉
-    ("要怎麼讓視窗變成全螢幕", tc("front_action", {"id": "fullscreen"})),
-])
-def test_information_question_never_runs_state_tools(cloud, sh, native_calls, front, runner, text, call):
-    front("Safari")
-    cloud.reply = Script(agent=[[call], [call]])
-    r.process_voice_command(text)
-    runner.finish()
-    (task,) = runner.tasks
-    assert [c for c in sh if c[0] == "osascript"] == [] and native_calls == [] and task.calls == [] and task.extra["fail_reason"] == "rejected"
-
-
 def test_failed_tool_never_leaves_a_claim_in_replies(cloud, runner, monkeypatch):
     import subprocess
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "boom"))
     sentence = "幫我弄一個瀏覽器出來"
     cloud.reply = Script(agent=[[tc("control_mac_app", {"app_name": "Safari", "action": "open"})]], chat=["已經幫你打開 Safari 囉～"])
     out = r.process_voice_command(sentence)
-    assert out["replies"] == [slow_path.NO_CLOUD_REPLY.format(sentence)]  # 前景開場：Chat 的完成宣稱被 claims_done 擋下，改用固定句
+    assert out["replies"] == [slow_path.NO_ACTION_REPLY]  # Chat 的完成宣稱被 claims_done 擋下，改用固定句
     texts = runner.finish()
     assert not any(CLAIM.search(x) for x in out["replies"] + texts)  # 背景失敗：旁白也不能宣稱完成
     (task,) = runner.tasks
@@ -143,22 +87,22 @@ def test_cloud_request_shape(cloud, runner):
     script = cloud.reply = Script(chat=["好～"])
     r.process_voice_command("今天心情不錯")
     runner.finish()
-    chat, (plan,) = script.bodies["chat"][0], script.bodies["agent"]  # 前景開場；之後的 empty 旁白也會叫 Chat，不算
+    chat, (plan,) = script.bodies["chat"][0], script.bodies["agent"]
     assert chat["messages"][0] == {"role": "system", "content": cloud_client.CHAT_SYSTEM_PROMPT} and "tools" not in chat  # 前景 Chat：不帶工具
     assert "今天心情不錯" in chat["messages"][1]["content"] and "默默記下" not in chat["messages"][1]["content"]  # 「我住 X」的 note 不附在別的句子上
     assert "<note>" not in json.dumps(chat, ensure_ascii=False)
     assert plan["model"] == "TEST-LLM" and plan["reasoning_effort"] == config.AGENT_REASONING_EFFORT
-    assert plan["tools"] == cloud_client.agent_tools(False) and plan["max_tokens"] == config.AGENT_MAX_TOKENS
+    assert plan["tools"] == cloud_client.agent_tools(False, "chat") and plan["max_tokens"] == config.AGENT_MAX_TOKENS
     assert plan["messages"][0] == {"role": "system", "content": cloud_client.AGENT_SYSTEM_PROMPT}
     assert plan["messages"][1]["content"].startswith(slow_path.build_user_message("今天心情不錯"))  # 背景規劃：原句在最前面、不改字
 
 
 def test_cloud_tools_are_the_local_schema_plus_cloud_only_tools():
     n = len(r.TOOLS_SCHEMA)
-    assert cloud_client.CLOUD_TOOLS[:n] == r.TOOLS_SCHEMA and cloud_client.CLOUD_TOOLS[0] is not r.TOOLS_SCHEMA[0]  # 複本，改不到本機的
+    assert cloud_client.CLOUD_TOOLS[:n] == r.TOOLS_SCHEMA and cloud_client.CLOUD_TOOLS[0] is not r.TOOLS_SCHEMA[0]  # 複本，改不到原本的
     assert [t["function"]["name"] for t in cloud_client.CLOUD_TOOLS[n:]] == ["front_action", "site_search"]
-    assert "front_action" not in {t["function"]["name"] for t in r.TOOLS_SCHEMA}  # 本機模型看不到
-    assert r.TOOLS_SCHEMA[-1]["function"]["parameters"]["properties"] == {}  # 本機（prefix cache）的 schema 不動
+    assert "front_action" not in {t["function"]["name"] for t in r.TOOLS_SCHEMA}
+    assert r.TOOLS_SCHEMA[-1]["function"]["parameters"]["properties"] == {}
 
 
 def test_cloud_system_prompt_is_xml_third_person_and_stable():
@@ -168,36 +112,28 @@ def test_cloud_system_prompt_is_xml_third_person_and_stable():
     assert not any(w in p for w in ("你是", "你的", "你會", "我是"))  # 第三人稱：不用「你」「我」指助手
 
 
-# ---------- 雲端失敗：不改用本機聊天，直接回錯誤（ADR 0037）----------
-def test_cloud_failure_is_an_error_then_breaker_skips_cloud(cloud, local, sh, runner):
+# ---------- 雲端失敗：回固定句 ----------
+def test_cloud_failure_is_an_error_then_breaker_skips_cloud(cloud, sh, runner):
     cloud.reply = urllib.error.URLError("down")
     out = r.process_voice_command(BRIGHT)
     (step,) = out["steps"]
     assert step["route"] == "local" and step["cloud_fallback"] == "連線失敗" and step["cloud"]["status"] == "unavailable"
-    assert out["replies"] == [slow_path.NO_CLOUD_REPLY.format(BRIGHT)] and step["status"] == "exec_failed"
-    assert len(local.plans) == 1 and local.chats == [] and sh == []
-    r.process_voice_command(BRIGHT)
-    assert len(cloud.requests) == 1 and len(local.plans) == 2 and local.chats == []  # 熔斷中：雲端不再被呼叫
+    assert out["replies"] == [slow_path.NO_CLOUD_REPLY.format(BRIGHT)] and step["status"] == "exec_failed" and sh == []
+    out = r.process_voice_command(BRIGHT)
+    assert len(cloud.requests) == 1 and out["replies"] == [slow_path.NO_CLOUD_REPLY.format(BRIGHT)]  # 熔斷中：雲端不再被呼叫
     cloud_client._down_until = 0.0  # 冷卻結束
     cloud.reply = {"content": "好～"}
     assert r.process_voice_command("今天心情不錯")["steps"][0]["route"] == "agent"
 
 
-def test_cloud_failure_after_a_local_action_reports_only_the_action(cloud, local, sh):
-    local.plan = {"tool_calls": [tc("adjust_screen_brightness", {"direction": "down", "steps": 3}), tc("chat_reply")]}
-    cloud.reply = OSError("down")
-    out = r.process_voice_command(BRIGHT)
-    assert any(c[0] == "osascript" for c in sh) and out["replies"] == [] and out["steps"][0]["status"] == "ok"
-
-
 @pytest.mark.parametrize("err,status", [(http_error(429), "http_429"), (http_error(503), "http_503"), (OSError("refused"), "unavailable")])
-def test_429_5xx_and_connection_errors_trip_breaker(cloud, local, runner, err, status):
+def test_429_5xx_and_connection_errors_trip_breaker(cloud, runner, err, status):
     cloud.reply = err
     out = r.process_voice_command("今天心情不錒")
     assert out["steps"][0]["cloud"]["status"] == status and not cloud_client.available()
 
 
-def test_timeout_does_not_trip_breaker_and_next_sentence_uses_the_cloud(cloud, local, runner):
+def test_timeout_does_not_trip_breaker_and_next_sentence_uses_the_cloud(cloud, runner):
     cloud.reply = OSError("timed out")
     out = r.process_voice_command("今天心情不錯")
     assert out["steps"][0]["cloud"] == {**out["steps"][0]["cloud"], "status": "timeout", "breaker": "skipped"} and cloud_client.available()
@@ -206,13 +142,13 @@ def test_timeout_does_not_trip_breaker_and_next_sentence_uses_the_cloud(cloud, l
     assert out["replies"] == ["好～"] and len(cloud.requests) == 2
 
 
-def test_bad_response_falls_back_without_breaker(cloud, local, runner, monkeypatch):
+def test_bad_response_falls_back_without_breaker(cloud, runner, monkeypatch):
     monkeypatch.setattr(cloud_client, "_post", lambda *a: {"oops": 1})
     out = r.process_voice_command("今天心情不錯")
-    assert out["steps"][0]["cloud"]["status"] == "bad_response" and cloud_client.available() and len(local.calls) >= 1
+    assert out["steps"][0]["cloud"]["status"] == "bad_response" and cloud_client.available()
 
 
-def test_auth_error_disables_cloud_for_the_run_and_warns_once(cloud, local, runner, capsys):
+def test_auth_error_disables_cloud_for_the_run_and_warns_once(cloud, runner, capsys):
     cloud.reply = http_error(401, f'{{"error":"invalid key {KEY}"}}'.encode())
     r.process_voice_command("今天心情不錯")
     r.process_voice_command("今天心情不錯")
@@ -225,62 +161,60 @@ def test_auth_error_disables_cloud_for_the_run_and_warns_once(cloud, local, runn
 MISS = {"label": "python 教學", "scope": "家目錄", "query": "我的 python 教學"}
 
 
-def test_local_miss_escalation_goes_to_the_cloud_with_the_local_result(cloud, local, sh, runner):
+def _hand_over(runner):
+    """本機搜尋 0 筆、轉交給 Chat＋Agent（整條路由見 test_route_find.py）"""
+    return slow_path.execute_slow_path("找我的 python 教學", {}, ExecContext(runner=runner), local_miss=MISS)
+
+
+def test_local_miss_escalation_goes_to_the_cloud_with_the_local_result(cloud, sh, runner):
     script = cloud.reply = Script(chat=["哼，交給本座"])
-    r.execute_slow_path_llm("找我的 python 教學", {}, ExecContext(runner=runner), local_miss=MISS)
-    assert len(local.plans) == 1 and len(script.bodies["chat"]) == 1  # 本機先（沒選工具），再開背景任務＋前景開場
+    _hand_over(runner)
+    assert len(script.bodies["chat"]) == 1 and runner.tasks[0].origin == "agent"
     texts = runner.finish()
     (plan,) = script.bodies["agent"]
     user = plan["messages"][1]["content"]
     assert user.startswith("找我的 python 教學\n\n") and "## 本機搜尋結果\n本機沒有名為「python 教學」的檔案。" in user
-    assert any(t.startswith("⚠️ 找不到「python 教學」") and "AI 沒有選擇上網搜尋" in t for t in texts)  # 雲端沒選工具：保底的「找不到」由旁白直接送
+    assert any(t.startswith("⚠️ 找不到「python 教學」") and "AI 沒有選擇上網搜尋" in t for t in texts)  # Agent 沒選工具：保底的「找不到」由旁白直接送
     assert sh == []
 
 
-def test_local_miss_cloud_web_search_uses_the_original_words(cloud, local, sh, runner):
+def test_local_miss_cloud_web_search_uses_the_original_words(cloud, sh, runner):
     call = [tc("web_search_or_open_url", '{"query":"Python tutorial 2025"}')]
     cloud.reply = Script(agent=[call, call])
-    r.execute_slow_path_llm("找我的 python 教學", {}, ExecContext(runner=runner), local_miss=MISS)
+    _hand_over(runner)
     runner.finish()
     assert sh == [["open", "https://www.google.com/search?q=%E6%88%91%E7%9A%84%20python%20%E6%95%99%E5%AD%B8"]]  # 關鍵字用原話
 
 
-def test_local_miss_with_search_key_offers_web_answer(cloud, local, sh, runner, monkeypatch):
+def test_local_miss_with_search_key_offers_web_answer(cloud, sh, runner, monkeypatch):
     monkeypatch.setenv("BRAVE_API_KEY", "BSA-TEST-x")
     script = cloud.reply = Script(chat=["哼"])
-    r.execute_slow_path_llm("找我的 python 教學", {}, ExecContext(runner=runner), local_miss=MISS)
+    _hand_over(runner)
     runner.finish()
     assert script.bodies["agent"][0]["tools"][-1]["function"]["name"] == "web_answer"
 
 
-def test_local_miss_pipeline_without_browser_asks_the_cloud(cloud, local, find_env, runner):
+def test_local_miss_pipeline_without_browser_asks_the_cloud(cloud, find_env, runner):
     cloud.reply = {"content": "x"}
     out = r.process_voice_command("找我的 python 教學")
     (step,) = out["steps"]
-    assert step["escalated"]["query"] == "我的 python 教學" and step["route"] == "agent" and len(local.plans) == 1
+    assert step["escalated"]["query"] == "我的 python 教學" and step["route"] == "agent"
 
 
-def test_local_miss_without_cloud_key_stays_local(local):
-    local.plan = {"content": "x"}
-    out = r.execute_slow_path_llm("找我的 python 教學", {}, ExecContext(), local_miss=MISS)
-    assert len(local.plans) == 1 and local.chats == []  # 沒有雲端金鑰：只有本機規劃，沒選工具 → 保底的「找不到」
-    assert out[-1].startswith("⚠️ 找不到「python 教學」") and "AI 沒有選擇上網搜尋" in out[-1]
-
-
-# ---------- U12 安全網：本機只選 chat_reply 的會變事實改成查證（§4.5，§7.1 A15；v1.0：answer 線）----------
+# ---------- 會變的事實：Agent 空計畫時改成查證（§4.5，§7.1 A15；前景 Chat 只能憑記憶說）----------
 @pytest.mark.parametrize("text, query", [
     ("欸你知道台積電現在股價多少嗎", "台積電現在股價多少"),
     ("那個周杰倫到底是誰啊", "周杰倫到底是誰"),
     ("最近有什麼重大新聞啊", "最近有什麼重大新聞"),
 ])
-def test_chat_only_changing_fact_is_replaced_by_web_answer(cloud, local, sh, text, query):
-    local.plan = {"tool_calls": [tc("chat_reply")]}  # 本機想用記憶回話：answer 線直接查證，不請雲端憑記憶回答
-    step: dict = {}
-    out = r.execute_slow_path_llm(text, step, ExecContext())
-    assert any(log.startswith("[Route 導向] 不憑記憶回答") for log in out)
-    import urllib.parse
-    assert sh == [["open", "https://www.google.com/search?q=" + urllib.parse.quote(query)]]  # 沒有搜尋金鑰：web_answer 照 U13 開搜尋頁
-    assert cloud.requests == [] and any("⚠️ 沒辦法直接回答（沒有設定搜尋金鑰）" in log for log in out)
+def test_changing_fact_with_an_empty_plan_is_looked_up(cloud, monkeypatch, runner, text, query):
+    monkeypatch.setenv("BRAVE_API_KEY", "BSA-TEST-x")
+    ran = []
+    monkeypatch.setattr(slow_path, "run_tool", lambda name, args, ctx: ran.append((name, args)) or "✅")
+    cloud.reply = Script()
+    slow_path.execute_slow_path(text, {}, ExecContext(runner=runner))  # 單獨說會命中 Fast Path；和別的子句合成一段時才會走到這裡
+    runner.finish()
+    assert ran == [("web_answer", {"query": query})]
 
 
 # ---------- 金鑰不外洩 ----------
@@ -295,7 +229,7 @@ LEAK_CASES = [
 
 
 @pytest.mark.parametrize("name,reply", LEAK_CASES, ids=[c[0] for c in LEAK_CASES])
-def test_key_never_appears_in_output_results_or_logs(cloud, local, runner, capsys, name, reply):
+def test_key_never_appears_in_output_results_or_logs(cloud, runner, capsys, name, reply):
     cloud.reply = reply
     out = r.process_voice_command("今天心情不錯")
     step = out["steps"][0]
@@ -338,7 +272,7 @@ def test_pipeline_records_every_sentence_including_fast_steps(sh):
     assert turn["user"] == "打開 Safari" and turn["calls"][0][0] == "control_mac_app" and turn["calls"][0][2] is True
 
 
-def test_cloud_request_carries_recent_turns_but_local_request_does_not(cloud, local, sh, runner):
+def test_agent_request_carries_recent_turns(cloud, sh, runner):
     r.process_voice_command("打開 Safari")
     script = cloud.reply = Script(chat=["好～"])
     r.process_voice_command("今天心情不錯")
@@ -346,7 +280,6 @@ def test_cloud_request_carries_recent_turns_but_local_request_does_not(cloud, lo
     (plan,) = script.bodies["agent"]
     user = plan["messages"][1]["content"]
     assert "## 最近對話" in user and "control_mac_app(app_name=Safari, action=open) ✅" in user and "打開 Safari" in user
-    assert local.calls and all("最近對話" not in m[1]["content"] for m in local.calls)  # 本機規劃不附記憶（前綴快取與 prefill 不變）
 
 
 def test_cloud_request_includes_calls_already_done_in_the_same_sentence(cloud, sh, runner):
@@ -427,13 +360,6 @@ def test_pronoun_resolved_from_a_step_earlier_in_the_same_sentence(cloud, sh, ru
     assert [s["status"] for s in out["steps"]] == ["ok", "ok"] and task.extra["cloud_blocked"] == ["control_mac_app"] and "fail_reason" not in task.extra
 
 
-def test_local_plan_gets_the_same_pronoun_guard(local, sh):
-    _after_opening_safari(sh)
-    local.plan = {"tool_calls": [tc("control_mac_app", {"app_name": "Spotify", "action": "quit"})]}
-    out = r.process_voice_command("把它關掉")
-    assert sh == [] and out["steps"][0]["status"] == "rejected"
-
-
 # ---------- 雲端看畫面 ----------
 SCREEN_TEXT = "把畫面上的英文翻成中文"
 
@@ -491,7 +417,8 @@ def test_fast_path_read_screen_stays_local(cloud, monkeypatch, tmp_path):
 
 # ---------- 開網站：守門認得詞庫裡的網站名稱（site_open_home）----------
 def _validate(utterance, query):
-    calls, rejected, _ = slow_path.validate_calls([tc("web_search_or_open_url", {"query": query})], utterance, None, None, set())
+    calls, rejected, _ = slow_path.validate_calls([tc("web_search_or_open_url", {"query": query})], utterance, None, None, set(),
+                                               cloud_client.agent_schemas(False))
     return calls, rejected
 
 
@@ -524,11 +451,10 @@ def test_site_open_is_allowed_and_rewritten_to_the_home_page(utterance, query, h
     ("我說的是 YouTube", "https://www.youtube.com"),             # 沒有開啟動詞（糾正句）
     ("打開 YouTube Music", "https://music.youtube.com"),         # 不是 YouTube
     ("開 YouTube 跟 Facebook", "https://www.youtube.com"),       # 兩個網站：對象不明
-    ("打開 YouTube", "找貓咪"),                                   # query 不是網址
 ])
 def test_site_open_still_refuses_what_it_should(utterance, query):
     calls, rejected = _validate(utterance, query)
-    assert calls == [] and len(rejected) == 1 and "沒有搜尋的意思" in rejected[0]
+    assert calls == [] and len(rejected) == 1 and ("沒有搜尋的意思" in rejected[0] or "網址不是原句說的" in rejected[0])
 
 
 def test_site_open_never_changes_what_was_already_allowed():
@@ -537,26 +463,11 @@ def test_site_open_never_changes_what_was_already_allowed():
     assert _validate("幫我找一下台北天氣", "台北天氣")[0] == [("web_search_or_open_url", {"query": "台北天氣"})]
 
 
-def test_site_open_end_to_end_cloud_and_local_run_the_same_command(cloud, local, sh, runner):
-    call = tc("web_search_or_open_url", {"query": YT_DEEP})
-    cloud.reply = Script(agent=[[call]])
+def test_site_open_end_to_end_opens_the_home_page(cloud, sh, runner):
+    cloud.reply = Script(agent=[[tc("web_search_or_open_url", {"query": YT_DEEP})]])
     r.process_voice_command("去 YouTube 看影片")
     runner.finish()
-    cloud_cmds = [c for c in sh if c[0] == "open"]
-    assert cloud_cmds == [["open", "https://www.youtube.com"]]
-    sh.clear()
-    sent = len(cloud.requests)  # 開場、規劃、結果旁白
-    local.plan = {"tool_calls": [call]}  # 本機選了同一個呼叫：同一套驗證，開同一個首頁
-    r.process_voice_command("去 YouTube 看影片")
-    assert [c for c in sh if c[0] == "open"] == cloud_cmds and len(cloud.requests) == sent  # 本機完成，沒有再上雲端
-
-
-def test_negated_site_sentence_never_opens_anything(cloud, local, sh):
-    cloud.reply = {"tool_calls": [tc("web_search_or_open_url", {"query": "https://www.youtube.com"})]}
-    for text in ("不要開 YouTube", "剛剛開了 YouTube"):
-        out = r.process_voice_command(text)
-        assert out["replies"] == [slow_path.NO_ACTION_REPLY]
-    assert len(cloud.requests) == 2 and local.calls == [] and [c for c in sh if c[0] == "open"] == []
+    assert [c for c in sh if c[0] == "open"] == [["open", "https://www.youtube.com"]]
 
 
 def test_context_site_name_matching():
@@ -596,13 +507,6 @@ def test_memory_tells_cloud_which_front_action_ran_last(cloud, sh, native_calls,
     runner.finish()
     (plan,) = script.bodies["agent"]
     assert "front_action(id=scroll_down) ✅" in plan["messages"][1]["content"]
-
-
-def test_local_model_cannot_call_cloud_only_tools(local, sh, native_calls, front):
-    front("Safari")
-    local.plan = {"tool_calls": [tc("front_action", {"id": "scroll_down"}), tc("site_search", {"query": "貓"})]}
-    out = r.process_voice_command("再往下滑到底")
-    assert native_calls == [] and sh == [] and out["steps"][0]["status"] == "rejected"
 
 
 def test_cloud_site_search_uses_the_site_in_front(cloud, sh, front, runner):
@@ -652,7 +556,7 @@ def test_put_away_may_minimize(cloud, sh, native_calls, front, runner):
 
 
 # ---------- 「我住 X」的 note（計畫 2026-11-24-weather-city-and-answer-timeout.md §3.3；A8）----------
-def test_home_note_is_only_at_the_end_of_the_user_message(cloud, local, sh, music_db):
+def test_home_note_is_only_at_the_end_of_the_user_message(cloud, sh, music_db):
     cloud.reply = {"content": "好喔～"}
     r.process_voice_command("我住台北")
     (body,) = cloud.requests
@@ -662,60 +566,11 @@ def test_home_note_is_only_at_the_end_of_the_user_message(cloud, local, sh, musi
     assert "<" not in user["content"] and "remember_home" not in user["content"]  # 敘事句，不列工具（0009 第 6 條）
 
 
-# ---------- 三層：本機先、需要才升級（ADR 0037）----------
 DIM = tc("adjust_screen_brightness", {"direction": "down", "steps": 3})
 
 
-def test_local_done_never_calls_the_cloud(cloud, local, sh):
-    local.plan = {"tool_calls": [DIM]}
-    out = r.process_voice_command(BRIGHT)
-    (step,) = out["steps"]
-    assert cloud.requests == [] and len(local.plans) == 1 and step["route"] == "local" and "needs_cloud" not in step
-    assert any(c[0] == "osascript" for c in sh) and step["status"] == "ok"
-
-
-def test_local_action_runs_before_the_cloud_and_there_is_one_result(cloud, local, sh, runner):
-    from mac_ai import assistant
-    local.plan = {"tool_calls": [tc("control_mac_app", {"app_name": "Safari", "action": "open"}), tc("chat_reply")]}
-    seen_at_cloud = []
-    script = cloud.reply = Script(chat=[lambda body: seen_at_cloud.append(list(sh)) or "早安～今天也加油喔"])
-    out = r.process_voice_command("弄個瀏覽器出來然後跟我說聲早安")
-    (step,) = out["steps"]
-    assert seen_at_cloud == [[["open", "-a", "Safari"]]] and len(script.bodies["chat"]) == 1  # 前景 Chat 呼叫時 Safari 已經開了
-    assert step["route"] == "agent" and step["needs_cloud"] is True and out["replies"] == ["早安～今天也加油喔"]
-    event = assistant.result_event("x", out)
-    assert event["type"] == "result" and event["replies"] == ["早安～今天也加油喔"] and event["ok"] is True
-    runner.finish()
-    (plan,) = script.bodies["agent"]
-    assert "## 本機已用過的工具\ncontrol_mac_app" in plan["messages"][1]["content"]  # 同一句本機已用過的工具，背景不再用
-
-
-def test_local_llm_unavailable_escalates_and_tools_are_not_blocked(cloud, sh, monkeypatch, runner):
-    FakeLLM(error=True).install(monkeypatch)
-    cloud.reply = Script(agent=[[DIM, tc("control_mac_app", {"app_name": "Safari", "action": "open"})]])
-    out = r.process_voice_command(BRIGHT)
-    (step,) = out["steps"]
-    assert step["local_error"] and step["route"] == "agent"
-    runner.finish()
-    (task,) = runner.tasks
-    assert ["open", "-a", "Safari"] in sh and any(c[0] == "osascript" for c in sh) and task.kind == "succeeded"
-    assert not task.extra.get("cloud_blocked")
-
-
-def test_local_llm_unavailable_and_no_cloud_keeps_the_old_recovery(sh, monkeypatch):
-    FakeLLM(error=True).install(monkeypatch)
-    out = r.process_voice_command(BRIGHT)
-    assert out["steps"][0]["status"] == "llm_unavailable" and out["replies"][0].startswith("⚠️ AI 服務無法使用")
-
-
-def test_step_records_local_and_cloud_time(cloud, local, runner):
-    cloud.reply = {"content": "好～"}
-    (step,) = r.process_voice_command("今天心情不錯")["steps"]
-    assert step["llm_ms"] == pytest.approx(step["local_ms"] + step["cloud_ms"]) and step["local_ms"] >= 0 and step["cloud_ms"] >= 0
-
-
-# ---------- 工具名稱封鎖：同一句 fastpath 用過的工具雲端不能再用（ADR 0037）----------
-def test_fast_path_tool_is_blocked_for_the_cloud_but_others_run(cloud, local, sh, runner):
+# ---------- 工具名稱封鎖：同一句 Fast Path 用過的工具 Agent 不能再用----------
+def test_fast_path_tool_is_blocked_for_the_cloud_but_others_run(cloud, sh, runner):
     cloud.reply = Script(agent=[[tc("control_mac_app", {"app_name": "Google Chrome", "action": "open"}), DIM]], chat=["好喔～"])
     out = r.process_voice_command("開 Chrome，螢幕太亮了")
     runner.finish()
@@ -725,17 +580,7 @@ def test_fast_path_tool_is_blocked_for_the_cloud_but_others_run(cloud, local, sh
     assert out["replies"] == ["好喔～"] and task.kind == "succeeded"
 
 
-def test_local_llm_tool_is_blocked_for_the_cloud(cloud, local, sh, runner):
-    local.plan = {"tool_calls": [DIM, tc("chat_reply")]}
-    cloud.reply = Script(agent=[[DIM]], chat=["眼睛要休息喔"])
-    out = r.process_voice_command(BRIGHT)
-    assert len([c for c in sh if c[0] == "osascript"]) == 1 and out["replies"] == ["眼睛要休息喔"]
-    runner.finish()
-    (task,) = runner.tasks
-    assert task.extra["cloud_blocked"] == ["adjust_screen_brightness"] and len([c for c in sh if c[0] == "osascript"]) == 1
-
-
-def test_failed_fast_path_tool_is_blocked_too(cloud, local, sh, runner):
+def test_failed_fast_path_tool_is_blocked_too(cloud, sh, runner):
     sh.fail(["open", "-a", "Google Chrome"])
     cloud.reply = Script(agent=[[tc("control_mac_app", {"app_name": "Google Chrome", "action": "open"})]], chat=["幫你打開囉"])
     r.process_voice_command("開 Chrome，螢幕太亮了")
@@ -744,24 +589,17 @@ def test_failed_fast_path_tool_is_blocked_too(cloud, local, sh, runner):
     assert sh.count(["open", "-a", "Google Chrome"]) == 1 and task.extra["cloud_blocked"] == ["control_mac_app"]
 
 
-def test_search_page_already_opened_blocks_web_answer(cloud, local, sh, monkeypatch, runner):
+def test_search_page_already_opened_blocks_web_answer(cloud, sh, monkeypatch, runner):
     monkeypatch.setenv("BRAVE_API_KEY", "BSA-TEST-x")
-    local.plan = {"tool_calls": [tc("web_search_or_open_url", {"query": "周杰倫"}), tc("chat_reply")]}
     script = cloud.reply = Script(agent=[[tc("web_answer", {"query": "周杰倫"})]], chat=["他是歌手～"])
-    r.execute_slow_path_llm("幫我搜尋周杰倫，順便聊聊他", {}, ExecContext(runner=runner))
+    out = r.process_voice_command("上網搜尋周杰倫，順便聊聊他")
     runner.finish()
     (task,) = runner.tasks
-    assert [c[0] for c in sh] == ["open"] and task.extra["cloud_blocked"] == ["web_answer"] and len(script.bodies["chat"]) == 1
+    assert [s["kind"] for s in out["steps"]] == ["fast", "slow"] and [c[0] for c in sh] == ["open"]
+    assert task.extra["cloud_blocked"] == ["web_answer"] and len(script.bodies["chat"]) == 1
 
 
-def test_text_only_changing_fact_is_not_rerouted_to_web_answer_after_a_search(cloud, local, sh):
-    local.plan = {"tool_calls": [tc("web_search_or_open_url", {"query": "台積電股價"}), tc("chat_reply")]}
-    cloud.reply = {"content": "已經幫你開好搜尋頁囉～"}
-    out = r.execute_slow_path_llm("幫我查台積電現在股價多少", {}, ExecContext())
-    assert [c[0] for c in sh] == ["open"] and not any("不憑記憶" in l for l in out)  # U12 不再開第二次
-
-
-def test_blocking_does_not_cross_sentences(cloud, local, sh, native_calls, front, runner):
+def test_blocking_does_not_cross_sentences(cloud, sh, native_calls, front, runner):
     front("Safari")
     r.process_voice_command("往下滑")
     native_calls.clear()
@@ -772,7 +610,7 @@ def test_blocking_does_not_cross_sentences(cloud, local, sh, native_calls, front
     assert native_calls == ["key 121"] and not task.extra.get("cloud_blocked")  # 「再…」是有意重複上一句
 
 
-def test_cloud_tool_list_stays_fixed_when_tools_are_blocked(cloud, local, sh, runner):
+def test_cloud_tool_list_stays_fixed_when_tools_are_blocked(cloud, sh, runner):
     script = cloud.reply = Script(chat=["好～"])
     r.process_voice_command("開 Chrome，今天心情不錯")
     runner.finish()

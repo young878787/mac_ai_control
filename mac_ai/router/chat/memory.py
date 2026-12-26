@@ -1,6 +1,6 @@
 """對話記憶（端雲協同計畫 §6.5）：最近幾輪的原句、執行過的工具與回覆摘要。跨語句，所以不放在 ExecContext。
 給雲端規劃參考（user 訊息，不放 system），以及「它／剛剛那個」的對象守門（slow_path.target_error）。
-另有雙軌隔離（計畫 docs/plans/active/v1_0_chat_agent.md §4.1）：Chat 對話軌道 chat_turns 只放前景真正的對話（reply、reply_check），
+另有雙軌隔離（計畫 docs/plans/active/v1_0_chat_agent.md §4.1）：Chat 對話軌道 chat_turns 只放前景真正的對話（reply），
 工具／任務歷程軌道 action_history 只放電腦操作；旁白與 Chat 的回覆不進 action_history，旁白也不進 chat_turns。
 都只在記憶體（固定長度），程式關閉即清空。跨執行緒（指令執行緒、背景任務）共用，全部操作都加鎖。"""
 import threading
@@ -78,7 +78,7 @@ class MemoryStore:
                 out |= targets_of(item["calls"])
         return out
 
-    # ---- Chat 對話軌道：只放前景 reply、reply_check 的 {user_text, chat_reply}；只給 Chat 讀 ----
+    # ---- Chat 對話軌道：只放前景 reply 的 {user_text, chat_reply}；只給 Chat 讀 ----
     def add_chat_turn(self, user_text: str, chat_reply: str) -> None:
         with self._lock:
             self._chat.append({"t": self.clock(), "user_text": user_text, "chat_reply": chat_reply})

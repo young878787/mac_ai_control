@@ -12,7 +12,7 @@ from mac_ai.assistant import command_record
 from mac_ai.router.chat import memory
 from mac_ai.router.state import prefs_db
 from support.expect import URL
-from support.fakes.llm import forbid_llm
+from support.fakes.cloud import forbid_cloud
 from support.fakes.web import KEY as BRAVE_KEY
 from support.fakes.web import FakeBrave, brave, load  # noqa: F401
 
@@ -23,7 +23,7 @@ TITLES = ["周杰倫 - 維基百科，自由的百科全書", "周杰倫 Jay Cho
 
 @pytest.fixture(autouse=True)
 def _no_llm(monkeypatch):
-    forbid_llm(monkeypatch, "聯合搜尋不該呼叫 LLM")
+    forbid_cloud(monkeypatch, "聯合搜尋不該呼叫 LLM")
     monkeypatch.setattr(prefs_db, "_now", lambda: NOW)
 
 
