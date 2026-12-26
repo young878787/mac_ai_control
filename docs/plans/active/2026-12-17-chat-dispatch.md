@@ -1,7 +1,7 @@
 # 移除本機 LLM：Fast Path → Chat → Agent 單一路線
 
 - 日期：2026-12-17
-- 狀態：**全部決定（2026-12-17，Q1～Q9、C1～C2，見 §10）；使用者指示先不實作，等開工指示再從 P0 開始**
+- 狀態：**實作中（2026-12-26 開工）**；決定見 §10（Q1～Q9、C1～C4）
 - 分支：`refactor/chat-dispatch`，每階段驗證 → commit → push，結尾開 PR
 - 參考：[docs/example/agent拷貝.md](../../example/agent拷貝.md)（解耦式 Agent 編排器）
 - 會推翻或修改的決定（結案時寫成 ADR 0042，見 §12）：
@@ -306,12 +306,52 @@ flowchart TD
 | Q9 | README 拿掉 `mlx-vlm` 安裝說明，`.venv` 不動 |
 | C1 | slow 段的任務用 `origin="chat"`，看不到電源工具；睡眠、鎖定只靠 Fast Path 的規則（Fast Path 沒命中的說法做不到） |
 | C2 | 看畫面、查證結果只送 Chat 的轉述（70 字內），Chat 失敗才送原文 |
+| C3（2026-12-26） | P0 的路由快照差異已確認：22 句由 `read_screen` 變成 Fast Path 不命中（清單見 §11.4），`guard` 欄整欄移除 |
+| C4（2026-12-26） | P1 的 Agent 提示詞兩條措辭已確認：工具規則 8「使用者說不要、別、不用，或只是在說已經發生的事、在問怎麼做時，不呼叫任何工具。」；輸入說明「前景剛說的話」：另一個角色對使用者的回話，只用來理解語境，不代表使用者要求執行 |
 
 ---
 
-## 11. 附錄：測試檔分類（P0 填）
+## 11. 附錄：測試檔分類
 
-P0 時逐檔填寫：處置（刪／改成假雲端／機械替換）、理由、凍結的預期值。
+處置：**刪**＝功能移除；**改寫**＝改成假雲端（Chat、Agent 各一個佇列）並換預期值；**機械替換**＝只把 `forbid_llm` 換成 `forbid_cloud`、`tc` 換匯入來源，預期值不動。
+
+### 11.1 刪
+
+| 檔案 | 對應到刪掉的功能 |
+|---|---|
+| `unit/llm/test_llm_client.py` | `llm_client`（重試、熔斷、逾時） |
+| `real/test_llm_live.py` | 本機模型的 live 語料 |
+| `unit/intent/test_guard.py` | `intent_guard`、`needs_cloud`、本機規劃的守門；其中 Fast Path 的「否定即指令」案例與 `claims_done` 搬到 `flow/fast/test_route_guard.py`，不刪 |
+| `support/fakes/llm.py` | 假的本機模型；`tc`、`message` 搬到 `support/fakes/cloud.py` |
+
+### 11.2 改寫
+
+| 檔案 | 改什麼 |
+|---|---|
+| `flow/slow/test_route_slow.py`、`test_route_lanes.py`、`test_route_cloud.py`、`test_route_multistep.py`、`test_route_expand.py`、`test_route_verify.py` | 本機規劃、升級條件、五條線 → 單一路線（F1～F9） |
+| `flow/fast/test_route_guard.py`、`test_route_negation.py` | Fast Path 不命中的斷言不變；slow 段從「固定句／不啟動」改成「Chat 1 次＋任務 1 個」（F3、F4） |
+| `flow/fast/test_route_fast_coverage.py` | 只有看畫面那幾列 |
+| `flow/fast/test_route_corpus.py`、`unit/intent/test_routing_snapshot.py`、`fixtures/routing/` | 拿掉 `guard` 欄；看畫面 22 句（§11.4） |
+| `flow/answer/test_route_find.py`、`test_route_weather.py`、`test_route_web_answer.py` | `local_miss`、`escalate kind="slow"`（F10～F12） |
+| `flow/front/test_route_screen.py`、`test_route_context.py`、`test_route_tabs.py` | 看畫面走 Agent（F13～F15）；前景讀取次數等 slow 段的部分 |
+| `flow/agent/` 四個檔、`support/corpus/agent_main_cases.py`、`fixtures/agent_main/nocloud_baseline.json` | 分線、`guard`、沒有雲端的預期（F7） |
+| `unit/agent/test_narrator.py`、`test_companion.py`、`test_agent.py` | 旁白規則 7（F13、F14） |
+| `unit/llm/test_cloud_client.py`、`test_tools.py`、`test_web_answer_prompt.py` | U1～U3；工具清單少 `chat_reply` |
+| `unit/exec/test_dry_run.py`、`support/dry_run.py`、`support/fakes/screen.py`、`conftest.py` | 假的本機模型 → 假雲端 |
+| `unit/state/test_memory.py`、`unit/repo/test_docs_flows.py` | 跟著改名與文件 |
+| `runtime/test_main.py`、`test_import_footprint.py`、`test_services.py`、`test_ui_bus.py` | 不再起 LLM 子程序 |
+| `real/test_cloud_live.py` | 守門改成新路線 |
+
+### 11.3 凍結（R1：預期值 0 修改，只允許機械替換）
+
+`flow/fast/test_route_fast.py`、`test_typo.py`、`test_route_keep_awake.py`；`flow/answer/test_route_federated.py`；`flow/music/` 四個檔；`unit/intent/` 其餘（`test_answer_mode`、`test_domain`、`test_lexicon`、`test_normalize`、`test_pinyin`、`test_query_intent`、`test_task_intent`）；`unit/stt/` 全部；`unit/exec/test_context.py`、`test_find.py`、`test_native.py`、`test_keep_awake.py`、`test_volume_step.py`。
+
+例外：檔案裡經過 slow 段的案例（沒有雲端時的回覆、`NO_ACTION_REPLY`、`has_action_cue`）照 11.2 的規則改，逐筆寫在 §13。
+
+### 11.4 路由快照差異（`read_screen` → 不命中；使用者 2026-12-26 確認）
+
+- 整句：看一下這個頁面寫了什麼、畫面上寫了什麼、截圖看一下、看一下畫面上有什麼、截圖、辨識這頁、辨識這個頁面、這個網頁在說什麼、這頁在寫什麼、幫我看一下這個網頁、螢幕上有什麼、幫我截圖看這張圖片在說什麼、辨識目前的畫面、看一下這個頁面寫了啥、幫我瞄一下螢幕、screen 上寫了什麼、瞄一下網頁在寫啥、幫我瞄一下瑩幕。
+- 只有最後的子句：開google，搜尋台北天氣，辨識這頁；開 google 搜尋台北天氣 然後辨識這頁；開 Safari，搜尋台北天氣，辨識這頁；開 Chrome，辨識這個頁面。
 
 ---
 
