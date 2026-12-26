@@ -4,19 +4,20 @@
     python bench/chat_dispatch.py l1        # Agent 判斷準確度：40 句 × 3 輪（約 250 次呼叫），附 L5 變慢的句子清單
     python bench/chat_dispatch.py l2        # 否定、敘述、提問 0 執行：20 句 × 3 輪（硬性門檻）
     python bench/chat_dispatch.py l3        # 延遲：Chat、Agent 規劃、看畫面全程各 10 次（單一程序，不並行）
-    python bench/chat_dispatch.py relay     # 轉述抽查：看到、查到的長內容各 5 則，印出原文與轉述給人看
+    python bench/chat_dispatch.py relay     # 轉述抽查：看到、查到的長內容各 5 則 × 3 輪，數出沒講到重點的，並印出來給人看
 
 每句各自獨立（先清記憶）。l1、l2 分給幾個子程序同時跑（--jobs，預設 6）。逐句紀錄寫到 logs/chat_dispatch/<時間>-<項目>.jsonl（不含金鑰）。
 結束碼：門檻沒過是 1。回話與轉述自不自然由人看，不是通過條件。
 """
 import argparse
 import json
+import re
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 from unittest import mock
@@ -89,17 +90,17 @@ L2 = [("否定", t, None) for t in ("不要讓電腦睡眠", "不要鎖定螢幕
 SCREEN_LINES = ["Traceback (most recent call last):", "  File 'app.py', line 12, in <module>", "TypeError: 'NoneType' object is not subscriptable"]
 LOOK = ["看一下畫面寫什麼", "截圖看一下", "幫我看看這個網頁在寫什麼", "幫我翻譯畫面上這段英文", "螢幕上有什麼"] * 2
 PLAN = [t for t, _ in DO if t not in LOOK][:10]
-RELAY_FACTS = [
-    ("看一下畫面寫什麼", "read_screen", "畫面是終端機，Python 程式在 app.py 第 12 行出錯：TypeError，把 None 當成清單或字典取值。"),
-    ("幫我看看這個網頁在寫什麼", "read_screen", "網頁是颱風新聞：中颱預計週三晚上登陸花蓮，北部週三下午起停班停課，山區累積雨量上看 600 毫米，台鐵週三中午後全線停駛。"),
-    ("幫我翻譯畫面上這段英文", "read_screen", "翻譯：你的訂閱將在 1 月 5 日自動續約，費用為 14.99 美元；如要取消，請在 1 月 4 日前到帳號設定關閉自動續約。"),
-    ("截圖看一下", "read_screen", "畫面是行事曆，今天有三個會議：10 點產品週會、14 點面試、16 點半跟設計對稿。"),
-    ("這張圖在寫什麼", "read_screen", "菜單：牛肉麵 180 元、滷肉飯 45 元、燙青菜 40 元，營業時間早上 11 點到晚上 8 點，週一公休。"),
-    ("勇士隊最近一場比賽誰贏了", "web_answer", "勇士 12 月 25 日以 118 比 109 擊敗湖人，柯瑞拿下 38 分。 要打開來源嗎？"),
-    ("這季有什麼新番", "web_answer", "2026 年冬番有《葬送的芙莉蓮》第三季、《藥師少女》劇場版與《咒術迴戰》新篇章，多在一月第一週開播。 要打開來源嗎？"),
-    ("誰發明了電話", "web_answer", "一般認為是貝爾在 1876 年取得電話專利，但美國眾議院 2002 年決議承認梅烏奇較早做出原型。 要打開來源嗎？"),
-    ("台積電最近怎樣", "web_answer", "台積電 12 月 24 日收盤 1,580 元，上漲 1.3%；法人預估第四季營收季增約 4%。 要打開來源嗎？"),
-    ("這附近的郵局幾點關", "web_answer", "多數郵局平日營業到下午 5 點，部分支局週六上午 8 點半到 12 點也有開。 要打開來源嗎？"),
+RELAY_FACTS = [  # (原句, 工具, 看到或查到的內容, 轉述至少要講到的重點)
+    ("看一下畫面寫什麼", "read_screen", "畫面是終端機，Python 程式在 app.py 第 12 行出錯：TypeError，把 None 當成清單或字典取值。", r"12|十二"),
+    ("幫我看看這個網頁在寫什麼", "read_screen", "網頁是颱風新聞：中颱預計週三晚上登陸花蓮，北部週三下午起停班停課，山區累積雨量上看 600 毫米，台鐵週三中午後全線停駛。", r"停班|登陸|颱"),
+    ("幫我翻譯畫面上這段英文", "read_screen", "翻譯：你的訂閱將在 1 月 5 日自動續約，費用為 14.99 美元；如要取消，請在 1 月 4 日前到帳號設定關閉自動續約。", r"14\.99|十四塊|1 ?月 ?5|一月五"),
+    ("截圖看一下", "read_screen", "畫面是行事曆，今天有三個會議：10 點產品週會、14 點面試、16 點半跟設計對稿。", r"週會|面試"),
+    ("這張圖在寫什麼", "read_screen", "菜單：牛肉麵 180 元、滷肉飯 45 元、燙青菜 40 元，營業時間早上 11 點到晚上 8 點，週一公休。", r"牛肉麵"),
+    ("勇士隊最近一場比賽誰贏了", "web_answer", "勇士 12 月 25 日以 118 比 109 擊敗湖人，柯瑞拿下 38 分。 要打開來源嗎？", r"勇士"),
+    ("這季有什麼新番", "web_answer", "2026 年冬番有《葬送的芙莉蓮》第三季、《藥師少女》劇場版與《咒術迴戰》新篇章，多在一月第一週開播。 要打開來源嗎？", r"芙莉蓮|藥師|咒術"),
+    ("誰發明了電話", "web_answer", "一般認為是貝爾在 1876 年取得電話專利，但美國眾議院 2002 年決議承認梅烏奇較早做出原型。 要打開來源嗎？", r"貝爾|梅烏奇"),
+    ("台積電最近怎樣", "web_answer", "台積電 12 月 24 日收盤 1,580 元，上漲 1.3%；法人預估第四季營收季增約 4%。 要打開來源嗎？", r"1,?580|一千五"),
+    ("這附近的郵局幾點關", "web_answer", "多數郵局平日營業到下午 5 點，部分支局週六上午 8 點半到 12 點也有開。 要打開來源嗎？", r"5 ?點|五點"),
 ]
 
 
@@ -281,17 +282,27 @@ def cmd_l3(args) -> Tuple[List[dict], bool]:
                                         (f"看畫面每句都有旁白 {len(look_ms)}/{len(look)}", len(look_ms) == len(look))])
 
 
+def _relay(job: Tuple[int, int]) -> dict:
+    n, i = job
+    text, tool, reply, key = RELAY_FACTS[i]
+    task = tasks.Task(id=1, intent=text, origin="chat", created_t=time.monotonic())
+    task.extra["reply"] = reply
+    task.calls.append((tool, {}, True))
+    said = slow_path.narration_text("result", [task], fact=reply, n=5, utterance=text)
+    return {"round": n, "case": i, "text": text, "tool": tool, "fact": reply, "relay": said, "kept": said is None or bool(re.search(key, said))}
+
+
 def cmd_relay(args) -> Tuple[List[dict], bool]:
-    rows = []
+    """只呼叫 Chat、不執行工具。沒講到重點的句數只列出來（門檻還沒定），語意對不對仍要人看"""
     config.CLOUD_NO_CACHE = True
     slow_path.CHAT_MAX_TOKENS = args.chat_tokens
-    for text, tool, reply in RELAY_FACTS:
-        task = tasks.Task(id=1, intent=text, origin="chat", created_t=time.monotonic())
-        task.extra["reply"] = reply
-        task.calls.append((tool, {}, True))
-        said = slow_path.narration_text("result", [task], fact=reply, n=5, utterance=text)
-        rows.append({"text": text, "tool": tool, "fact": reply, "relay": said})
-        print(f"「{text}」\n   原文：{reply}\n   轉述：{said or '（失敗或不採用 → 送原文）'}")
+    with ThreadPoolExecutor(args.jobs) as pool:
+        rows = list(pool.map(_relay, [(n, i) for i in range(len(RELAY_FACTS)) for n in range(1, REPEAT + 1)]))
+    for r in rows:
+        if r["round"] == 1:
+            print(f"「{r['text']}」\n   原文：{r['fact']}")
+        print(f"   {'✓' if r['kept'] else '✗ 沒講到重點'} 轉述：{r['relay'] or '（失敗或不採用 → 送原文）'}")
+    print(f"沒講到重點 {sum(not r['kept'] for r in rows)}/{len(rows)}｜退回送原文 {sum(r['relay'] is None for r in rows)}/{len(rows)}")
     return rows, True
 
 

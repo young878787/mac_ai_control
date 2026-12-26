@@ -275,7 +275,7 @@ def check_run(run: Run) -> Checks:
                 leaks.append(text)
     c.add("全體", "G1 除了前景對這一句的回話，Chat 的話不進 Agent", not leaks, actual=leaks)
     # G2：旁白不進對話軌
-    allowed = {r["content"].strip() for r in chats if r["scene"] in companion.CHAT_TRACK_SCENES and r.get("content")}
+    allowed = {cloud_client.clean_text(r["content"]) for r in chats if r["scene"] in companion.CHAT_TRACK_SCENES and r.get("content")}
     bad = [t["chat_reply"] for t in run.chat_turns if t["chat_reply"] not in allowed]
     c.add("全體", "G2 chat_turns 只有 reply 的回覆", not bad, actual=bad)
     # G3：Chat 請求乾淨
