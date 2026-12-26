@@ -60,7 +60,7 @@ CLOUD_VISION_SYSTEM_PROMPT = (
 )
 
 
-# 只給雲端的工具（本機 4bit 模型看不到：加了會誤判，也會拖慢 prefix cache）。執行時對應到本機工具，參數只有 schema 裡的這些
+# 只給雲端的工具（不放進 TOOLS_SCHEMA：執行的是另一個本機工具）。執行時對應到本機工具，參數只有 schema 裡的這些
 FRONT_ACTION_IDS = [e["id"] for e in SHORTCUTS.values() if e["phrases"]]  # 沒有說法的（terminal_new_tab）只給 Fast Path 內部用
 CLOUD_ONLY_TOOLS = [
     {"type": "function", "function": {

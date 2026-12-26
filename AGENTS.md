@@ -4,8 +4,8 @@
 
 ## 專案與北極星
 
-Apple Silicon Mac 上的語音助手：麥克風 → macos-stt（Windows 改用備用引擎 X-ASR）→ 路由 → 執行 macOS 動作。Fast Path 與本機 LLM 都在本機；雲端是選用的加分，`.env` 沒有金鑰時，行為要與沒有雲端逐字相同。
-**兩個目標：快、準。** 任何改動都要先問：會不會讓常見指令變慢？會不會讓誤觸發變多？衝突時準確優先（誤開、誤關、誤執行的成本遠高於多等 1 秒），但不能讓 Fast Path 退化成要等 LLM。
+Apple Silicon Mac 上的語音助手：麥克風 → macos-stt（Windows 改用備用引擎 X-ASR）→ 路由 → 執行 macOS 動作。Fast Path 在本機，沒命中的句子交給雲端（前景 Chat 回話＋背景 Agent 動手），沒有本機 LLM（0042）；雲端是選用的，`.env` 沒有金鑰時只剩 Fast Path，其他句子回固定句，不送任何網路請求。
+**兩個目標：快、準。** 任何改動都要先問：會不會讓常見指令變慢？會不會讓誤觸發變多？衝突時準確優先（誤開、誤關、誤執行的成本遠高於多等 1 秒），但不能讓 Fast Path 退化成要等雲端。
 
 ## 文件地圖
 
@@ -36,7 +36,7 @@ uvx ruff@0.17.6 check . && (cd desktop && npm run lint)   # lint，CI（.github/
 uvx --from ast-grep-cli@0.51.2 ast-grep test && uvx --from ast-grep-cli@0.51.2 ast-grep scan   # 專案規則，在 repo 根目錄跑
 uvx --from import-linter==2.16 --with grimp==3.19 lint-imports   # 依賴契約，在 repo 根目錄跑
 python3 scripts/check_file_lines.py   # 程式檔行數上限 800、單一資料夾程式檔上限 9，在 repo 根目錄跑
-python main.py --text 打開小算盤   # 不起服務直接跑一句
+python main.py --text 打開小算盤   # 不起服務直接跑一句（沒命中 Fast Path 會打真的雲端）
 ```
 
 live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `docs/guides/testing.md`。視覺驗收以腳本的 PASS／FAIL 為準，人眼最準但不是通過條件（0018）。
@@ -44,14 +44,14 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 ## 紅線（細節見 coding-style.md，理由見 ADR；〔擋：…〕是違反時會擋下的檢查）
 
 1. 常見指令先加 Fast Path 規則（`fast_path.py` 的 `_r_*`），不加 LLM 工具。Fast Path、`match()`、`classify_query`、`completeness` 不碰網路、LLM、子程序，也不讀前景。（0001、0003）〔擋：`rule:hot-path-no-io`、`contract:C4`〕
-2. `SYSTEM_PROMPT`＋`TOOLS_SCHEMA` 逐字穩定、不增大；動態資訊只放 user 訊息；LLM 呼叫只走 `llm_client._llm`。（0002）〔擋：`rule:prompt-prefix-immutable`、`rule:urlopen-only-in-clients`、`test:tests/unit/llm/test_tools.py`〕
+2. `CHAT_SYSTEM_PROMPT`、`AGENT_SYSTEM_PROMPT` 與 `TOOLS_SCHEMA` 逐字穩定、不增大；動態資訊只放 user 訊息；模型呼叫只走 `cloud_client.chat`。（0002、0042）〔擋：`rule:prompt-prefix-immutable`、`rule:urlopen-only-in-clients`、`test:tests/unit/llm/test_tools.py`〕
 3. 改 Fast Path 規則會連動端點偵測：要跑 `test_completeness.py`、`test_endpoint.py`。（0003）
-4. 否定、敘述、提問不走 Fast Path：由規則看範圍判斷（`negation_blocked`：假觸發詞、「了＋請求詞」結束範圍），不交給模型；放寬守門前先列誤觸發案例。守門只限制 Fast Path：沒命中的句子有雲端時由前景 Chat 回話（不帶工具，`claims_done` 擋完成宣稱），要不要動手由背景 Agent 判斷（提示詞規則 8）；沒有雲端時不執行，回固定句。（0007、0038；天氣、會變的事實、查／找＋問句只豁免提問這一關，見 0021、0023；「可以／能不能／可不可以／能＋幫我／把…＋嗎」去掉頭尾後整句命中其他規則才算，見 0036）〔擋：`test:tests/flow/fast/test_route_guard.py`、`test:tests/flow/fast/test_route_fast_coverage.py`、`test:tests/flow/fast/test_route_negation.py`〕
+4. 否定、敘述、提問不走 Fast Path：由規則看範圍判斷（`negation_blocked`：假觸發詞、「了＋請求詞」結束範圍），不交給模型；放寬守門前先列誤觸發案例。守門只限制 Fast Path：沒命中的句子有雲端時由前景 Chat 回話（不帶工具，`claims_done` 擋完成宣稱），要不要動手由背景 Agent 判斷（提示詞規則 8）；沒有雲端時不執行，回固定句。（0007、0038、0042；天氣、會變的事實、查／找＋問句只豁免提問這一關，見 0021、0023；「可以／能不能／可不可以／能＋幫我／把…＋嗎」去掉頭尾後整句命中其他規則才算，見 0036）〔擋：`test:tests/flow/fast/test_route_guard.py`、`test:tests/flow/fast/test_route_fast_coverage.py`、`test:tests/flow/fast/test_route_negation.py`〕
 5. `validate_tool_call` 是唯一的信任邊界；LLM 編出來的名稱不能直接 `open -a`。本機工具對 LLM 保持看不到（雲端只有 `front_action`、`site_search` 兩個例外，有 `BRAVE_API_KEY` 時多 `web_answer`）。（0011、0022）〔擋：`test:tests/unit/llm/test_tools.py`〕
 6. 找檔案預設只在 Finder 顯示，危險檔一律只顯示，範圍限家目錄。（0005）〔擋：`test:tests/unit/exec/test_find.py`〕
 7. 對象順序固定：明說 → 同句剛開 → 前景 → 預設；讀不到就退回預設，不猜。（0006）〔擋：`test:tests/flow/front/test_route_context.py`〕
 8. 常用功能走 `front_action`→`native.py`；送按鍵只允許 ⌘ 組合鍵與翻頁鍵，媒體鍵只允許 play／next／previous；不任意打字、不放結束程式或刪除類。（0008、0019）〔擋：`test:tests/unit/exec/test_native.py`、`test:tests/unit/exec/test_context.py`〕
-9. 雲端只用在 Slow Path：Fast Path 沒命中的句子有雲端時，前景 Chat 不帶工具回話一次，再把原句與回話交給背景 Agent（只有 Fast Path 與 Agent 能動工具）；同一句 Fast Path 用過的工具 Agent 不能再用；沒有雲端時回錯誤，不改用本機模型聊天；不能繞過任何守門，不能謊稱已執行（完成與否只由 Hook 依工具結果決定）。（0009、0022、0039）〔擋：`test:tests/flow/slow/test_route_cloud.py`〕
+9. 雲端只用在 Slow Path：Fast Path 沒命中的句子有雲端時，前景 Chat 不帶工具回話一次，再把原句與回話交給背景 Agent（只有 Fast Path 與 Agent 能動工具）；同一句 Fast Path 用過的工具 Agent 不能再用；沒有雲端時有 Fast 候選才執行，其餘回錯誤；不能繞過任何守門，不能謊稱已執行（完成與否只由 Hook 依工具結果決定）。（0009、0022、0039、0042）〔擋：`test:tests/flow/slow/test_route_cloud.py`、`test:tests/flow/slow/test_route_slow.py`〕
 10. 金鑰只在 `cloud_client`（`AI_API_KEY`）、`search_client`（`BRAVE_API_KEY`）、`get_weather`（`CWA_API_KEY`）讀，不進 `os.environ`、log 或錯誤訊息；搜尋摘錄與結果的標題、網址不寫 log、資料庫與對話記憶。（0010、0021、0022）〔擋：`rule:secret-read-scope`、`rule:no-environ-write`〕
 11. 結果字串前綴 ✅／❌／⚠️／⏭️ 決定 status，不要把失敗寫成 ✅。送 LLM 的永遠是原句。
 12. 外部指令一律設逾時；`command_worker` 是單執行緒，不加長時間阻塞；背景任務在 `task_runner` 的 `agent-N` 執行緒，資源鎖只在任務之間互斥，前景句子優先（`foreground()` 讓位）。（0039）效能主張要附實測數字。〔擋：`rule:subprocess-needs-timeout`、`rule:no-sleep-in-router`〕

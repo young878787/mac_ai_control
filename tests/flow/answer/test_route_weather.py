@@ -48,7 +48,7 @@ NEGATIVE = {
     "別的東西": ["台北車站天氣", "天氣好嗎的歌", "我想聽天氣之子", "播放下雨天", "關掉下雨的聲音"],
 }
 NEGATIVE_ALL = [t for texts in NEGATIVE.values() for t in texts]
-# 否定與敘述（守門 G1）：交給 Slow 後也不呼叫任何模型
+# 否定與敘述：Fast Path 守門擋下，沒有雲端時回固定句
 GUARDED = NEGATIVE["否定"] + ["昨天天氣很好", "剛剛下雨了", "上次的天氣", "昨天台北下雨了嗎"]
 
 

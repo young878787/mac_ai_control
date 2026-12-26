@@ -1,6 +1,6 @@
 # 架構
 
-Apple Silicon Mac 上的語音助手：麥克風 → 系統語音辨識（macos-stt；備用引擎 X-ASR）→ 路由 → 執行 macOS 動作。語音辨識、Fast Path、本機 LLM 都在本機；雲端模型是選用的加分（[0009](docs/decisions/0009-cloud-optional.md)）。
+Apple Silicon Mac 上的語音助手：麥克風 → 系統語音辨識（macos-stt；備用引擎 X-ASR）→ 路由 → 執行 macOS 動作。語音辨識與 Fast Path 在本機；Fast Path 沒命中的句子交給雲端（前景 Chat 回話＋背景 Agent 動手，[0042](docs/decisions/0042-single-route-chat-agent.md)）。雲端是選用的，沒有金鑰時只剩 Fast Path（[0009](docs/decisions/0009-cloud-optional.md)）。
 
 流程細節：[docs/flows/main-flow.md](docs/flows/main-flow.md)、[docs/flows/slow-path.md](docs/flows/slow-path.md)、[docs/flows/agent-tasks.md](docs/flows/agent-tasks.md)（背景任務）；模組依賴：[docs/flows/module-deps.md](docs/flows/module-deps.md)；圖的寫法：[docs/flows/README.md](docs/flows/README.md)。
 
@@ -8,11 +8,9 @@ Apple Silicon Mac 上的語音助手：麥克風 → 系統語音辨識（macos-
 
 | 路徑 | 目標延遲 | 備註 |
 |---|---|---|
-| Fast Path（規則比對→執行） | 數 ms～約 100 ms（含 `mdfind` 的找檔案約 80–130 ms） | 不需要 LLM，LLM 掛掉仍可用 |
-| 本機找不到→轉交 LLM | 約 1.1 秒 | 靠 prefix cache；沒命中快取會變 3 秒；本機判斷不了（`needs_cloud`）且有雲端金鑰時再上雲端（[0023](docs/decisions/0023-query-routing.md)、[0037](docs/decisions/0037-three-tier-routing.md)） |
+| Fast Path（規則比對→執行） | 數 ms～約 100 ms（含 `mdfind` 的找檔案約 80–130 ms） | 不需要模型，沒有雲端仍可用 |
 | 聯合搜尋（`federated_search`） | 門檻 p50 ≤ 1.5 s、p95 ≤ 3.5 s（計畫 U10） | 本機 `mdfind`（`FILE_SEARCH_TIMEOUT_S`）與 Brave（`WEB_SEARCH_TIMEOUT_S`）並行，約等於較慢的一邊；沒有 Brave 金鑰時只等 mdfind（2026-11-23 實測 5 個詞 100～377 ms，沒說範圍的「搜尋 X」開 Google 前多這一段，使用者接受）。**含真實 Brave 的門檻未實測**，[0023](docs/decisions/0023-query-routing.md) |
-| Slow Path（本機 LLM 規劃工具呼叫） | 離線預算 `PLAN_TIMEOUT_S`＝10 秒；live 測試要求單次規劃 < 5 秒 | 本機 4bit 小模型，會出錯；本機做完的段不呼叫雲端，選錯的動作不會升級（[0037](docs/decisions/0037-three-tier-routing.md)） |
-| Slow Path 雲端（`needs_cloud` 才升級） | 長度由 token 上限控制，只有保險逾時 `CLOUD_SAFETY_TIMEOUT_S`＝60 秒；2026-11-16 實測 130 句 p50 0.93 s、p95 2.1 s（雲端單獨）；升級的段約本機 1.1 s＋雲端 0.9 s，三層量測本次未做 | 失敗不退回本機聊天，回錯誤；逾時不熔斷，連線／429／5xx 熔斷 30 秒；最差排隊本機 10 秒＋雲端 60 秒（[0037](docs/decisions/0037-three-tier-routing.md)） |
+| Slow Path（前景 Chat 回話 → 背景 Agent） | 前景只等 Chat 一次；規劃與執行在背景。長度由 token 上限控制，只有保險逾時 `CLOUD_SAFETY_TIMEOUT_S`＝60 秒 | 逾時不熔斷，連線／429／5xx 熔斷 30 秒（[0037](docs/decisions/0037-three-tier-routing.md)）；本機 LLM 移除後，以前本機做完的句子也要等 Agent（[0042](docs/decisions/0042-single-route-chat-agent.md)，實測數字在該檔） |
 | 點歌（`play_media`，沒快取） | 門檻 p50 ≤ 1.0 s、p95 ≤ 2.0 s | 是**驗收門檻**，2026-11-21 實測（R1，20 首、每句一個程序）p50 946 ms、p95 1175 ms；InnerTube 兩邊並行共用截止時間 `YT_TIMEOUT_S`＝2 秒，最差（兩邊都逾時）約 2 秒會擋住下一句，[0019](docs/decisions/0019-music-play.md) |
 | 點歌（有快取） | 門檻 p50 ≤ 0.3 s | 不連網；門檻實測待計畫 R2（找分頁改網址單項實測 p50 197 ms） |
 | 天氣（`get_weather`） | 驗收門檻 p50 ≤ 1.0 s、p95 ≤ 2.0 s | 2026-11-23 實測（R1，每句一個程序）：氣象署路線 p50 93 ms、p95 1117 ms；只有 Open-Meteo 路線 p50 845 ms、p95 905 ms。每個來源各 `WEATHER_TIMEOUT_S`＝2 秒，最差（兩個都逾時）實測 4.0 秒會擋住下一句，[0021](docs/decisions/0021-weather-answer.md) |
@@ -22,8 +20,7 @@ Apple Silicon Mac 上的語音助手：麥克風 → 系統語音辨識（macos-
 ## 行程
 
 ```
-main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
-         ├─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS :8765）
+main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS :8765）
          │    或 xasr_server（mac_ai.stt.xasr_server，sherpa-onnx，同一個埠、同一套協定；兩者擇一，[0020](docs/decisions/0020-stt-engine-xasr.md)）
          ├─ ui_bus（127.0.0.1:8766，token）── Electron 桌面角色（desktop/）
          └─ 收音迴圈（STT 執行緒）→ 指令佇列 → command_worker（單執行緒依序）
@@ -34,26 +31,26 @@ main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
 
 | 路徑 | 職責 |
 |---|---|
-| `main.py` | 入口；起 LLM／STT／UI 服務、暖機、收音迴圈；`--text` 繞過服務直接跑；`--stt-engine {macos,xasr}` 選語音辨識引擎（預設 `config.STT_ENGINE`） |
+| `main.py` | 入口；起 STT／UI 服務、收音迴圈；`--text` 繞過服務直接跑；`--stt-engine {macos,xasr}` 選語音辨識引擎（預設 `config.STT_ENGINE`） |
 | `mac_ai/config.py` | **所有**路徑、埠號、逾時、端點偵測、雲端參數、點歌參數、語音辨識引擎與 X-ASR 參數（單一來源，數值旁有實測理由註解）；`env_value()` 讀 `.env`（雲端端點／模型／金鑰） |
 | `mac_ai/services.py` | 子程序管理：沿用已健康的服務、`/health` 就緒檢查、SIGINT→SIGTERM→SIGKILL 收尾；`stt_service()`（macos-stt）與 `xasr_stt_service()`（缺模型檔就丟 `ServiceError`、ready 要求 `/health` 的 `engine` 是 `xasr`） |
 | `mac_ai/wake.py` | `WakeGate`：喚醒詞（預設關閉；`--ui` 開啟）＋ 60 秒會話，每句重新計時 |
 | `mac_ai/ui_bus.py` | 桌面角色的事件匯流排：本機 WebSocket 伺服器（127.0.0.1、token、不收帶 `Origin` 的連線）；`publish()` 不阻塞（每個連線有上限的佇列，滿了丟最舊的）；UI 送回的訊息一律經 `parse_ui_message` 驗證（`UI_MESSAGE_TYPES` 白名單） |
 | **`mac_ai/router/` 根目錄：編排**（子套件依用途分，依賴只能往下：`pipeline` > `task_runner` > `slow_path` > `local_tools` > `exec` > `background` > `chat` > `llm`｜`web`｜`state` > `intent` > `macos` > `text`，見 [module-deps.md](docs/flows/module-deps.md)） | |
-| `mac_ai/router/pipeline.py` | 一句話的編排：`process_voice_command`（正規化 → 切句 → 逐子句 Fast／Slow，依說話順序執行；整句包在 `foreground()` 裡讓背景任務讓位）、`process_choice`（清單點選）、轉交 `_escalate_to_llm`（依 `ctx.escalate`）、本機 LLM 失敗的補救 `_recover_slow_segment`、任務控制 `_task_control`（好了沒／算了）、聊天室主動展開 `expand_reason`、寫對話記憶；流程見 [main-flow.md](docs/flows/main-flow.md) C |
+| `mac_ai/router/pipeline.py` | 一句話的編排：`process_voice_command`（正規化 → 切句 → 逐子句 Fast／Slow，依說話順序執行；整句包在 `foreground()` 裡讓背景任務讓位）、`process_choice`（清單點選）、slow 段 `_slow_segment`、沒有雲端時的候選補救 `_no_cloud`、轉交 `_escalate`（依 `ctx.escalate`）、任務控制 `_task_control`（好了沒／算了）、聊天室主動展開 `expand_reason`、寫對話記憶；流程見 [main-flow.md](docs/flows/main-flow.md) C |
 | `mac_ai/router/task_runner.py` | 背景任務的執行：`TaskRunner`（每個任務一條執行緒 `agent-N`，最多 `AGENT_MAX_CONCURRENT` 個並行、其餘排隊）、旁白執行緒（每 `NARRATE_POLL_S` 跑 promises.poll＋narrator.tick）、資源鎖（只在任務之間互斥）、讓位前景（`foreground()`＋`TalkerGate`）、`drain(timeout)`（`--text` 等背景做完）、`shutdown()`；把 `ThinAgentFSM` 與 Hook 接到 `slow_path`（含 `front_action` 的前景視窗漂移否決）；`threaded=False` 給測試逐步推進 |
-| `mac_ai/router/slow_path.py` | LLM 規劃：本機 `plan_slow_path` 先，升級條件 `needs_cloud` 成立才上雲端，`cloud_lanes` 分成 answer／chat／reply_check／chat_agent／opening，後三者 `launch_agent` 交給背景任務（同一句 fastpath 用過的工具封鎖 `fastpath_tools`；沒有雲端回 `NO_CLOUD_REPLY`）、背景 Agent 的規劃／驗證／執行／旁白實作（`agent_plan`、`agent_preflight`、`agent_execute`、`narration_text`）、共用驗證 `validate_calls`、對象守門 `target_error`、`_local_reroute`、轉交、前景 Chat `chat_lane`（「我住 X」、有雲端時的 G1、本機只選 `chat_reply` 又沒有動作詞：不帶工具；G1 加 `claims_done` 擋完成宣稱，`promised_tools` 擋對不上的承諾；用時間詞指稱對象的請求 `reference` 有雲端時跳過本機、直接 `launch_agent`，[0038](docs/decisions/0038-negation-scope.md)）、`warmup_llm`（[0037](docs/decisions/0037-three-tier-routing.md)） |
+| `mac_ai/router/slow_path.py` | Fast Path 沒命中的段（[0042](docs/decisions/0042-single-route-chat-agent.md)）：`execute_slow_path`（前景 Chat 回話一次、不帶工具 → `runner.launch` 把原句與回話交給背景 Agent；同一句 Fast Path 用過的工具封鎖 `fastpath_tools`；Chat 失敗回 `NO_CLOUD_REPLY`、任務照樣啟動）、前景 Chat `chat_lane`（`claims_done` 擋完成宣稱、`promised_tools` 擋對不上的承諾）、背景 Agent 的規劃／驗證／補救／執行／旁白實作（`agent_plan`、`agent_preflight`、`agent_fallback`、`agent_execute`、`narration_text`）、共用驗證 `validate_calls`、對象守門 `target_error` |
 | **`router/local_tools/`：本機工具**（LLM 的 `TOOLS_SCHEMA` 看不到）與登錄 | |
 | `mac_ai/router/local_tools/local_actions.py` | 第二層的入口：載入時把下面各功能模組的本機工具登錄進 `actions.LOCAL_TOOLS`（LLM 看不到；含 `system_tools.volume_step`、`system_tools.keep_awake`）；`pipeline`、`slow_path` 在頂層 import 它 |
 | `mac_ai/router/local_tools/find_tools.py` | 找東西：開資料夾、檔案搜尋 `find_file`（`mdfind`、範圍與危險檔規則）、選擇清單 `pick_choice`、聯合搜尋 `federated_search`（mdfind 與 Brave 並行、合併清單、讀寫常搜名詞統計）與 `record_explicit_search` |
 | `mac_ai/router/local_tools/front_tools.py` | 前景視窗的工具：站內搜尋 `context_search`、常用功能 `front_action`（詞庫 `app_shortcuts`）；播放控制在前景不支援時交給 `music_tools` 控制背景音樂，成功後寫控制事件 |
 | `mac_ai/router/local_tools/music_tools.py` | 音樂：點歌 `play_media`、開啟／重複使用 YouTube 合輯分頁（`open_music_video`：一支 osascript 找含 `list=RD` 的分頁並改網址，沒有才 `open -a` 開新分頁）、背景音樂控制（`_background_control`）、控制事件（`_record_control`）、`music_replace`、`music_feedback`、`music_top` |
-| `mac_ai/router/local_tools/answer_tools.py` | 直接回答：天氣 `get_weather`（記縣市、預設依序是居住地→常問縣市→冷啟動、冷啟動時登記待答、呼叫 `weather_client`、結果放 `ctx.replies`）與 `remember_home`（背景記下居住地，接著只聊天）、長尾回答 `web_answer`（搜尋→雲端摘要→退回開搜尋頁；沒有搜尋金鑰時開搜尋頁或交給本機 AI）與 `open_source`、`today_taipei` |
+| `mac_ai/router/local_tools/answer_tools.py` | 直接回答：天氣 `get_weather`（記縣市、預設依序是居住地→常問縣市→冷啟動、冷啟動時登記待答、呼叫 `weather_client`、結果放 `ctx.replies`）與 `remember_home`（背景記下居住地，接著只聊天）、長尾回答 `web_answer`（搜尋→雲端摘要→退回開搜尋頁；沒有搜尋金鑰時開搜尋頁；沒有雲端時照沒有這個功能的路線）與 `open_source`、`today_taipei` |
 | **`router/exec/`：執行基礎、分派與 `TOOLS_SCHEMA` 的基本工具** | |
 | `mac_ai/router/exec/actions.py` | 工具的分派：`AVAILABLE_FUNCTIONS`（`TOOLS_SCHEMA` 的工具）、`LOCAL_TOOLS`、`_dispatch`（記住剛開的瀏覽器／編輯器與網頁、前置失敗就略過）、`run_tool` |
 | `mac_ai/router/exec/exec_context.py` | 執行基礎：`ExecContext`、前景的讀取（`front_context`／`front_app`／`front_site`，用到才讀、同句快取）、`mark_page`、外部指令逾時 `EXTERNAL_TIMEOUT_S`／`POLL_TIMEOUT_S`；不引用任何工具 |
 | `mac_ai/router/exec/system_tools.py`、`browser_tools.py` | `TOOLS_SCHEMA` 的系統工具（開關 App、音量、亮度、深色模式／睡眠／鎖定、開專案；另有本機工具 `volume_step`：相對調整音量，與 `keep_awake`：背景 `caffeinate` 防止睡眠（預設 60 分鐘、上限 8 小時，助手結束時一起結束），都只有 Fast Path 呼叫）與瀏覽器工具（開網址或搜尋、分頁操作、`TAB_BROWSERS`）；實際執行 `open -a`、`osascript`、`pmset`、`caffeinate` |
-| `mac_ai/router/exec/screen_tools.py`、`chat_tools.py` | 讀畫面 `read_screen`（等網頁載入、`screencapture`、縮圖、本機 VL 或雲端）與 `chat_reply`（不呼叫模型，只標記這段需要雲端回話，[0037](docs/decisions/0037-three-tier-routing.md)） |
+| `mac_ai/router/exec/screen_tools.py` | 讀畫面 `read_screen`（等網頁載入、`screencapture`、縮圖、雲端看圖）；只有背景 Agent 會呼叫（[0042](docs/decisions/0042-single-route-chat-agent.md)） |
 | **`router/background/`：背景 Agent 的機制**（不碰執行緒） | |
 | `mac_ai/router/background/agent.py` | 背景 Agent：`AGENT_TOOL_SPECS`（資源、事實句模板、`yield_to_replan`）、`describe`、`visible_tools`（規劃／執行／終態遮罩，origin=chat 不含電源工具）、`Breaker`（`length`、token 預算、同一動作連續 3 次）、`safety_veto`（目前這一步、看得到、沒被封鎖）、`ThinAgentFSM.tick()`（注入 plan／preflight／execute；最多 6 步、重新規劃最多 1 次，計畫停在 `read_screen`／`web_answer` 時帶著結果重新規劃） |
 | `mac_ai/router/background/narrator.py` | 旁白導演（純邏輯、時鐘注入，Chat 呼叫與送出由上層注入）：門檻（progress salience ≥ 0.5、每個任務 progress／slow／終態各一則）、節流 `NARRATE_TASK_GAP_S`（含前景開場）、合併 `NARRATE_MERGE_S`、`TalkerGate` 讓位與 `NARRATE_TTL_S`（只丟 progress）；`read_screen`／`web_answer` 是任務最後一步時，結果當成事實交給 Chat 轉述（失敗送原文）、「找不到」直接送；Chat 失敗時終態送固定文字 |
@@ -65,7 +62,6 @@ main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
 | **`router/llm/`：和模型打交道**（呼叫、工具定義與驗證） | |
 | `mac_ai/router/llm/cloud_client.py` | 雲端 `/v1/chat/completions`（`urllib`）、`.env` 設定判斷、錯誤分類、獨立熔斷（保險逾時 `CLOUD_SAFETY_TIMEOUT_S`，逾時一律不熔斷，meta 記 `breaker`）、提示詞：背景規劃 `AGENT_SYSTEM_PROMPT`＋`agent_tools`／`agent_schemas`（由 `CLOUD_TOOLS`＝`TOOLS_SCHEMA`＋`CLOUD_ONLY_TOOLS` 衍生，有搜尋金鑰時加 `WEB_ANSWER_TOOL`）、前景 Chat 與旁白 `CHAT_SYSTEM_PROMPT`、長尾回答依摘錄回答那次的 `CLOUD_SYSTEM_PROMPT`（`web_answer_messages`）、雲端看圖 `CLOUD_VISION_SYSTEM_PROMPT`；**`AI_API_KEY` 只在這裡讀** |
 | `mac_ai/router/llm/tools.py` | `TOOLS_SCHEMA`（LLM 看得到的工具）與 `validate_tool_call`（唯一信任邊界） |
-| `mac_ai/router/llm/llm_client.py` | `mlx_vlm.server` OpenAI 相容呼叫；連不上即熔斷 30 秒 |
 | **`router/web/`：外部網路服務** | |
 | `mac_ai/router/web/youtube_client.py` | 點歌搜尋：InnerTube 一般搜尋＋YouTube Music 搜尋並行（`urllib`、共用截止時間）、YouTube Music 接受規則與挑 MV（只說歌手播歌手卡片第一首）、`clientVersion` 讀取、`valid_video_id`；**只做網路與解析，不碰資料庫與子程序；不用金鑰**（[0019](docs/decisions/0019-music-play.md)） |
 | `mac_ai/router/web/weather_client.py` | 天氣查詢：氣象署（有 `CWA_API_KEY`）→ 失敗改 Open-Meteo → 都失敗回「查不到」；兩個來源整理成同一種 12 小時時段再套固定模板；**只做網路與解析，不碰資料庫與子程序；金鑰只放請求標頭**（[0021](docs/decisions/0021-weather-answer.md)） |
@@ -108,7 +104,7 @@ main.py ─┬─ mlx_vlm.server（本機 LLM，OpenAI 相容，APC_ENABLED=1）
 
 | 層 | 模組 | 內容 | 可以 import |
 |---|---|---|---|
-| 1 | `assistant`、`services` | 收音迴圈與指令執行緒；啟動與清理子程序（STT、LLM server） | 以下全部 |
+| 1 | `assistant`、`services` | 收音迴圈與指令執行緒；啟動與清理子程序（STT、UI） | 以下全部 |
 | 2 | `stt/`、`ui_bus` | 收音、端點偵測、辨識引擎；桌面匯流排 | `wake`、`router`、`db`、`config` |
 | 3 | `wake` | 喚醒詞與會話 | `router`、`db`、`config` |
 | 4 | `router/` | 路由、規劃、執行；根目錄是編排，其餘依用途分成 10 個子套件並再分層（`pipeline` > `task_runner` > `slow_path` > `local_tools` > `exec` > … > `intent` > `macos` > `text`，完整順序見 [module-deps.md](docs/flows/module-deps.md)） | `db`、`config` |

@@ -272,7 +272,7 @@ class FastPathMatcher:
     def match(self, clause: str, candidates: bool = False, whole: str = "", answer: bool = True) -> Optional[Match]:
         """以 Fast Path 比對單一子句；命中回傳「尚未執行」的 Match，未命中回傳 None。
         candidates=True 時，歧義（兩個 App 相似度太接近）的第 1 名也會回傳（信心 candidate），
-        供 LLM 不可用時補救；被安全守門擋下的句子永遠回傳 None。
+        供沒有雲端時補救（pipeline._no_cloud）；被安全守門擋下的句子永遠回傳 None。
         answer=False：不做直接回答的判斷（會變的事實、查／找＋問句），給沒有雲端時退回原本的路線用"""
         raw = clause.strip()
         if raw == "讓電腦睡眠":  # 睡眠誤觸成本高：只接受這個固定句，不做放寬

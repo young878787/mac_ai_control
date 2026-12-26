@@ -1,5 +1,5 @@
 # Lint 與桌面端檢查：Ruff（Python）、ast-grep 專案規則（Python，rules/）、import-linter 依賴契約（.importlinter）、程式檔行數上限、ESLint＋自訂規則、typecheck、node --test（含自訂規則的測試）。
-# pytest 依賴 mlx 等 Apple 限定套件，不在這裡跑；見 docs/guides/testing.md。
+# pytest 依賴 macOS 與專案環境，不在這裡跑；見 docs/guides/testing.md。
 name: lint
 
 on:

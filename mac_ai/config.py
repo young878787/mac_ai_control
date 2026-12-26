@@ -23,7 +23,7 @@ KEEP_AWAKE_MAX_MINUTES = 480  # 說的時長超過就用這個（8 小時）
 
 # --- 雲端模型（LiteLLM proxy，OpenAI 相容）。端點、模型、金鑰在 .env（AI_API_URL／AI_MODEL／AI_API_KEY），見 env_value
 ENV_PATH = ROOT / ".env"  # 不入版控；程式只讀不寫。範本是 .env.example
-CLOUD_ENABLED = True  # False＝只用本機；AI_API_KEY 留空時也只用本機
+CLOUD_ENABLED = True  # False＝不用雲端；AI_API_KEY 留空時也一樣
 CLOUD_SAFETY_TIMEOUT_S = 60.0  # 所有雲端呼叫（規劃、聊天、看畫面、依摘錄回答）的保險逾時，只防連線卡死；長度由 token 上限控制，逾時不熔斷（ADR 0037）
 CLOUD_MAX_TOKENS = 600  # 含推理 token（reasoning_effort=low 實測 40–80）
 CLOUD_REASONING_EFFORT = "low"  # 底層 Qwen 的思考深度；low 實測推理 token 76→42、延遲 1.1→0.84 s

@@ -8,10 +8,9 @@
 
 | 常數 | 做什麼 | 現在的寫法 | 能不能照本文件改 |
 |---|---|---|---|
-| `slow_path.SYSTEM_PROMPT`＋`tools.TOOLS_SCHEMA` | 本機 LLM 規劃 | 散文、第二人稱 | **不得**。逐字穩定（紅線 2）；實測改成 Markdown 或第三人稱，正確率 68/80 → 60/80 |
+| `tools.TOOLS_SCHEMA`（`cloud_client.agent_tools` 由它產生） | Agent 看得到的工具 | JSON schema | **不得**。逐字穩定（紅線 2） |
 | `cloud_client.CLOUD_SYSTEM_PROMPT` | 長尾回答依摘錄回答那次的 system（`web_answer_messages`；0039 之後雲端規劃與回話改用下面兩個） | XML、第三人稱 | 不因本文件改寫 |
-| `cloud_client.CLOUD_VISION_SYSTEM_PROMPT` | 雲端看圖 | XML | 不因本文件改寫 |
-| `screen_tools.SCREEN_SYSTEM_PROMPT` | 本機看圖 | Markdown | 不因本文件改寫（§7 拿它當範例） |
+| `cloud_client.CLOUD_VISION_SYSTEM_PROMPT` | 看圖（`read_screen`） | XML | 不因本文件改寫（§7 是以前本機看圖的寫法） |
 | `cloud_client.AGENT_SYSTEM_PROMPT` | 背景規劃器 | Markdown、第三人稱 | 照本文件，全文見 §6.1（測試鎖住逐字一致） |
 | `cloud_client.CHAT_SYSTEM_PROMPT` | 前景 Chat 與旁白 | 角色敘事 | 看 [chat-prompt.md](chat-prompt.md) |
 
@@ -76,7 +75,7 @@ Google Chrome
 - 規則之間不得互相矛盾；新增前先找有沒有相反的舊規則。
 - 每條規則應對應一個實測結果或一個看過的錯誤，數字寫在常數上方的註解。
 - 字數上限要留餘裕（實測寫 60 字時約兩成超過，寫 50 字才壓得住）。
-- **擋得住的事交給程式，不靠提示詞。** 本機 4bit 模型幾乎不理會否定句，所以「別讓電腦睡眠」是在呼叫模型之前就擋下（[0007](../decisions/0007-no-model-for-negation.md)）。
+- **擋得住的事交給程式，不靠提示詞。** 例如 App 名稱、對象、搜尋意圖由 `validate_calls` 檢查，電源工具在 `origin="chat"` 的任務直接看不到。
 
 ## 5. 工具定義與驗證
 
@@ -104,7 +103,7 @@ _fn(
 ### 5.2 加工具之前
 
 - 常見指令先加 Fast Path 規則，不加 LLM 工具（紅線 1）。
-- 本機的 `TOOLS_SCHEMA` 不得增大（紅線 2）；只給雲端的工具放 `cloud_client`，而且要先問使用者（紅線 5）。
+- `TOOLS_SCHEMA` 不得增大（紅線 2）；`cloud_client.CLOUD_ONLY_TOOLS` 要加工具先問使用者（紅線 5）。
 
 ### 5.3 模型的呼叫一律要驗證
 
@@ -162,7 +161,7 @@ _fn(
 | 項目 | 值 |
 |---|---|
 | 入口 | `cloud_client.chat`（不得自己發 HTTP） |
-| `tools` | 雲端工具去掉 `chat_reply` |
+| `tools` | `cloud_client.agent_tools` |
 | `reasoning_effort` | `high`（端點不支援 `medium`，R0 2026-12-11） |
 | `max_tokens` | 4096；`finish_reason` 是 `length` 時整份計畫不執行 |
 | 模型寫的文字 | 丟棄 |
@@ -199,9 +198,9 @@ _fn(
 - 每個 `tool_call` 必須有一則對應的 `tool` 訊息；沒執行的步驟也要回一則說明沒有執行。
 - `tool` 的內容是一句事實，不放原始結果字串、網址、路徑。
 
-## 7. 黃金範例 B：沒有工具的指令型任務（本機看圖）
+## 7. 黃金範例 B：沒有工具的指令型任務（看圖）
 
-現行程式，`screen_tools.py`。
+取自以前的本機看圖（本機 LLM 已由 [0042](../decisions/0042-single-route-chat-agent.md) 移除，現在用 `cloud_client.CLOUD_VISION_SYSTEM_PROMPT`）；寫法仍然適用。
 
 system：
 
@@ -227,10 +226,10 @@ user（附截圖）：
 - [ ] 沒有 §4 列的模糊詞。
 - [ ] 工具名、參數名和 JSON schema 逐字一致。
 - [ ] system 裡沒有任何動態資訊。
-- [ ] 本機 `SYSTEM_PROMPT`、`TOOLS_SCHEMA` 一個字都沒動。
+- [ ] `TOOLS_SCHEMA` 一個字都沒動。
 - [ ] 數量上限有程式檢查，不只靠模型自律。
 - [ ] 有檢查 `finish_reason`，`length` 不採用。
-- [ ] 離線測試通過：`pytest tests/unit/llm/test_tools.py tests/unit/llm/test_llm_client.py tests/unit/llm/test_cloud_client.py tests/flow/slow/test_route_slow.py tests/flow/slow/test_route_cloud.py`，加上 `uvx --from ast-grep-cli@0.51.2 ast-grep scan`。
-- [ ] 真模型跑過：本機 `pytest -m live -s`；雲端 `pytest -m cloud -s`（會產生費用）。做 A/B 比較時開 `config.CLOUD_NO_CACHE`。
+- [ ] 離線測試通過：`pytest tests/unit/llm/test_tools.py tests/unit/llm/test_cloud_client.py tests/flow/slow/test_route_slow.py tests/flow/slow/test_route_cloud.py`，加上 `uvx --from ast-grep-cli@0.51.2 ast-grep scan`。
+- [ ] 真模型跑過：`pytest -m cloud -s`（會產生費用）。做 A/B 比較時開 `config.CLOUD_NO_CACHE`。
 
 測試通過不代表模型答得對，輸出內容要另外看過。指令見 [testing.md](testing.md)。
