@@ -281,7 +281,7 @@ def check_run(run: Run) -> Checks:
     # G3：Chat 請求乾淨
     dirty = []
     for r in chats:
-        user = re.sub(r"\[dry-run\] \w+\([^)]*\)", "", r["body"]["messages"][1]["content"])  # 記錄器代替 web_answer 等回的字，產品是查到的內容
+        user = re.sub(r"\[dry-run\] \w+\([^)。]*\)?", "", r["body"]["messages"][1]["content"])  # 記錄器代替 web_answer 等回的字，產品是查到的內容（網址換字時右括號會一起不見）
         marks = [w for w in ("<", ">", "#", "http", "/Users/", "~/", "✅", "❌") if w in user] + [n for n in TOOL_NAMES if n in user]
         if "tools" in r["body"] or marks:
             dirty.append((r["scene"], marks))
