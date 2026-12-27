@@ -48,7 +48,7 @@ CASES = [
 
 
 def user_message(text: str, front: str, web: bool) -> str:
-    """規劃的 user 訊息：本機的 build_user_message（名稱對照、目前視窗）＋今天日期（有 web_answer 時，同 plan_cloud）"""
+    """規劃的 user 訊息：slow_path.build_user_message（名稱對照、目前視窗）＋今天日期（有 web_answer 時，同 plan_cloud）"""
     user = slow_path.build_user_message(text, front=front)
     return user + ("\n\n## 今天日期\n" + today_taipei() if web else "")
 
@@ -82,7 +82,7 @@ def run_one(case: tuple, effort: str, web: bool) -> dict:
     meta: dict = {}
     rec = {"id": cid, "group": group, "text": text, "origin": origin, "effort": effort, "expect": expect}
     try:
-        msg = cloud_client.chat([{"role": "system", "content": cloud_client.AGENT_SYSTEM_PROMPT},
+        msg = cloud_client.chat([{"role": "system", "content": cloud_client.agent_prompt()},
                                  {"role": "user", "content": user_message(text, front, web)}],
                                 tools=cloud_client.agent_tools(web, origin), max_tokens=config.AGENT_MAX_TOKENS,
                                 sampling={"reasoning_effort": effort}, meta=meta)
@@ -158,4 +158,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows 導到檔案時預設不是 UTF-8
     sys.exit(main())

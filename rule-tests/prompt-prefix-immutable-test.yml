@@ -1,8 +1,8 @@
 id: prompt-prefix-immutable
 valid:
   - |
-    SYSTEM_PROMPT = (
-        "你是 macOS 助手。"
+    AGENT_SYSTEM_PROMPT = (
+        "規劃 macOS 操作。"
         "只能呼叫提供的工具。"
     )
   - |
@@ -11,22 +11,22 @@ valid:
     tools = copy.deepcopy(TOOLS_SCHEMA)
     tools.append(extra)
   - |
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": f"{hint}\n{text}"}]
+    messages = [{"role": "system", "content": AGENT_SYSTEM_PROMPT}, {"role": "user", "content": f"{hint}\n{text}"}]
   - |
     names = {t["function"]["name"] for t in TOOLS_SCHEMA}
 invalid:
   - |
-    SYSTEM_PROMPT = f"你是助手。前景：{front}"
+    AGENT_SYSTEM_PROMPT = f"你是助手。前景：{front}"
   - |
-    SYSTEM_PROMPT = "前景：{}".format(front)
+    CHAT_SYSTEM_PROMPT = "前景：{}".format(front)
   - |
-    SYSTEM_PROMPT += hint
+    AGENT_SYSTEM_PROMPT += hint
   - |
     def warm():
-        global SYSTEM_PROMPT
-        SYSTEM_PROMPT = build()
+        global AGENT_SYSTEM_PROMPT
+        AGENT_SYSTEM_PROMPT = build()
   - |
-    slow_path.SYSTEM_PROMPT = patched
+    cloud_client.AGENT_SYSTEM_PROMPT = patched
   - |
     TOOLS_SCHEMA.append(new_tool)
   - |
@@ -37,3 +37,11 @@ invalid:
     del TOOLS_SCHEMA[3]
   - |
     TOOLS_SCHEMA += [tool]
+  - |
+    WINDOWS_AGENT_SYSTEM_PROMPT = f"替 Windows 規劃。前景：{front}"
+  - |
+    windows_prompts.WINDOWS_CHAT_SYSTEM_PROMPT = patched
+  - |
+    WINDOWS_TOOLS_SCHEMA.append(new_tool)
+  - |
+    WINDOWS_TOOLS_SCHEMA[0]["function"]["description"] = desc

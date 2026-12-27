@@ -5,7 +5,6 @@ import queue
 import threading
 import time
 import traceback
-from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Sequence
 
@@ -23,7 +22,7 @@ from mac_ai.wake import WakeGate, split_wake
 _CLEAR_LINE = "\r\033[K"
 MAINT_POLL_S = 60.0  # 點歌定時整理的計時器多久看一次有沒有到期（到期的間隔是 config.MUSIC_MAINT_INTERVAL_S）
 WORKER_POLL_S = 0.2  # 指令執行緒等佇列時每隔多久檢查一次 stop（測試調小，避免停止時空等）
-_FAILED_STEP_STATUS = ("exec_failed", "llm_unavailable", "llm_error")
+_FAILED_STEP_STATUS = ("exec_failed",)
 _LOGGED_STEP_KEYS = ("kind", "text", "status", "ms", "llm_ms", "intent", "match", "route", "cloud", "cloud_fallback",
                      "vision_cloud", "memory_turns", "music", "web", "task_id")  # 寫進 commands.jsonl 的 step 欄位
 
@@ -72,8 +71,7 @@ def command_record(event: dict, outcome) -> dict:
               "stages": outcome.get("stages", {}) if isinstance(outcome, dict) else {}, "steps": steps, "replies": event["replies"]}
     if event.get("expand"):
         record["expand"] = event["expand"]
-    text = json.dumps(record, ensure_ascii=False, default=str).replace(str(Path.home()), "~")
-    return json.loads(text)
+    return config.hide_home(json.loads(json.dumps(record, ensure_ascii=False, default=str)))
 
 
 def _write_command_log(record: dict) -> None:
@@ -286,7 +284,7 @@ def command_worker(commands: "queue.Queue[object]", execute: Callable[[str], obj
             traceback.print_exc()
             publish({"type": "result", "command": command, "ok": False, "steps": [],
                      "replies": ["執行時發生錯誤"], "total_ms": 0.0})
-            command_log({**link, "command": command, "ok": False, "error": f"{type(e).__name__}: {e}"})
+            command_log({**link, **config.hide_home({"command": command, "ok": False, "error": f"{type(e).__name__}: {e}"})})
         else:
             event = result_event(command, outcome)
             publish(event)

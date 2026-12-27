@@ -8,7 +8,7 @@ from typing import Callable, ContextManager, Dict, FrozenSet, List, Optional, Tu
 
 from mac_ai import config
 from mac_ai.router.llm import cloud_client
-from mac_ai.router.macos import context
+from mac_ai.router.text import context
 from mac_ai.router.background.tasks import Task, TaskManager
 
 Call = Tuple[str, dict]
@@ -267,7 +267,7 @@ class ThinAgentFSM:
         self._ok += 1
         if spec is not None and spec.yield_to_replan:
             self.task.extra["reply"] = result
-        else:  # 工具回覆只在它是最後一步時直接送；後面還做了別的動作 → 結果走 Chat（說的要包含後面做的事）
+        else:  # 工具結果只在它是最後一步時當成要轉述的內容；後面還做了別的動作 → 只說做了哪些事
             self.task.extra.pop("reply", None)
         self._observations.append(result if spec is not None and spec.yield_to_replan else fact)
         self.tm.transition(self.task, "running", "step", step=step, tool=name, fact=fact)

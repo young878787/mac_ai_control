@@ -4,7 +4,6 @@ import time
 from typing import Callable, Dict
 
 from mac_ai.router.exec.browser_tools import browser_tab, web_search_or_open_url
-from mac_ai.router.exec.chat_tools import chat_reply
 from mac_ai.router.exec.exec_context import _FAIL_PREFIXES, ExecContext, _skipped, front_app, mark_page
 from mac_ai.router.text.lexicon import APP_KIND, MAC_APP_ALIASES
 from mac_ai.router.exec.screen_tools import read_screen
@@ -22,7 +21,6 @@ AVAILABLE_FUNCTIONS = {
     "system_power_action": system_power_action,
     "open_project": open_project,
     "read_screen": read_screen,
-    "chat_reply": chat_reply,
 }
 
 

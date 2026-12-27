@@ -1,6 +1,6 @@
 """會變的事實一律查證（查詢路由計畫 docs/plans/completed/2026-11-23-query-routing.md U12、U13，§7.1 A15／A16）。
 人物、新聞、比分、營業時間、價格由 Fast Path 直接送 web_answer（不經規劃、模型不能選憑記憶回答）；天氣走 get_weather。
-有雲端沒搜尋金鑰 → 開搜尋頁＋⚠️＋step["web_fallback"]；兩把都沒有 → 交給本機 AI（與沒有雲端時相同）。"""
+有雲端沒搜尋金鑰 → 開搜尋頁＋⚠️＋step["web_fallback"]；兩把都沒有 → 原本會開網頁的照舊開，其餘回 NO_CLOUD_REPLY。"""
 import json
 import urllib.parse
 
@@ -9,9 +9,10 @@ import pytest
 import mac_ai.router as r
 from mac_ai.assistant import command_record
 from mac_ai.router.intent.fast_path import FastPathMatcher
+from mac_ai.router.slow_path import NO_CLOUD_REPLY
 from mac_ai.router.text.normalize import normalize_utterance
 from support.fakes.cloud import KEY as AI_KEY
-from support.fakes.llm import FakeLLM, forbid_llm
+from support.fakes.cloud import forbid_cloud
 from support.fakes.web import brave  # noqa: F401
 
 CATEGORIES = {
@@ -67,8 +68,7 @@ def test_not_changing_facts_are_untouched(text, expect):
 
 
 # ---------- 執行（A15：0 次規劃呼叫；A16：金鑰組合）----------
-def test_with_both_keys_answer_without_any_planning_call(cloud, brave, sh, monkeypatch):  # noqa: F811
-    forbid_llm(monkeypatch)
+def test_with_both_keys_answer_without_any_planning_call(cloud, brave, sh):  # noqa: F811
     cloud.reply = lambda body: {"content": "台積電今天收在 1,000 元。"}
     out = say("台積電股價")
     (step,) = out["steps"]
@@ -78,7 +78,7 @@ def test_with_both_keys_answer_without_any_planning_call(cloud, brave, sh, monke
 
 
 def test_cloud_without_search_key_opens_google_and_warns(cloud, sh, capsys, monkeypatch):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     out = say("周杰倫是誰")
     (step,) = out["steps"]
     assert step["web_fallback"] == "no_search_key" and any(log.startswith("⚠️") for log in step["logs"])
@@ -91,19 +91,18 @@ def test_cloud_without_search_key_opens_google_and_warns(cloud, sh, capsys, monk
     assert AI_KEY not in printed + records
 
 
-def test_without_any_key_hands_over_to_local_ai(sh, monkeypatch):
-    """兩把都沒有：原本就交給 Slow Path 的句子照舊交給本機 AI"""
-    local = FakeLLM(plan={"tool_calls": []}, chat="周杰倫是臺灣歌手。").install(monkeypatch)
+def test_without_any_key_nothing_can_answer(sh):
+    """兩把都沒有、原本也不會開網頁的句子：沒有雲端可以回答"""
     out = say("周杰倫是誰")
-    assert local.plans and [c for c in sh if c and c[0] == "open"] == []
+    assert out["replies"] == [NO_CLOUD_REPLY.format("周杰倫是誰")] and sh == []
     assert out["steps"][0].get("web_fallback") is None
 
 
 @pytest.mark.parametrize("text, query", [("查一下周杰倫是誰", "周杰倫是誰"), ("查一下最近的新聞", "最近的新聞"),
                                          ("搜尋勇士隊最近一場比賽誰贏了", "勇士隊最近一場比賽誰贏了")])
 def test_without_any_key_sentences_that_opened_google_still_do(text, query, sh, monkeypatch):
-    """A16：兩把都沒有時與現況相同。原本開 Google 的『查／搜尋＋會變的事實』照舊開網頁，不交給本機模型憑記憶回答"""
-    forbid_llm(monkeypatch)
+    """A16：兩把都沒有時與現況相同。原本開 Google 的『查／搜尋＋會變的事實』照舊開網頁，不走 slow 段"""
+    forbid_cloud(monkeypatch)
     out = say(text)
     (cmd,) = [c for c in sh if c and c[0] == "open"]
     assert cmd[-1] == "https://www.google.com/search?q=" + urllib.parse.quote(query)

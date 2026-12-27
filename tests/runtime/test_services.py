@@ -1,4 +1,5 @@
 """子程序服務管理：就緒檢查、啟動沿用、STT 授權判斷、SIGINT→SIGTERM→SIGKILL 收尾、指令組裝"""
+import io
 import json
 import socket
 import subprocess
@@ -6,8 +7,10 @@ import sys
 import textwrap
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -71,12 +74,13 @@ def py_service(tmp_path, script, port=None, **kw) -> Service:
 
 
 SERVE_HEALTH = """
-    import json, sys
+    import json, socket, sys
     from http.server import BaseHTTPRequestHandler, HTTPServer
     class H(BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(HEALTH).encode())
         def log_message(self, *a): pass
+    socket.getfqdn = lambda host: host  # HTTPServer 啟動時會反查主機名稱，在 macOS 上可能要等很久
     HTTPServer(("127.0.0.1", {port}), H).serve_forever()
 """
 
@@ -93,6 +97,27 @@ def test_probe_non_json_200_is_empty_dict(health_server):
 def test_probe_error_status_or_unreachable_is_none(health_server):
     assert probe(health_server({"x": 1}, status=503)) is None
     assert probe(f"http://127.0.0.1:{free_port()}/health") is None
+
+
+@pytest.mark.parametrize("wrap", [lambda e: e, urllib.error.URLError])
+def test_probe_asks_again_when_the_connection_is_reset(monkeypatch, wrap):
+    """Windows 本機連線偶爾被系統重設：那個埠有人在聽，不能當成沒有服務（會多起一個）；連不上則不重試"""
+    replies = [wrap(ConnectionResetError(10054, "reset")), wrap(ConnectionResetError(10054, "reset")), io.BytesIO(b'{"status": "ok"}')]
+    calls = []
+
+    def fake(url, timeout):
+        calls.append(url)
+        if isinstance(replies[0], Exception):
+            raise replies.pop(0)
+        return replies[0]
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    assert probe("http://127.0.0.1:1/health") == {"status": "ok"} and len(calls) == 3
+    calls.clear()
+    replies[:] = [wrap(ConnectionResetError(10054, "reset")) for _ in range(9)]
+    assert probe("http://127.0.0.1:1/health") is None and len(calls) == 3
+    calls.clear()
+    replies[:] = [wrap(ConnectionRefusedError(10061, "refused"))]
+    assert probe("http://127.0.0.1:1/health") is None and len(calls) == 1
 
 
 # ---------- 啟動與就緒 ----------
@@ -222,12 +247,16 @@ def test_after_stop_runs_for_started_services(tmp_path, started):
 
 
 # ---------- STT 後端清理 ----------
+macos_only = pytest.mark.skipif(sys.platform == "win32", reason="只清理 macos-stt 的 .app 後端（用 ps 確認身分）")
+
+
 def spawn_sleeper(started, marker):
     p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", marker])
     started.append(p)
     return p
 
 
+@macos_only
 def test_kill_stt_backend_kills_macstt_process(tmp_path, started):
     victim = spawn_sleeper(started, "/x/MacSTT.app/Contents/MacOS/macstt")
     pid_file = tmp_path / "pid"
@@ -236,6 +265,7 @@ def test_kill_stt_backend_kills_macstt_process(tmp_path, started):
     assert victim.wait(timeout=5) is not None
 
 
+@macos_only
 def test_kill_stt_backend_leaves_unrelated_process_alone(tmp_path, started):
     bystander = spawn_sleeper(started, "unrelated")
     pid_file = tmp_path / "pid"
@@ -244,6 +274,7 @@ def test_kill_stt_backend_leaves_unrelated_process_alone(tmp_path, started):
     assert bystander.poll() is None
 
 
+@macos_only
 def test_kill_stt_backend_ps_timeout_kills_nothing(tmp_path, started, monkeypatch):
     """2026-11-26：ps 逾時就確認不了是不是 MacSTT，不送訊號"""
     victim = spawn_sleeper(started, "/x/MacSTT.app/Contents/MacOS/macstt")
@@ -259,6 +290,7 @@ def test_kill_stt_backend_ps_timeout_kills_nothing(tmp_path, started, monkeypatc
     assert victim.poll() is None
 
 
+@macos_only
 @pytest.mark.parametrize("content", [None, "", "not-a-pid", "99999999"])
 def test_kill_stt_backend_ignores_missing_or_bad_pid_file(tmp_path, content):
     pid_file = tmp_path / "pid"
@@ -268,22 +300,13 @@ def test_kill_stt_backend_ignores_missing_or_bad_pid_file(tmp_path, content):
 
 
 # ---------- 指令組裝 ----------
-def test_llm_service_command_and_env():
-    svc = services.llm_service()
-    assert svc.cmd[:3] == [sys.executable, "-m", "mlx_vlm.server"]
-    assert svc.cmd[svc.cmd.index("--model") + 1] == config.MODEL_ID
-    assert svc.cmd[svc.cmd.index("--port") + 1] == str(config.MLX_VLM_PORT)
-    assert svc.env["APC_ENABLED"] == "1"
-    assert svc.health_url == f"{config.MLX_VLM_URL}/health" and svc.cwd == config.ROOT
-
-
 def test_stt_service_command_uses_its_own_venv_and_vocab(monkeypatch, tmp_path):
     fake_python = tmp_path / "python"
     fake_python.write_text("")
     monkeypatch.setattr(config, "STT_PYTHON", fake_python)
     svc = services.stt_service()
     assert svc.cmd[0] == str(fake_python)
-    assert svc.cmd[1].endswith("macos-stt/start.py") and svc.cmd[2] == "serve"
+    assert Path(svc.cmd[1]) == config.STT_DIR / "start.py" and svc.cmd[2] == "serve"
     assert svc.cmd[svc.cmd.index("--vocab") + 1] == str(config.STT_HINTS_PATH)
     assert svc.cmd[svc.cmd.index("--port") + 1] == str(config.STT_PORT)
     assert svc.after_stop is services.kill_stt_backend
@@ -362,6 +385,29 @@ def test_xasr_service_really_starts_and_stops_a_real_server(tmp_path, started, m
     assert health["engine"] == "xasr" and health["status"] == "ok" and health["sessions_active"] == 0
     stop_all([svc])
     assert not svc.alive() and probe(svc.health_url) is None
+
+
+def test_stopping_the_xasr_server_runs_its_cleanup(tmp_path, started):
+    """2026-12-27：Windows 的收尾訊號是 CTRL_BREAK，沒接的話程序當場結束，每次都在暫存資料夾留下一份熱詞檔"""
+    port, closed = free_port(), tmp_path / "closed"
+    svc = py_service(tmp_path, f"""
+        import sys
+        sys.path.insert(0, {str(config.ROOT)!r})
+        from pathlib import Path
+        from mac_ai.stt import xasr_server
+        class Engine:
+            model_name, hotwords, hotwords_skipped = "假模型", 0, 0
+            def __init__(self, *a): pass
+            def close(self): Path({str(closed)!r}).write_text("x")
+        xasr_server.SherpaEngine = Engine
+        sys.exit(xasr_server.main(["--port", "{port}"]))
+    """, port=port)
+    svc.start()
+    started.append(svc.proc)
+    svc.wait_ready(15, poll_s=0.05)
+    begin = time.monotonic()
+    stop_all([svc], sigint_grace=5.0)
+    assert closed.exists() and svc.proc.returncode == 0 and time.monotonic() - begin < 4.0
 
 
 # ---------- 桌面角色介面（Electron） ----------

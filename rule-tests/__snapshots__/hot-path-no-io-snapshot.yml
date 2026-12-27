@@ -34,16 +34,16 @@ snapshots:
       style: secondary
       start: 30
       end: 42
-  "from mac_ai.router.llm.llm_client import _llm\n":
+  "from mac_ai.router.llm.cloud_client import chat\n":
     labels:
-    - source: from mac_ai.router.llm.llm_client import _llm
+    - source: from mac_ai.router.llm.cloud_client import chat
       style: primary
       start: 0
-      end: 45
-    - source: mac_ai.router.llm.llm_client
+      end: 47
+    - source: mac_ai.router.llm.cloud_client
       style: secondary
       start: 5
-      end: 33
+      end: 35
   "from mac_ai.router.web import weather_client, search_client as sc\n":
     labels:
     - source: from mac_ai.router.web import weather_client, search_client as sc

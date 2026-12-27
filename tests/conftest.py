@@ -14,18 +14,21 @@ import mac_ai.router as r
 from mac_ai import config, db
 from mac_ai.router.chat import emotion_va, memory
 from mac_ai.router.llm import cloud_client
-from mac_ai.router.macos import context, native
-from mac_ai.router.text import lexicon, normalize
+from mac_ai.router.macos.base import native
+from mac_ai.router.osapi import front as os_front
+from mac_ai.router.text import context, lexicon, normalize
+from support import native_guard
 from support.clock import Clock
 from support.fakes.cloud import KEY
+
+native_guard.block_audio()  # 收集測試時就會 import main，fixture 來不及擋
 
 
 @pytest.fixture(autouse=True)
 def _isolate_router(request, monkeypatch, tmp_path):
-    """每個測試前重設 LLM 熔斷，並把正規化／延遲／指令紀錄導到暫存目錄（不污染專案的 logs/）。
-    離線測試預設 LLM 不可用（不會誤打到本機正在跑的 server）；需要 LLM 的測試自己 monkeypatch llm_client._chat 或 urlopen。
+    """每個測試前重設雲端熔斷，並把正規化／延遲／指令紀錄導到暫存目錄（不污染專案的 logs/）。
+    離線測試預設連不出去；需要雲端的測試用 cloud fixture，其他服務自己 monkeypatch urlopen。
     live 與 cloud 測試要真的連 server，所以不套用這個預設。"""
-    r.reset_llm_breaker()
     real_cloud = request.node.get_closest_marker("cloud") is not None  # cloud 實測要讀真的 .env、連真的雲端
     if not real_cloud:
         for name in ("AI_API_URL", "AI_MODEL", "AI_API_KEY", "CWA_API_KEY", "BRAVE_API_KEY"):  # 雲端、氣象署與搜尋預設停用：不讀這台電腦的 .env 與環境變數（cloud fixture 與天氣測試的 with_key 才開）
@@ -42,12 +45,39 @@ def _isolate_router(request, monkeypatch, tmp_path):
     emotion_va.reset()
     if request.node.get_closest_marker("live") is None and not real_cloud:
         def offline(*a, **kw):
-            raise urllib.error.URLError("offline test: LLM not mocked")
+            raise urllib.error.URLError("offline test: network not mocked")
         monkeypatch.setattr(urllib.request, "urlopen", offline)
     yield
-    r.reset_llm_breaker()
     cloud_client.reset()
     config.reset_env_cache()
+
+
+@pytest.fixture(autouse=True)
+def _macos_platform(request, monkeypatch):
+    """離線測試在哪個平台跑都固定用 macOS 的實作（既有斷言看的是 macOS 指令）；測 Windows 實作的測試用 windows fixture 切換。
+    真機測試照這台電腦的平台"""
+    if not any(request.node.get_closest_marker(m) for m in ("app", "live", "cloud")):
+        monkeypatch.setattr(config, "WINDOWS", False)
+
+
+@pytest.fixture
+def windows(monkeypatch):
+    """osapi 改用 Windows 的實作（系統 API 仍被 _guard_real_os 擋下，要自己換成假的）"""
+    monkeypatch.setattr(config, "WINDOWS", True)
+    monkeypatch.setitem(lexicon.APP_KIND, "Microsoft Edge", "browser")  # 詞庫在載入時就依平台挑 App，macOS 上沒有 Edge
+
+
+@pytest.fixture(autouse=True)
+def _guard_real_os(request, monkeypatch):
+    """離線測試不得碰到真的作業系統：產品程式載入系統 DLL、comtypes／winrt／Pillow、經 proc 起子程序都會被擋下，而且這個測試判失敗。
+    需要這些操作的測試用 sh、find_env、native_calls 等模擬介面；真的硬體在 tests/real。回傳被擋下的操作（測防護本身時用 clear() 清掉）"""
+    if any(request.node.get_closest_marker(m) for m in ("app", "live", "cloud", "real_os")):
+        yield []
+        return
+    blocked: list = []
+    native_guard.install(monkeypatch.setattr, blocked)
+    yield blocked
+    assert blocked == [], f"測試繞過模擬介面，碰到真的作業系統：{blocked}"
 
 
 @pytest.fixture
@@ -106,8 +136,8 @@ def _isolate_front(request, monkeypatch):
     if request.node.get_closest_marker("app") is not None:
         yield
         return
-    monkeypatch.setattr(context, "read_front", lambda run: None)
-    monkeypatch.setattr(context, "read_host", lambda run, app: "")
+    monkeypatch.setattr(os_front, "read_front", lambda: None)
+    monkeypatch.setattr(os_front, "read_host", lambda app: "")
     yield
 
 
@@ -159,10 +189,10 @@ FAKE_PID = 4242
 
 @pytest.fixture(autouse=True)
 def awake_spawns(request, monkeypatch):
-    """離線測試不得真的起 caffeinate：system_tools._spawn_caffeinate 換成記錄器（記秒數），回傳假的程序。
+    """離線測試不得真的起 caffeinate：macos.power._spawn_caffeinate 換成記錄器（記秒數），回傳假的程序。
     假程序的 poll() 回 None（還在跑）、terminate() 會記下來；真實 App 測試（-m app）不套用"""
-    from mac_ai.router.exec import system_tools
-    monkeypatch.setattr(system_tools, "_awake", None)
+    from mac_ai.router.macos import power
+    monkeypatch.setattr(power, "_awake", None)
     if request.node.get_closest_marker("app") is not None:
         yield None
         return
@@ -189,7 +219,7 @@ def awake_spawns(request, monkeypatch):
         spawns.append(FakeProc(seconds))
         return spawns[-1]
 
-    monkeypatch.setattr(system_tools, "_spawn_caffeinate", spawn)
+    monkeypatch.setattr(power, "_spawn_caffeinate", spawn)
     yield spawns
 
 
@@ -239,15 +269,15 @@ def front(monkeypatch):
     def setup(app, host=""):
         fc = None if app is None else context.FrontContext(app, lexicon.APP_KIND.get(app, "other"), FAKE_PID)
 
-        def fake(run):
+        def fake():
             reads.append(app)
             return fc
 
-        def fake_host(run, name):
+        def fake_host(name):
             reads.append(("host", name))
             return host
-        monkeypatch.setattr(context, "read_front", fake)
-        monkeypatch.setattr(context, "read_host", fake_host)
+        monkeypatch.setattr(os_front, "read_front", fake)
+        monkeypatch.setattr(os_front, "read_host", fake_host)
         return reads
     return setup
 
@@ -274,6 +304,7 @@ def find_env(monkeypatch, tmp_path):
     home = tmp_path.resolve() / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # Windows 的 expanduser 看這個
     env = types.SimpleNamespace(home=home, calls=[], mdfind_paths=[], mdfind_error=None)
 
     def fake_run(cmd, **kw):
@@ -323,6 +354,14 @@ def sh(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     return calls
+
+
+@pytest.fixture
+def voice_vad(monkeypatch):
+    """跑整個收音迴圈的測試用真的 Silero VAD；沒有模型檔（例如 CI）時換成聽不到語音的替身，這些測試不看 VAD 的判斷"""
+    if not config.VAD_MODEL_PATH.exists():
+        silent = type("SilentVad", (), {"infer_ms": (), "feed": lambda self, pcm: [], "reset": lambda self: None})
+        monkeypatch.setattr("mac_ai.assistant.SileroVad", silent)
 
 
 @pytest.fixture

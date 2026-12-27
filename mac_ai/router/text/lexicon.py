@@ -6,13 +6,15 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from mac_ai import config
 from mac_ai.config import LEXICON_PATH
 
 
-def load_lexicon(path: Path = LEXICON_PATH) -> dict:
-    """讀詞庫。misheard 可為字串（舊格式）或 {"text", "source"}；載入後一律攤平成字串，
+def load_lexicon(path: Path = LEXICON_PATH, windows: bool = config.WINDOWS) -> dict:
+    """讀詞庫。App 有 platforms 欄位的只在那個平台出現（沒有這個欄位＝兩個平台都有）。misheard 可為字串（舊格式）或 {"text", "source"}；載入後一律攤平成字串，
     來源另存於 lex["misheard_sources"]（小寫詞 → observed／seed）"""
     lex = json.loads(path.read_text(encoding="utf-8"))
+    lex["apps"] = [app for app in lex["apps"] if ("windows" if windows else "macos") in app.get("platforms", ("windows", "macos"))]
     sources: Dict[str, str] = {}
     for app in lex["apps"]:
         texts = []
@@ -41,9 +43,12 @@ MAC_APP_ALIASES: Dict[str, str] = {}
 APP_MISHEARD: Dict[str, str] = {}
 # App 標準名稱 → 類型（browser／editor／other）
 APP_KIND: Dict[str, str] = {}
+# App 標準名稱 → Windows 的身分（詞庫 windows 欄位；None＝Windows 沒有這個 App）：label＝顯示名稱、exe＝執行檔名、start＝開始功能表的名稱
+WINDOWS_APPS: Dict[str, Optional[dict]] = {}
 for _app in LEXICON["apps"]:
     MAC_APP_ALIASES[_app["name"].lower()] = _app["name"]
     APP_KIND[_app["name"]] = _app.get("kind", "other")
+    WINDOWS_APPS[_app["name"]] = _app.get("windows")
     for _a in _app.get("aliases", []):
         MAC_APP_ALIASES[_a.lower()] = _app["name"]
     for _m in _app.get("misheard", []):
@@ -129,6 +134,16 @@ def _resolve(token: str, index: Dict[str, Any], candidates: bool = False) -> Opt
     return value, ("candidate" if ambiguous else "fuzzy"), f"{token}→{label} ({score:.2f})"
 
 
+def app_label(name: str) -> str:
+    """給使用者看的 App 名稱：Windows 用詞庫的 windows.label（Finder → 檔案總管），macOS 就是標準名稱"""
+    return ((WINDOWS_APPS.get(name) or {}).get("label") or name) if config.WINDOWS else name
+
+
+def windows_app_names() -> Dict[str, str]:
+    """Windows 的 App 名稱（compact；中英文，例如 notepad、記事本）→ 標準名稱（Notes）：開始功能表的項目與雲端填的名稱都用它對應"""
+    return {_compact(s): name for name, w in WINDOWS_APPS.items() if w is not None for s in w.get("start", [name])}
+
+
 def _alias_index() -> Dict[str, str]:
     return {_compact(k): v for k, v in MAC_APP_ALIASES.items()}
 
@@ -141,8 +156,10 @@ def project_index() -> Dict[str, Tuple[str, str]]:
     """compact 名稱 → (專案名, 路徑)。詞庫 projects 優先，再補 PROJECT_ROOTS 第一層資料夾（略過隱藏資料夾）"""
     idx: Dict[str, Tuple[str, str]] = {}
     for p in LEXICON.get("projects", []):
+        # 詞庫的路徑是 macOS 的；Windows 上目前只認得本專案自己（其他專案等使用者指定路徑）
+        path = str(config.ROOT) if config.WINDOWS and p["name"] == config.ROOT.name else p["path"]
         for k in [p["name"], *p.get("aliases", [])]:
-            idx[_compact(k)] = (p["name"], p["path"])
+            idx[_compact(k)] = (p["name"], path)
     for root in PROJECT_ROOTS:
         try:
             names = sorted(os.listdir(root))

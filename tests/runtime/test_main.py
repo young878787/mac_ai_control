@@ -1,4 +1,4 @@
-"""main.py 入口：--text、正常流程、LLM／STT／麥克風失敗、Ctrl+C、--ui、語音辨識引擎選擇（含模擬 Windows）"""
+"""main.py 入口：--text、正常流程、STT／麥克風失敗、Ctrl+C、--ui、語音辨識引擎選擇（含模擬 Windows）"""
 import importlib.util
 import subprocess
 import sys
@@ -49,10 +49,7 @@ class FakeMic:
 def env(monkeypatch):
     """把 main 依賴的外部東西全換成會記錄呼叫順序的假物件；回傳 (log, 可調整的設定)"""
     log = []
-    cfg = {"llm": {}, "stt": {}, "mic": {}, "stt_factory_error": None, "warm": 1.5}
-
-    def llm_service():
-        return FakeService("llm", log, **cfg["llm"])
+    cfg = {"stt": {}, "mic": {}, "stt_factory_error": None}
 
     def stt_service():
         if cfg["stt_factory_error"]:
@@ -60,10 +57,9 @@ def env(monkeypatch):
         return FakeService("stt", log, **cfg["stt"])
 
     monkeypatch.setattr(build_vocab, "build", lambda *a, **k: log.append("build_vocab"))
-    monkeypatch.setattr(main, "llm_service", llm_service)
     monkeypatch.setattr(main, "stt_service", stt_service)
+    monkeypatch.setattr(main, "xasr_stt_service", stt_service)  # Windows 的預設引擎是 xasr
     monkeypatch.setattr(main, "stop_all", lambda services: log.append(("stop_all", [s.name for s in services])))
-    monkeypatch.setattr(main, "warmup_llm", lambda: log.append("warmup") or cfg["warm"])
     monkeypatch.setattr(main, "MicSource", lambda device=None: FakeMic(log, device, **cfg["mic"]))
     monkeypatch.setattr(main, "run_voice_loop", lambda mic, execute, stop, **kw: log.append(("voice_loop", execute, kw["hints"])))
     monkeypatch.setattr(main, "wait_forever", lambda: log.append("wait_forever"))
@@ -111,15 +107,14 @@ def test_task_events_print_narration_and_publish_to_ui(capsys):
 def test_full_start_order_and_cleanup(env, capsys):
     log, _ = env
     assert main.main(["--device", "2"]) == 0
-    assert log[:5] == ["build_vocab", "llm.start", "stt.start", "llm.wait_ready", "stt.wait_ready"]
-    assert log[5:8] == ["warmup", "mic.new(2)", "mic.start"]
-    kind, execute, hints = log[8]
+    assert log[:5] == ["build_vocab", "stt.start", "stt.wait_ready", "mic.new(2)", "mic.start"]
+    kind, execute, hints = log[5]
     assert kind == "voice_loop" and execute is main.process_voice_command
     assert "露醬" in hints and "Google Chrome" in hints  # 詞表逐行讀入，含空白的詞不被拆開
-    assert log[9:] == ["mic.close", ("stop_all", ["llm", "stt"])]
+    assert log[6:] == ["mic.close", ("stop_all", ["stt"])]
     assert main.task_runner.RUNNER is None  # 背景任務執行器在 finally 收掉
     out = capsys.readouterr().out
-    assert "LLM 就緒" in out and "STT 就緒" in out and "喚醒詞已關閉" in out
+    assert "STT 就緒" in out and "喚醒詞已關閉" in out
 
 
 def test_start_message_names_wake_words_when_enabled(env, monkeypatch, capsys):
@@ -129,31 +124,10 @@ def test_start_message_names_wake_words_when_enabled(env, monkeypatch, capsys):
     assert "露西婭" in out and "露醬" in out and "喚醒詞已關閉" not in out
 
 
-def test_no_stt_only_runs_llm_and_waits(env):
+def test_no_stt_starts_nothing_and_waits(env):
     log, _ = env
     assert main.main(["--no-stt"]) == 0
-    assert log == ["build_vocab", "llm.start", "llm.wait_ready", "warmup", "wait_forever", ("stop_all", ["llm"])]
-
-
-# ---------- LLM 失敗：警告但繼續 ----------
-@pytest.mark.parametrize("llm_cfg", [{"ready_error": ServiceError("LLM 在 90s 內未就緒")},
-                                    {"start_error": ServiceError("LLM 無法啟動")}])
-def test_llm_failure_warns_and_voice_mode_still_runs(env, capsys, llm_cfg):
-    log, cfg = env
-    cfg["llm"] = llm_cfg
-    assert main.main([]) == 0
-    assert "warmup" not in log and "mic.start" in log
-    assert any(isinstance(x, tuple) and x[0] == "voice_loop" for x in log)
-    out = capsys.readouterr().out
-    assert "⚠️" in out and "Fast Path 仍可使用" in out
-    assert log[-1] == ("stop_all", ["llm", "stt"])
-
-
-def test_llm_warmup_failure_is_only_a_warning(env):
-    log, cfg = env
-    cfg["warm"] = None
-    assert main.main([]) == 0
-    assert "mic.start" in log
+    assert log == ["build_vocab", "wait_forever", ("stop_all", [])]
 
 
 # ---------- STT / 麥克風失敗：結束並收掉服務 ----------
@@ -162,27 +136,56 @@ def test_stt_not_ready_exits_with_error_and_cleans_up(env, capsys):
     cfg["stt"] = {"ready_error": ServiceError("語音辨識授權被拒絕")}
     assert main.main([]) == 1
     assert "mic.start" not in log and not any(isinstance(x, tuple) and x[0] == "voice_loop" for x in log)
-    assert log[-1] == ("stop_all", ["llm", "stt"])
+    assert log[-1] == ("stop_all", ["stt"])
     assert "❌" in capsys.readouterr().out
 
 
-def test_stt_unavailable_at_creation_exits_with_error_and_stops_llm(env):
+def test_stt_unavailable_at_creation_exits_with_error(env):
     log, cfg = env
     cfg["stt_factory_error"] = ServiceError("找不到 macos-stt 的虛擬環境")
     assert main.main([]) == 1
-    assert log[-1] == ("stop_all", ["llm"])
+    assert log[-1] == ("stop_all", [])
 
 
-def test_mic_failure_exits_with_error_and_cleans_up(env, capsys):
+@pytest.mark.parametrize("on_windows, hint", [(False, "終端機已授權"), (True, "設定 → 隱私權 → 麥克風")])
+def test_mic_failure_exits_with_error_and_cleans_up(env, capsys, monkeypatch, on_windows, hint):
+    monkeypatch.setattr(config, "WINDOWS", on_windows)
     log, cfg = env
     cfg["mic"] = {"start_error": OSError("無法開啟麥克風：denied")}
     assert main.main([]) == 1
-    assert "mic.close" in log and log[-1] == ("stop_all", ["llm", "stt"])
-    assert "麥克風" in capsys.readouterr().out
+    assert "mic.close" in log and log[-1] == ("stop_all", ["stt"])
+    out = capsys.readouterr().out
+    assert "無法開啟麥克風" in out and hint in out
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 的主控台")
+def test_ansi_codes_are_enabled_on_a_windows_console(tmp_path):
+    """另開一個看不見的主控台：開啟前不解讀控制碼，開啟後會"""
+    script, out = tmp_path / "probe.py", tmp_path / "mode.txt"
+    script.write_text(f"""
+import ctypes, sys
+sys.path[:0] = [{str(config.ROOT)!r}, {str(config.ROOT / "tests")!r}]
+from support import native_guard
+native_guard.block_audio()  # 子程序沒有 conftest 的防護
+import main
+kernel32 = ctypes.WinDLL("kernel32")
+kernel32.GetStdHandle.restype = ctypes.c_void_p
+handle, mode, seen = ctypes.c_void_p(kernel32.GetStdHandle(-11)), ctypes.c_ulong(), []
+kernel32.GetConsoleMode(handle, ctypes.byref(mode))
+kernel32.SetConsoleMode(handle, mode.value & ~4)
+for step in (lambda: None, main.enable_ansi):
+    step()
+    kernel32.GetConsoleMode(handle, ctypes.byref(mode))
+    seen.append(str(bool(mode.value & 4)))
+open({str(out)!r}, "w").write(" ".join(seen))
+""", encoding="utf-8")
+    hidden = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=subprocess.SW_HIDE)
+    subprocess.run([sys.executable, str(script)], creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=hidden, timeout=60, check=True)
+    assert out.read_text() == "False True"
 
 
 # ---------- Ctrl+C ----------
-@pytest.mark.parametrize("where", ["llm.wait_ready", "stt.wait_ready", "voice_loop"])
+@pytest.mark.parametrize("where", ["stt.wait_ready", "voice_loop"])
 def test_keyboard_interrupt_anywhere_cleans_up_and_exits_zero(env, monkeypatch, where):
     log, _ = env
     if where == "voice_loop":
@@ -230,7 +233,7 @@ def test_ui_mode_starts_bus_and_ui_then_shuts_both_down(ui_env, capsys):
     assert log.index("bus.start") < log.index("ui.start") < log.index("ui.wait_ready") < log.index("mic.start")
     kind, kw_names, gate, bus = next(e for e in log if isinstance(e, tuple) and e[0] == "voice_loop")
     assert "gate" in kw_names and gate.enabled is True and isinstance(bus, FakeBus)  # UI 模式預設啟用喚醒詞
-    assert ("stop_all", ["llm", "stt", "ui"]) in log and log[-1] == "bus.stop"
+    assert ("stop_all", ["stt", "ui"]) in log and log[-1] == "bus.stop"
     out = capsys.readouterr().out
     assert "桌面角色就緒" in out and "露西婭" in out and "喚醒詞已關閉" not in out
 
@@ -249,14 +252,14 @@ def test_ui_failing_to_start_keeps_voice_running(ui_env, capsys):
     assert main.main(["--ui"]) == 0
     assert any(isinstance(e, tuple) and e[0] == "voice_loop" for e in log)
     assert "沒有桌面角色，語音仍可使用" in capsys.readouterr().out
-    assert ("stop_all", ["llm", "stt", "ui"]) in log
+    assert ("stop_all", ["stt", "ui"]) in log
 
 
 def test_ui_bus_port_in_use_exits_and_cleans_up(ui_env, capsys):
     log, cfg = ui_env
     cfg["bus"] = {"start_error": OSError("UI 事件匯流排無法啟動：Address already in use")}
     assert main.main(["--ui"]) == 1
-    assert ("stop_all", ["llm", "stt"]) in log
+    assert ("stop_all", ["stt"]) in log
     assert "Address already in use" in capsys.readouterr().out
 
 
@@ -278,7 +281,7 @@ def test_without_ui_flag_nothing_ui_related_happens(ui_env):
     assert "bus.start" not in log and "ui.start" not in log
     kind, kw_names, gate, bus = next(e for e in log if isinstance(e, tuple) and e[0] == "voice_loop")
     assert gate is None and bus is None
-    assert ("stop_all", ["llm", "stt"]) in log
+    assert ("stop_all", ["stt"]) in log
 
 
 # ---------- 語音辨識引擎選擇（--stt-engine）與模擬 Windows（X16；沒有 Windows 實機，只能這樣驗） ----------
@@ -320,10 +323,11 @@ def test_no_stt_ignores_the_engine_check(engines, monkeypatch):
 def test_xasr_model_missing_exits_with_download_hint_and_cleans_up(env, monkeypatch, tmp_path, capsys):
     log, _ = env
     monkeypatch.setattr(config, "XASR_MODEL_DIR", tmp_path / "nothing")
+    monkeypatch.setattr(main, "xasr_stt_service", services.xasr_stt_service)
     assert main.main(["--stt-engine", "xasr"]) == 1
     out = capsys.readouterr().out
     assert "找不到 X-ASR 模型檔" in out and "README" in out
-    assert log[-1] == ("stop_all", ["llm"])
+    assert log[-1] == ("stop_all", [])
 
 
 def load_config_as(platform, monkeypatch):
@@ -356,7 +360,7 @@ def test_winsim_xasr_never_touches_macos_only_stt_machinery(env, monkeypatch, tm
         monkeypatch.setattr(services, name, lambda *a, _n=name, **k: forbidden.append(_n))
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: forbidden.append(("subprocess.run", a)))
     monkeypatch.setattr(main, "xasr_stt_service", services.xasr_stt_service)
-    monkeypatch.setattr(main, "stop_all", lambda started: services.stop_all([s for s in started if isinstance(s, Service)]))  # 真的收尾邏輯；LLM 的假服務不收
+    monkeypatch.setattr(main, "stop_all", lambda started: services.stop_all([s for s in started if isinstance(s, Service)]))  # 真的收尾邏輯
 
     class Done:  # 假的子程序：已經結束
         pid, returncode = 1, 0

@@ -10,14 +10,18 @@ from mac_ai.router.chat import memory
 from mac_ai.router.state import sources, weather_followup
 from mac_ai.router.intent import catalog
 from mac_ai.router.local_tools import local_actions  # noqa: F401  匯入即登錄本機工具（LOCAL_TOOLS），本模組的 run_tool 要靠它
+from mac_ai.router.osapi import apps as os_apps
 from mac_ai.router.exec.actions import run_tool
 from mac_ai.router.exec.exec_context import ExecContext, front_app
 from mac_ai.router.intent.fast_path import FastPathMatcher, Match
 from mac_ai.router.local_tools.find_tools import record_explicit_search
-from mac_ai.router.llm.llm_client import LLMError, LLMUnavailable
+from mac_ai.router.llm import cloud_client
 from mac_ai.router.text.normalize import log_normalization, normalize_utterance, restore_misheard
 from mac_ai.router.intent.query_intent import parse_city_reply, task_intent
-from mac_ai.router.slow_path import TASK_CANCEL_REPLY, TASK_STATUS_REPLY, chat_lane, execute_slow_path_llm, local_miss_reply
+from mac_ai.router.slow_path import (NO_CLOUD_REASON, NO_CLOUD_REPLY, TASK_CANCEL_REPLY, TASK_STATUS_REPLY, chat_lane, execute_slow_path,
+                                     local_miss_reply)
+
+catalog.use_scanner(os_apps.scan_installed)  # intent 不碰作業系統，掃描函式由這裡注入
 
 
 def _run_match(match: Match, ctx: ExecContext) -> List[str]:
@@ -36,13 +40,11 @@ def _step_status(ctx: ExecContext) -> str:
 
 
 def expand_reason(ctx: ExecContext) -> Optional[str]:
-    """這一句要不要讓聊天室主動展開（result 事件的 expand）：screen 看畫面成功 → chat 模型寫了回覆 → complex 動作數或回覆字數過門檻；
-    都不是回傳 None（事件不帶這個欄位）。只看這一句的 ctx，不讀前景、不碰網路。chat_reply 是回覆不是動作，不算進動作數"""
-    if any(name == "read_screen" and ok for name, _, ok in ctx.calls):
-        return "screen"
+    """這一句要不要讓聊天室主動展開（result 事件的 expand）：chat 模型寫了回覆 → complex 動作數或回覆字數過門檻；
+    都不是回傳 None（事件不帶這個欄位）。只看這一句的 ctx，不讀前景、不碰網路"""
     if ctx.ai_reply:
         return "chat"
-    if sum(1 for name, _, _ in ctx.calls if name != "chat_reply") >= config.EXPAND_MIN_ACTIONS:
+    if len(ctx.calls) >= config.EXPAND_MIN_ACTIONS:
         return "complex"
     if sum(len(r.strip()) for r in ctx.replies) > config.EXPAND_REPLY_CHARS:
         return "complex"
@@ -57,30 +59,38 @@ def _outcome(ctx: ExecContext, stages: dict, steps: list, total_ms: float) -> di
     return outcome
 
 
-def _recover_slow_segment(clauses: List[str], matcher: FastPathMatcher, ctx: ExecContext, err: LLMError) -> List[str]:
-    """LLM 不可用時的補救：有 Fast 候選（歧義而被擋下的第 1 名）就執行；沒有就告知使用者。
+def _no_cloud(clauses: List[str], matcher: FastPathMatcher, ctx: ExecContext, step: dict) -> List[str]:
+    """沒有雲端時的 slow 段（ADR 0042）：有 Fast 候選（歧義而被擋下的第 1 名）就執行；其餘合成一則回 NO_CLOUD_REPLY。
     被安全守門擋下的句子沒有候選，不會執行"""
-    ctx.status = "llm_unavailable" if isinstance(err, LLMUnavailable) else "llm_error"
-    logs = []
+    step["route"] = "local"
+    logs, unhandled = [], []
     for clause in clauses:
-        cand = matcher.match(clause, candidates=True)
-        if cand is not None:
-            logs += [f"[Fallback | {cand.note}] {r}" for r in _run_match(cand, ctx)]
-            ctx.status = "fallback"
-        else:
-            msg = f"⚠️ AI 服務無法使用（{err}），這句沒有處理：「{clause}」"
-            ctx.replies.append(msg)
-            logs.append(msg)
+        cand = matcher.match(clause, candidates=True, answer=False)  # 直接回答也要雲端：不當成候選
+        if cand is None:
+            unhandled.append(clause)
+            continue
+        logs += [f"[Fallback | {cand.note}] {r}" for r in _run_match(cand, ctx)]
+        ctx.status = "fallback"
+    if unhandled:
+        msg = NO_CLOUD_REPLY.format("，".join(unhandled))
+        ctx.replies.append(msg)
+        ctx.results.append(msg)  # 這一步的結果是失敗（UI 顯示錯誤泡泡）
+        logs.append(msg)
     return logs
 
 
-def _escalate_to_llm(text: str, step: dict, ctx: ExecContext, run: Match, matcher: FastPathMatcher) -> List[str]:
+def _slow_segment(text: str, clauses: List[str], step: dict, ctx: ExecContext, matcher: FastPathMatcher) -> List[str]:
+    """Fast Path 沒命中的段：有雲端 → Chat 回話＋背景 Agent；沒有 → 候選補救"""
+    return execute_slow_path(text, step, ctx) if cloud_client.available() else _no_cloud(clauses, matcher, ctx, step)
+
+
+def _escalate(text: str, step: dict, ctx: ExecContext, run: Match, matcher: FastPathMatcher) -> List[str]:
     """ctx.escalate 有三種：{"kind": "chat", "note", "fallback"}（「我住 X」已在背景記下居住地）→ 同一步只聊天，不執行任何工具；
     {"kind": "slow"}（web_answer 沒有雲端可用）→ 照沒有雲端時的路線：
-    不做直接回答判斷再比對一次（查一下周杰倫是誰 → 開網頁），沒命中才整句交給本機 Slow Path；
-    其餘是本機搜尋 0 筆、又沒有明確的本機證據（例如『打開 python 教學』）：同一步把原句交給模型判斷。
-    模型只決定要不要上網；網頁搜尋的關鍵字一律用使用者的原話（不用模型改寫的字）。
-    沒有選任何動作或 LLM 不可用，都回保底的『找不到』並說明原因"""
+    不做直接回答判斷再比對一次（查一下周杰倫是誰 → 開網頁），沒命中就是一般的 slow 段；
+    其餘是本機搜尋 0 筆、又沒有明確的本機證據（例如『打開 python 教學』）：前景是瀏覽器就直接上網找，否則 Chat 回話、
+    背景 Agent 決定要不要上網；網頁搜尋的關鍵字一律用使用者的原話（不用模型改寫的字）。
+    Agent 沒有選任何動作或沒有雲端，都回保底的『找不到』並說明原因"""
     miss, ctx.escalate = ctx.escalate, None
     if miss.get("kind") == "chat":
         print("💬 [已在背景處理，接著聊天]")
@@ -91,16 +101,9 @@ def _escalate_to_llm(text: str, step: dict, ctx: ExecContext, run: Match, matche
             print("↩️ [沒有雲端，照原本的路線]")
             logs = _run_match(legacy, ctx)
             if ctx.escalate is not None:  # 原本的路線也可能轉交（例如找檔案 0 筆）
-                logs = logs + _escalate_to_llm(text, step, ctx, legacy, matcher)
+                logs = logs + _escalate(text, step, ctx, legacy, matcher)
             return logs
-        print("🧠 [沒有雲端，交給本機 AI]")
-        try:
-            return execute_slow_path_llm(text, step, ctx)
-        except LLMError as e:
-            ctx.status = "llm_unavailable" if isinstance(e, LLMUnavailable) else "llm_error"
-            msg = f"⚠️ AI 服務無法使用（{e}），這句沒有處理：「{text}」"
-            ctx.replies.append(msg)
-            return [msg]
+        return _slow_segment(text, [text], step, ctx, matcher)
     t = time.perf_counter()
     query = run.intent.query if run.intent is not None and run.intent.query else miss["label"]
     miss["query"] = restore_misheard(ctx.normalized, query, ctx.misheard, getattr(run, "start", 0))
@@ -110,14 +113,14 @@ def _escalate_to_llm(text: str, step: dict, ctx: ExecContext, run: Match, matche
         miss["to"] = "web"
         print(f"🌐 [本機沒有「{miss['label']}」，前景是瀏覽器，直接上網找]")
         return [run_tool("context_search", {"query": miss["query"]}, ctx)]
-    print(f"🧠 [本機沒有「{miss['label']}」，轉交 AI 判斷]")
-    try:
-        return execute_slow_path_llm(text, step, ctx, local_miss=miss)
-    except LLMError as e:
-        ctx.status = "llm_unavailable" if isinstance(e, LLMUnavailable) else "llm_error"
-        msg = local_miss_reply(miss, f"AI 目前無法判斷要不要上網找（{e}）")
-        ctx.replies.append(msg)
-        return [msg]
+    if cloud_client.available():
+        print(f"🧠 [本機沒有「{miss['label']}」，轉交 AI 判斷]")
+        return execute_slow_path(text, step, ctx, local_miss=miss)
+    step["route"] = "local"
+    msg = local_miss_reply(miss, NO_CLOUD_REASON)
+    ctx.replies.append(msg)
+    ctx.results.append(msg)
+    return [msg]
 
 
 def _task_control(text: str, step: dict, ctx: ExecContext, runner: task_runner.TaskRunner) -> List[str]:
@@ -136,7 +139,7 @@ def _task_control(text: str, step: dict, ctx: ExecContext, runner: task_runner.T
 
 
 def process_voice_command(stt_text: str) -> dict:
-    """依說話順序執行。命中 Fast Path 的子句各自成一步；連續未命中的子句合併成一步送 LLM。
+    """依說話順序執行。命中 Fast Path 的子句各自成一步；連續未命中的子句合併成一步（前景 Chat 回話＋背景 Agent）。
     回傳 {"stages", "steps": [{kind, text, ms, status, logs, ...}], "replies", "total_ms"}，ms 含該步的執行時間。
     有背景任務執行器（task_runner.RUNNER）時整句算前景：任務的下一步等這句做完、旁白等前景講完"""
     runner = task_runner.RUNNER
@@ -147,7 +150,7 @@ def process_voice_command(stt_text: str) -> dict:
 def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
     print(f"\n🎙️ 收到語音辨識文字：「{stt_text}」")
     start_time = time.perf_counter()
-    catalog.DEFAULT.refresh_if_stale()  # 已安裝 App 清單超過一段時間就重掃（在指令執行緒做，不影響收音）
+    catalog.DEFAULT.refresh_if_stale()  # 已安裝 App 清單超過一段時間就在背景重掃，這一句先用舊的
 
     t = time.perf_counter()
     misheard: List[Tuple[str, str]] = []
@@ -209,19 +212,16 @@ def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
             for log in logs:
                 print(f"⚡ [Fast Path | {(time.perf_counter() - step_start) * 1000:.2f}ms] 「{text}」 -> {log}")
             if ctx.escalate is not None:
-                more = _escalate_to_llm(text, step, ctx, run, matcher)
+                more = _escalate(text, step, ctx, run, matcher)
                 for log in more:
                     print(f"   {log}")
                 logs = logs + more
             step["ms"] = (time.perf_counter() - step_start) * 1000
         else:
             print(f"🧠 [轉交 Slow Path AI 軌道] 待解析語句：「{text}」")
-            try:
-                logs = execute_slow_path_llm(text, step, ctx)
-            except LLMError as e:
-                logs = _recover_slow_segment(texts, matcher, ctx, e)
+            logs = _slow_segment(text, texts, step, ctx, matcher)
             step["ms"] = (time.perf_counter() - step_start) * 1000
-            print(f"🤖 [Slow Path | {step['ms']:.0f}ms，其中 LLM {step.get('llm_ms', 0):.0f}ms]")
+            print(f"🤖 [Slow Path | {step['ms']:.0f}ms，其中 Chat {step.get('llm_ms', 0):.0f}ms]")
             for log in logs:
                 print(f"   {log}")
         step["status"] = _step_status(ctx)
@@ -231,10 +231,9 @@ def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
         steps.append(step)
     ctx.step = None
     memory.STORE.add(stt_text, ctx.calls, ctx.replies)  # 下一句的「它」與雲端的最近對話
-    acted = [c for c in ctx.calls if c[0] != "chat_reply"]
-    if acted:  # 工具歷程軌道：只記電腦操作（chat_reply 只是回話的標記）；事實句給 Chat 看（不放網址、路徑、原始結果）
-        fact = "，".join(dict.fromkeys(agent.describe(name, args, ok) for name, args, ok in acted))
-        memory.STORE.add_action(stt_text, acted, fact_summary=fact, status="ok" if all(ok for _, _, ok in acted) else "failed")
+    if ctx.calls:  # 工具歷程軌道：只記電腦操作；事實句給 Chat 看（不放網址、路徑、原始結果）
+        fact = "，".join(dict.fromkeys(agent.describe(name, args, ok) for name, args, ok in ctx.calls))
+        memory.STORE.add_action(stt_text, ctx.calls, fact_summary=fact, status="ok" if all(ok for _, _, ok in ctx.calls) else "failed")
 
     total_ms = (time.perf_counter() - start_time) * 1000
     for reply in ctx.replies:

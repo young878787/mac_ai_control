@@ -1,6 +1,6 @@
 # mac_ai_control
 
-在 Mac 上用語音控制電腦的語音助手。直接說出指令，就能開啟或關閉 App 等操作（預設常啟動，不需喚醒詞）。語音辨識與常用指令都在本機執行；聊天、知識問答、複雜畫面與「更強的 AI 控制」可選用雲端模型（`.env` 填金鑰才啟用，沒填就完全在本機，見下方「雲端模型」）。
+在 Mac 與 Windows 上用語音控制電腦的語音助手。直接說出指令，就能開啟或關閉 App 等操作（預設常啟動，不需喚醒詞）。語音辨識與常用指令都在本機執行；聊天、知識問答、看畫面與規則沒收錄的說法交給雲端模型（`.env` 填金鑰才啟用；沒填就只有常用指令能用，見下方「雲端模型」）。
 
 - 範例：「打開小算盤」「關掉 Safari」
 - 喚醒詞（終端機模式預設關閉）：**露西婭**（別名：露醬、露西亞）。要啟用，把 `mac_ai/config.py` 的 `WAKE_WORD_ENABLED` 改成 `True`，之後須說「露西婭 打開小算盤」才會執行（喚醒詞前可以加一個招呼詞，如「嘿露西亞」，詞表在 `vocab/lexicon.json` 的 `wake_words.greetings`）。喚醒後進入 60 秒的**會話**（`WAKE_SESSION_S`）：期間每一句都不用再說喚醒詞，每說一句重新計時；逾時後要再喊一次
@@ -13,18 +13,16 @@
                                                           │
                                   ┌───────────────────────┴───────────────────────┐
                                   ▼                                               ▼
-                    Fast Path：詞典／規則直接比對                 Slow Path：LLM 規劃工具呼叫
-                    （不需 LLM，LLM 掛掉仍可用）                  本機 LLM 先，需要時才上雲端
-                                                                  （本機：mlx_vlm.server，HTTP :8080）
+                    Fast Path：詞典／規則直接比對                 Slow Path：雲端模型（選用）
+                    （不需模型，沒有雲端仍可用）                  前景聊天先回話，背景小幫手再動手
                                   └───────────────────────┬───────────────────────┘
                                                           ▼
                                                   執行動作（開啟／關閉 App 等）
 ```
 
 - **語音辨識**交給 [macos-stt](#感謝)，它會呼叫 Apple 內建的 `SFSpeechRecognizer`，不需下載模型。也可以改用本機的 X-ASR（備用引擎，比較不準，Windows 的預設），見[備用辨識引擎](#備用辨識引擎x-asrwindows-預設)。
-- **語言模型**使用 `mlx_vlm.server` 載入的本地模型（預設 `AI_models/LFM3-VL-2B-MLX-4bit`）。
-- **雲端模型**（選用）：Slow Path 先由本機 LLM 選工具，本機判斷不了（選了聊天、沒選工具、選的全被拒絕、本機壞了）而且有金鑰時才問雲端（OpenAI 相容的 LiteLLM proxy）。雲端分兩個角色：前景聊天只負責回話、不帶工具；要動手的事交給背景小幫手規劃並一步一步執行，做沒做到由程式依執行結果回報，不能謊稱已完成。同一句本機已用過的工具雲端不再執行。否定／敘述句有雲端時只聊天、不執行任何動作（唯一例外：用時間詞指稱對象的請求，例如「把剛剛關掉的 Safari 打開」，有雲端時交給背景小幫手）。沒有雲端或雲端失敗時不改用本機模型聊天，回「⚠️ 沒有雲端 AI，這句沒有處理」。背景小幫手與本機用同一套驗證，也不能繞過否定／敘述句守門；它另外多兩個工具：對目前視窗執行常用功能（「再往下」）與站內搜尋；有 `BRAVE_API_KEY` 時再多一個上網查證回答（見「長尾問題直接回答」）。
-- 模型不可用時，Fast Path 仍能執行常見指令。
+- **雲端模型**（選用，OpenAI 相容的 LiteLLM proxy）：Fast Path 沒命中的句子都走同一條路線，分兩個角色。前景聊天只負責回話、不帶工具；背景小幫手拿到原句與剛才的回話，自己判斷要不要動手，要的話規劃並一步一步執行。做沒做到由程式依執行結果回報，不能謊稱已完成。否定、敘述、提問由小幫手判斷不動手；看畫面與上網查證也由它做，結果由前景聊天用自己的話轉述。同一句 Fast Path 已用過的工具小幫手不能再用，它的每個呼叫都要過程式的驗證。沒有雲端或雲端失敗時回「⚠️ 沒有雲端 AI，這句沒有處理」。小幫手另外有兩個工具：對目前視窗執行常用功能（「再往下」）與站內搜尋；有 `BRAVE_API_KEY` 時再多一個上網查證回答（見「長尾問題直接回答」）。
+- 沒有雲端時，Fast Path 仍能執行常見指令。
 
 ## 需要搭配 macos-stt
 
@@ -81,14 +79,75 @@ shasum -a 256 AI_models/x-asr-zh-tw-native-itn/*     # Windows 用 Get-FileHash 
 
 ```bash
 python main.py --stt-engine xasr         # macOS 上手動選用；Windows 不帶參數就是 xasr
-python -m mac_ai.stt.xasr_server         # 只起辨識伺服器（127.0.0.1:8765），例如跑 scripts/stt_bench.py
+python -m mac_ai.stt.xasr_server         # 只起辨識伺服器（127.0.0.1:8765，Windows 是 8767），例如跑 scripts/stt_bench.py
 ```
 
-**Windows 的狀態（請先看這段）**：沒有 Windows 實機測試過。語音辨識這一層是在 macOS 上模擬 Windows 驗證的（只裝 Windows 版會裝的套件的乾淨環境、把 `sys.platform` 改成 `win32`、確認 `win_amd64` 的安裝檔存在）。本專案其餘部分（執行 macOS 動作、`mlx_vlm` 本機模型、前景視窗、桌面角色的 macOS 專用處理）不能在 Windows 跑，Windows 全流程不在目前範圍。麥克風驅動（WASAPI）、主控台編碼（cp950）、防毒軟體擋 8765 埠、Windows 版 sherpa-onnx 的實際速度，都還沒有驗證。
+**Windows 的狀態與安裝**：見下面「Windows」。
+
+## Windows
+
+支援 Windows 10 22H2（x64）；Windows 11 依文件相容，還沒有實機測過。功能與 macOS 相同，路由、雲端與守門也是同一份，只有操作電腦的部分分開實作。
+
+**目前的驗證範圍**：離線測試，加上不影響電腦的模擬環境。真的麥克風與真人語音、實際開關 App／音量／播放、桌面角色的模型畫面都還沒有在 Windows 實機驗收。
+
+和 macOS 不同的地方：
+
+| 項目 | Windows |
+|---|---|
+| 語音辨識 | X-ASR（預設），埠號 8767 |
+| 瀏覽器 | Edge、Chrome；沒有 Safari、iTerm，不會換成別的 App |
+| 分頁、常用功能 | 只操作最前面的視窗，用固定的一組快捷鍵；最前面的程式是以系統管理員身分執行時不能操作（[0044](docs/decisions/0044-windows-front-action.md)） |
+| 點歌 | 每次開新分頁，會先暫停正在播的音樂（[0045](docs/decisions/0045-windows-browser-and-music.md)） |
+| 找檔案 | Windows Search 加直接掃描，在檔案總管顯示；說「打開」只開文件、圖片等已知類型（[0046](docs/decisions/0046-windows-file-search.md)） |
+| 看畫面 | 沒說範圍時只截最前面的視窗；截不到就說明原因，不改截整個螢幕（[0047](docs/decisions/0047-windows-prompts-and-capture.md)） |
+| 桌面角色快捷鍵 | `Ctrl+Alt+Space`（[0048](docs/decisions/0048-windows-desktop-windows.md)） |
+
+**安裝**（PowerShell，在專案根目錄；需要 [uv](https://docs.astral.sh/uv/)）：
+
+```powershell
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe sounddevice websockets onnxruntime numpy alembic tokenizers pytest sherpa-onnx==2.0.2 comtypes "Pillow>=11.2.1" winrt-runtime winrt-Windows.Foundation winrt-Windows.Foundation.Collections winrt-Windows.Media.Control winrt-Windows.Storage.Streams
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }   # Fast Path 以外的句子需要填 AI_API_KEY
+```
+
+**模型**（約 170 MB；PowerShell 的 `curl` 是別的指令，要寫 `curl.exe`）：
+
+```powershell
+$dir = "AI_models\x-asr-zh-tw-native-itn"
+New-Item -ItemType Directory -Force $dir | Out-Null
+$base = "https://huggingface.co/Luigi/x-asr-zh-tw-native-itn/resolve/3d5bad21ccf54b37eef1fddccad48ca82001ddd9/deployment/onnx-int8-480ms"
+foreach ($f in "encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens_traditional.txt") { curl.exe -L -o "$dir\$f" "$base/$f" }
+curl.exe -L -o AI_models\silero_vad.onnx https://raw.githubusercontent.com/snakers4/silero-vad/v5.1.2/src/silero_vad/data/silero_vad.onnx
+Get-FileHash -Algorithm SHA256 $dir\*, AI_models\silero_vad.onnx | Format-List Hash, Path   # 對照「備用辨識引擎」與「4-1」列的值
+```
+
+**桌面角色**（選用，Node.js 24）：
+
+```powershell
+Set-Location desktop
+npm ci
+if (-not (Test-Path node_modules\electron\dist\electron.exe)) { node node_modules\electron\install.js }
+Set-Location ..
+```
+
+Live2D Cubism Core 與模型要自己準備，見下面「桌面角色」的「安裝」。
+
+**執行**：
+
+```powershell
+.venv\Scripts\python.exe main.py                    # 開始收音（Ctrl+C 結束）
+.venv\Scripts\python.exe main.py --text 打開小算盤    # 直接送一句文字
+.venv\Scripts\python.exe main.py --ui               # 加上桌面角色
+```
+
+- 收不到聲音時，到「設定 → 隱私權 → 麥克風」允許傳統型應用程式使用麥克風。
+- 其他章節的 `python …` 指令，在 Windows 改成 `.venv\Scripts\python.exe …`。
+- `scripts/make_bench_corpus.py synth` 只能在 macOS 產生語料；Windows 可以用別台產生好的 `bench/synth/`，或用 `record_human.py` 錄。
+- 跑 `stt_bench.py` 前先開辨識伺服器：`.venv\Scripts\python.exe -m mac_ai.stt.xasr_server`。
 
 ## 環境需求
 
-- macOS（Apple Silicon，`mlx` 需要）
+- macOS（Apple Silicon）；Windows 10 的安裝與差別見上面「Windows」，以下步驟是 macOS 的
 - Python 3.12（開發時使用的版本）
 - [uv](https://docs.astral.sh/uv/)（建議，用於建立 `macos-stt` 的虛擬環境）
 
@@ -117,20 +176,10 @@ cd ..
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install mlx-vlm sounddevice websockets pytest onnxruntime numpy alembic tokenizers
+pip install sounddevice websockets pytest onnxruntime numpy alembic tokenizers
 ```
 
-開發時的版本：`mlx-vlm 0.7.11`、`sounddevice 0.5.6`、`websockets 17.4`、`pytest 9.2.0`、`onnxruntime 1.31.1`、`numpy 2.5.4`、`tokenizers 0.23.3`（前景 Chat 的情緒模型讀分詞器用；模型檔放 `AI_models/cmu_emo_bert/onnx/`，缺少時 Chat 照常、不帶情緒直覺）、`alembic 1.20.1`（連帶 `SQLAlchemy 2.1.9`、`Mako 1.4.3`；只在啟動時準備點歌偏好資料庫用，之後可以移除，見 [0019](docs/decisions/0019-music-play.md)）。若虛擬環境是用 `uv` 建的（沒有 `pip`），改用 `uv pip install` 安裝同一組套件。
-
-### 4. 準備語言模型
-
-模型權重不在 repo 內（目前 `AI_models/` 已加入 `.gitignore`），請自行放到：
-
-```
-AI_models/LFM3-VL-2B-MLX-4bit/
-```
-
-若改用其他模型，請同步修改 `mac_ai/config.py` 的 `MODEL_ID`。
+開發時的版本：`sounddevice 0.5.6`、`websockets 17.4`、`pytest 9.2.0`、`onnxruntime 1.31.1`、`numpy 2.5.4`、`tokenizers 0.23.3`（前景 Chat 的情緒模型讀分詞器用；模型檔放 `AI_models/cmu_emo_bert/onnx/`，缺少時 Chat 照常、不帶情緒直覺）、`alembic 1.20.1`（連帶 `SQLAlchemy 2.1.9`、`Mako 1.4.3`；只在啟動時準備點歌偏好資料庫用，之後可以移除，見 [0019](docs/decisions/0019-music-play.md)）。若虛擬環境是用 `uv` 建的（沒有 `pip`），改用 `uv pip install` 安裝同一組套件。
 
 ### 4-0. 雲端模型（選用）
 
@@ -142,15 +191,15 @@ cp .env.example .env && chmod 600 .env    # 然後編輯 .env，填入 AI_API_KE
 |---|---|
 | `AI_API_URL` | OpenAI 相容端點，必須是 `https://`（預設 `https://chatapi.ntubimdbirc.tw`） |
 | `AI_MODEL` | 模型名稱（預設 `BIRC-LLM`） |
-| `AI_API_KEY` | 金鑰；**留空＝不使用雲端**，完全在本機執行 |
+| `AI_API_KEY` | 金鑰；**留空＝不使用雲端**，只有 Fast Path 能用 |
 | `BRAVE_API_KEY` | 選用：[Brave Search API](https://api-dashboard.search.brave.com) 金鑰。**要和 `AI_API_KEY` 一起填才啟用長尾問題直接回答**；只填 `AI_API_KEY` 時，會變的事實（人物、新聞、股價…）改開 Google 搜尋頁並回 ⚠️，終端機會提醒；兩把都沒填＝跟以前一樣。也用在沒說範圍的「搜尋 X」的網路結果（沒填時網路那邊只列一筆「在 Google 搜尋」）。按次計費，用量上限請在 Brave 後台自己設 |
 | `CWA_API_KEY` | 選用：中央氣象署開放資料授權碼（免費）。**有填＝天氣先查氣象署，失敗改查 Open-Meteo；留空＝只用免金鑰的 Open-Meteo** |
 
-- `.env` 不入版控，程式只讀不寫；金鑰不會放進環境變數，也不會傳給 `mlx_vlm`、STT、Electron 子程序，紀錄與錯誤訊息都不含金鑰。
-- 會送到雲端的內容（只有升級到雲端的句子；Fast Path 的其他指令、本機 LLM 自己做完的句子不送）：
-  - 前景聊天：這一句、最近 6 輪聊天（你說的話與它採用的回話）、10 分鐘內最多 5 筆電腦操作的事實句（例如「使用者說…時，它打開了 Chrome」）、背景任務的進度；本機情緒模型的數值不送，只送由它換成的一句白話直覺。否定／敘述句（G1）有雲端時也是送到這裡聊天（不執行任何動作）。
-  - 背景小幫手：原句、名稱對照、前景 App 名稱（是瀏覽器而且這一句讀過網址時加上網域）、10 分鐘內的操作紀錄與前一句聊天時你說的話、這一句本機已用過的工具、今天日期。
-  - 說「看畫面並翻譯／解釋／除錯」這類由雲端規劃的看畫面，會把縮小的**螢幕截圖**送到雲端（`config.CLOUD_VISION_ENABLED` 可關閉）。
+- `.env` 不入版控，程式只讀不寫；金鑰不會放進環境變數，也不會傳給 STT、Electron 子程序，紀錄與錯誤訊息都不含金鑰。
+- 會送到雲端的內容（只有 Fast Path 沒命中的句子；Fast Path 的其他指令不送）：
+  - 前景聊天：這一句、最近 6 輪聊天（你說的話與它採用的回話）、10 分鐘內最多 5 筆電腦操作的事實句（例如「使用者說…時，它打開了 Chrome」）、背景任務的進度；本機情緒模型的數值不送，只送由它換成的一句白話直覺。否定／敘述句也一樣。
+  - 背景小幫手：原句、名稱對照、前景 App 名稱（是瀏覽器而且這一句讀過網址時加上網域）、10 分鐘內的操作紀錄與前一句聊天時你說的話、前景聊天剛剛對這一句的回話、這一句已用過的工具、今天日期。
+  - 說「看一下畫面寫什麼」「截圖看一下」「幫我翻譯畫面上的英文」這類看畫面的句子，會把縮小的**螢幕截圖**送到雲端（`config.CLOUD_VISION_ENABLED` 可關閉，關閉後不能看畫面）。
   - 「找我的 X」本機 0 筆後的轉交：原句與「本機沒有名為 X 的檔案」。
   - 長尾問題直接回答（兩把金鑰都有時，包括 Fast Path 直接判斷的會變的事實）：搜尋關鍵字（只有關鍵字，不含原句）送到 Brave；原句與搜尋結果的標題與摘要（不含網址）送到雲端。沒說範圍的「搜尋 X」有 `BRAVE_API_KEY` 時會把 X 送到 Brave。
   - 最近 25 輪的對話記憶只留在本機，用來判斷「它／剛剛那個」指的是什麼，不送雲端。
@@ -198,14 +247,14 @@ shasum -a 256 AI_models/smart-turn-v3.2-cpu.onnx
 source .venv/bin/activate
 
 python main.py                    # 啟動所有服務並開始收音（Ctrl+C 結束）
-python main.py --no-stt           # 只啟動 LLM 服務，不收音
+python main.py --no-stt           # 不啟動語音辨識、不收音（只印雲端狀態）
 python main.py --text 打開小算盤  # 直接送入文字指令後結束（不檢查喚醒詞）
 python main.py --device 1         # 指定麥克風裝置編號
 python main.py --ui               # 同時顯示桌面角色（需先完成「桌面角色」一節的安裝）
 python main.py --stt-engine xasr  # 語音辨識改用備用引擎 X-ASR（見「備用辨識引擎」；預設 macOS 用 macos-stt）
 ```
 
-啟動後會依序啟動 LLM（`mlx_vlm.server`）與 STT（`macos-stt serve`，或 `--stt-engine xasr` 時的 X-ASR 伺服器），等兩者就緒後開始收音。
+啟動後會啟動 STT（`macos-stt serve`，或 `--stt-engine xasr` 時的 X-ASR 伺服器），就緒後開始收音。
 
 ### 找 App、資料夾、檔案
 
@@ -218,9 +267,9 @@ python main.py --stt-engine xasr  # 語音辨識改用備用引擎 X-ASR（見�
 | 打開 YouTube／開油管／上 GitHub／開瀏覽器看 Facebook | 開網站首頁（Fast Path，不經 LLM）。網站與別名在 `vocab/lexicon.json` 的 `sites`；同名 App 已存在時 App 優先（「開 Google」＝Chrome），說「網站／首頁／官網」則一律開網站 |
 | 找 report.pdf／找昨天下載的 PDF／找桌面上的截圖 | 用 Spotlight 搜家目錄（排除 `~/Library`、隱藏資料夾、`node_modules`），預設**在 Finder 中顯示**；說「打開」才開檔，可執行檔（`.command`、`.sh`、`.app`…）一律只顯示 |
 | 找履歷、搜尋履歷、找 python 教學、查周杰倫（沒說範圍） | 本機與網路同時找，合成一份清單（本機最多 3 筆、網路最多 2 筆；沒有 `BRAVE_API_KEY` 時網路只有一筆「在 Google 搜尋」）；只找到一筆就直接執行，本機只有一筆而網路只有 Google 搜尋時也直接在 Finder 顯示 |
-| 找一下我的履歷（說「我的」） | 先找本機；0 筆時轉交模型判斷（有雲端金鑰時問雲端），可能改開網頁搜尋或直接回答（搜尋關鍵字用你說的原話，不用模型改寫的字）；模型也判斷不用查、或模型沒開，就回「找不到」並說明原因與下一步 |
+| 找一下我的履歷（說「我的」） | 先找本機；0 筆時轉交雲端判斷，可能改開網頁搜尋或直接回答（搜尋關鍵字用你說的原話，不用模型改寫的字）；雲端也判斷不用查、或沒有雲端，就回「找不到」並說明原因與下一步 |
 | 找 report.pdf、在電腦裡找履歷、找下載的履歷（有本機證據） | 0 筆時只回「本機沒有」，不會改開網頁 |
-| 找到了、找不到我的鑰匙、找最近的電影 | 不是找檔案：直接交給模型判斷 |
+| 找到了、找不到我的鑰匙、找最近的電影 | 不是找檔案：交給雲端判斷 |
 | 網路上找 Xcode／上網查履歷／google 一下周杰倫 | Google 搜尋（明說網路） |
 | 查一下周杰倫是誰／找一下 Python 是什麼／搜尋台北天氣 | 不找檔案，直接回答（見「天氣」「長尾問題直接回答」） |
 
@@ -290,7 +339,7 @@ python main.py --stt-engine xasr  # 語音辨識改用備用引擎 X-ASR（見�
 | 好／要／打開來源（回答後 60 秒內，整句只有這樣） | 開第一筆來源網頁 |
 | 在 Google 搜尋周杰倫是誰／上網查台積電股價／幫我上網看一下… | 明說要看畫面，照舊開網頁 |
 
-搜尋、雲端或摘錄裡沒有答案時，退回開 Google 搜尋頁並回 ⚠️，不謊稱查到。只有 `AI_API_KEY`、沒有 `BRAVE_API_KEY` 時，會變的事實開 Google 搜尋頁並回 ⚠️（終端機提醒缺 `BRAVE_API_KEY`）；沒有 `AI_API_KEY` 時（不論有沒有 `BRAVE_API_KEY`）跟以前一樣（查／搜尋開頭的開 Google，其他交給本機 AI）。搜尋摘錄只放在記憶體：不寫紀錄、不存資料庫（Brave 條款）。決策見 [0022](docs/decisions/0022-web-answer.md)、[0023](docs/decisions/0023-query-routing.md)。
+搜尋、雲端或摘錄裡沒有答案時，退回開 Google 搜尋頁並回 ⚠️，不謊稱查到。只有 `AI_API_KEY`、沒有 `BRAVE_API_KEY` 時，會變的事實開 Google 搜尋頁並回 ⚠️（終端機提醒缺 `BRAVE_API_KEY`）；沒有 `AI_API_KEY` 時（不論有沒有 `BRAVE_API_KEY`）跟以前一樣（查／搜尋開頭的開 Google，其他回「沒有雲端 AI」）。搜尋摘錄只放在記憶體：不寫紀錄、不存資料庫（Brave 條款）。決策見 [0022](docs/decisions/0022-web-answer.md)、[0023](docs/decisions/0023-query-routing.md)。
 
 ## 桌面角色
 
@@ -319,7 +368,7 @@ ls node_modules/electron/dist >/dev/null 2>&1 || node node_modules/electron/inst
 | 操作 | 效果 |
 |---|---|
 | 說喚醒詞 | 角色出場、頭上出現會話光環（倒數環）；60 秒內每句免喚醒詞、每句重新計時 |
-| `⌥Space`（可在 Electron 的 `userData/settings.json` 的 `shortcut` 改） | 叫出／關閉輸入框，Enter 送出（不用喚醒詞）、Esc 關閉；收音時 partial 以灰字顯示在輸入框裡 |
+| `⌥Space`，Windows 是 `Ctrl+Alt+Space`（可在 Electron 的 `userData/settings.json` 的 `shortcut` 改） | 叫出／關閉輸入框，Enter 送出（不用喚醒詞）、Esc 關閉；收音時 partial 以灰字顯示在輸入框裡 |
 | 點頭部 | 出場並開啟會話，並彈出快捷泡泡「💬 聊天室」；點身體：開心動作（同樣彈出快捷泡泡）。再點一下角色、5 秒沒操作會收起 |
 | 點「💬 聊天室」／右鍵「聊天室」 | 開關聊天室視窗（手動開啟不會自動收）；視窗內可看完整對話、展開每一步的狀態／路線／耗時，多行輸入框 Enter 送出、Shift+Enter 換行 |
 | 拖曳 | 只能沿螢幕下緣左右移動，位置會記住 |
@@ -352,9 +401,8 @@ ls node_modules/electron/dist >/dev/null 2>&1 || node node_modules/electron/inst
 
 | `expand` | 條件 |
 |---|---|
-| `screen` | 看畫面（截圖、讀螢幕）成功 |
 | `chat` | 雲端寫的回覆被採用（前景聊天、長尾回答） |
-| `complex` | 一句話執行了 2 個以上動作（`chat_reply` 不算），或回覆超過 20 字（`config.EXPAND_MIN_ACTIONS`／`EXPAND_REPLY_CHARS`） |
+| `complex` | 一句話執行了 2 個以上動作，或回覆超過 20 字（`config.EXPAND_MIN_ACTIONS`／`EXPAND_REPLY_CHARS`） |
 
 主動展開後，滑鼠沒移上去、也沒點進去，20 秒後自動收回；有互動就一直開著，直到按 ✕ 或 Esc。沒有 `expand` 的指令（開 App、調音量…）不會打擾。
 
@@ -380,11 +428,11 @@ python scripts/record_human.py                 # 錄真人測試語料（清單�
 | 位置 | 內容 | 寫入者 |
 |---|---|---|
 | `logs/runtime/latency.jsonl` | 每句話的收音→定稿計時，`utt_id`＝這句 final 的編號（`e2e_ms`＝說完→定稿、`endpoint_ms`＝說完→決定收尾、`finalize_ms`＝送 flush→定稿；`e2e_ms` 為 null＝本端 VAD 沒偵測到說話） | `stt/client.py` |
-| `logs/runtime/commands.jsonl` | 每個指令的路由與執行結果（Slow 步驟另有 `route`＝cloud／local、`cloud`＝model／status／total_ms／token 數，不含回應內容與金鑰）：語音指令帶 `utt_id`（對應 latency 同一句）與 `queue_ms`（進佇列到開始執行的等待；UI 打字、清單點選沒有這兩欄）；各步 `kind`／`status`／`ms`／`intent`／`logs`、`stages`；家目錄以 `~` 表示，不含搜尋清單。`--text` 不寫 | `assistant.py` |
+| `logs/runtime/commands.jsonl` | 每個指令的路由與執行結果（Slow 步驟另有 `route`＝chat（只有回話）／agent（另外啟動了背景任務）／local（沒有雲端）、`cloud`＝model／status／total_ms／token 數，不含回應內容與金鑰）：語音指令帶 `utt_id`（對應 latency 同一句）與 `queue_ms`（進佇列到開始執行的等待；UI 打字、清單點選沒有這兩欄）；各步 `kind`／`status`／`ms`／`intent`／`logs`、`stages`；家目錄以 `~` 表示，不含搜尋清單。`--text` 不寫 | `assistant.py` |
 | `logs/runtime/normalize.jsonl` | STT 原文→正規化結果（只記詞庫造成的改動，用來回收誤聽詞） | `router/text/normalize.py` |
 | `logs/runtime/ui.jsonl` | 桌面角色每則訊息一行：`bus_ms`（後端→Electron）、`apply_ms`（→畫面套用） | `desktop/main/telemetry.js` |
 | `logs/runtime/tasks.jsonl` | 背景任務的每個事件一行（`task_id`、`origin`、`kind`、`state`、`step`、`tool`、`fact`；家目錄以 `~` 表示）；只寫不讀，稽核與除錯用。`t` 是單調時鐘秒數，**沒有** `ts_iso`／`run_id` | `router/background/tasks.py`（`board_hook`） |
-| `logs/services/*.log` | 子服務（`mlx_vlm`／`stt`／`ui`）的 stdout，每次啟動覆寫 | `services.py` |
+| `logs/services/*.log` | 子服務（`stt`／`ui`）的 stdout，每次啟動覆寫 | `services.py` |
 | `logs/bench/*.jsonl` | `stt_bench.py run` 的輸出，檔名＝`日期_語料_模式[_標籤][_only-類別][_參數]`；最後一行 `meta` 記錄實際生效參數與 git commit | `scripts/stt_bench.py` |
 | `logs/_legacy/` | 整理前的舊格式紀錄（唯讀備查，程式不會寫） | — |
 
@@ -405,11 +453,11 @@ pytest                      # 離線測試（預設，commit 前必須 0 failed�
 cd desktop && node --test   # 桌面角色
 ```
 
-其他層級（`-m unit`／`flow`／`runtime`，以及需要本機模型、雲端金鑰或會佔用螢幕的 `-m live`／`cloud`／`app`）、改什麼該跑哪些測試、會產生費用的實測與目前的基線，都以 [docs/guides/testing.md](docs/guides/testing.md) 為準。真實 App 驗收（`pytest -m app`）會實際操作 Safari、Finder、Terminal、VS Code 約 2 分鐘，跑的時候不要動鍵盤滑鼠。
+其他層級（`-m unit`／`flow`／`runtime`，以及需要辨識伺服器、雲端金鑰或會佔用螢幕的 `-m live`／`cloud`／`app`）、改什麼該跑哪些測試、會產生費用的實測與目前的基線，都以 [docs/guides/testing.md](docs/guides/testing.md) 為準。真實 App 驗收（`pytest -m app`）會實際操作 Safari、Finder、Terminal、VS Code 約 2 分鐘，跑的時候不要動鍵盤滑鼠。
 
 ### 靜態檢查與 CI
 
-靜態檢查（Ruff、ast-grep 專案規則、import-linter 依賴契約、程式檔行數上限、ESLint）的指令見 [testing.md](docs/guides/testing.md)「指令與基線」（`uvx` 需要 [uv](https://docs.astral.sh/uv/)）。GitHub Actions（`.github/workflows/lint.yml`）在 push 與 PR 時跑這些檢查，加上 `npm run typecheck` 與 `node --test`。**CI 不跑 pytest**（依賴 `mlx` 等 Apple 限定套件），所以 CI 綠燈不代表 pytest 通過。分工與理由見 [0025](docs/decisions/0025-static-checks.md)、[0026](docs/decisions/0026-import-linter.md)、[0028](docs/decisions/0028-file-line-limit.md)。
+靜態檢查（Ruff、ast-grep 專案規則、import-linter 依賴契約、程式檔行數上限、ESLint）的指令見 [testing.md](docs/guides/testing.md)「指令與基線」（`uvx` 需要 [uv](https://docs.astral.sh/uv/)）。GitHub Actions（`.github/workflows/lint.yml`）在 push 與 PR 時跑這些檢查，加上 `npm run typecheck` 與 `node --test`。CI 另外在 Windows 與 macOS 跑離線的 `pytest`；CI 沒有模型檔、金鑰與麥克風，相關項目會略過，所以綠燈不代表實機可用。分工與理由見 [0025](docs/decisions/0025-static-checks.md)、[0049](docs/decisions/0049-ci-offline-pytest.md)、[0026](docs/decisions/0026-import-linter.md)、[0028](docs/decisions/0028-file-line-limit.md)。
 
 ## 專案結構
 
@@ -421,14 +469,14 @@ cd desktop && node --test   # 桌面角色
 | `mac_ai/services.py` | 背景服務的啟動、就緒檢查與關閉 |
 | `mac_ai/wake.py` | 喚醒詞閘門與會話 |
 | `mac_ai/ui_bus.py` | 桌面角色的事件匯流排（本機 WebSocket） |
-| `mac_ai/router/` | 路由、規劃、執行與背景任務：正規化 → 切句 → Fast Path 比對（只比對、不執行）→ 執行；沒命中的交給 Slow Path（本機 LLM 先，需要時才上雲端，動作交給背景 Agent）。各模組的職責見 [ARCHITECTURE.md](ARCHITECTURE.md)「模組職責」，依賴與分層見 [docs/flows/module-deps.md](docs/flows/module-deps.md) |
+| `mac_ai/router/` | 路由、規劃、執行與背景任務：正規化 → 切句 → Fast Path 比對（只比對、不執行）→ 執行；沒命中的交給 Slow Path（雲端：前景 Chat 回話，動作交給背景 Agent）。各模組的職責見 [ARCHITECTURE.md](ARCHITECTURE.md)「模組職責」，依賴與分層見 [docs/flows/module-deps.md](docs/flows/module-deps.md) |
 | `mac_ai/db/` | 偏好資料庫（`data/music.sqlite3`，點歌、天氣常問縣市、常搜名詞共用）的建立、備份與升級（Alembic migration）、從事件重算詞表（`rebuild.py`） |
 | `mac_ai/stt/` | 麥克風收音（`mic.py`）、STT WebSocket 用戶端（`client.py`）、神經網路 VAD（`vad.py`）、端點偵測（`endpoint.py`、`completeness.py`、選用的 `smart_turn.py`）、計時紀錄（`latency_log.py`）；備用辨識引擎的伺服器（`xasr_server.py`）與熱詞編碼（`xasr_hotwords.py`） |
 | `desktop/` | 桌面角色（Electron），依行程與層次分目錄：`main/`（視窗、匯流排連線、IPC）、`preload/`、`domain/`（角色狀態機、注意力導演、聊天室紀錄、幀率閘門，純邏輯）、`rig/`（模型資料）、`shared/`（與後端的合約）、`renderer/`（`engine/` 渲染、`animation/` 程序動畫、`role/` 與 `chat/` 畫面）、`dev/`（量測）；分層規則見 [ARCHITECTURE.md](ARCHITECTURE.md) |
 | `scripts/` | 端點偵測的測試語料產生、bench、真人錄音；桌面角色的示範與量測（`ui/` 底下的 `ui_demo.py`、`ui_perf.py`、`ui_motion.py`）；自動驗收的量化與比較（`acceptance.py`）；紀錄檢視（`log_view.py`）；行數與資料夾檔數檢查（`check_file_lines.py`）；YouTube 測試資料重抓（`capture_youtube_fixtures.py`） |
-| `bench/` | 測試語料（`synth/` 可重新產生、不入版控，`human/manifest.csv` 是真人錄音清單）與實測腳本：延遲（`routing_latency.py`、`web_answer_latency.py`）、長尾回答（`web_answer.py`）、背景 Agent 與前景 Chat（`agent_main.py`、`chat_prompt.py`、`companion_chat.py`）；用法見 [docs/guides/testing.md](docs/guides/testing.md) |
+| `bench/` | 測試語料（`synth/` 可重新產生、不入版控，`human/manifest.csv` 是真人錄音清單）與實測腳本：延遲（`routing_latency.py`、`web_answer_latency.py`）、長尾回答（`web_answer.py`）、背景 Agent 與前景 Chat（`agent_main.py`、`chat_prompt.py`、`chat_dispatch.py`）；用法見 [docs/guides/testing.md](docs/guides/testing.md) |
 | `vocab/lexicon.json` | 喚醒詞、App 名稱、指令詞、常見誤辨識對照（單一來源） |
-| `vocab/stt_hints.txt` | 由 `build_vocab.py` 產生，餵給語音辨識當提示詞 |
+| `vocab/stt_hints.txt`、`stt_hints_windows.txt` | 每個平台一份，由 `build_vocab.py` 產生，餵給語音辨識當提示詞 |
 | `rules/`、`rule-tests/`、`sgconfig.yml` | ast-grep 專案規則與其測試案例 |
 | `.importlinter`、`ruff.toml`、`.github/workflows/lint.yml` | 模組依賴契約、Python lint 設定、CI |
 | `docs/` | `decisions/` 設計決策（ADR，先看[索引](docs/decisions/README.md)）、`flows/` 跨模組流程與模組依賴、`guides/` 測試與程式守則、`plans/` 實作計畫（`completed/` 為已結案）；架構總覽在 [ARCHITECTURE.md](ARCHITECTURE.md)，AI 程式助手的入口是 [AGENTS.md](AGENTS.md) |
@@ -441,5 +489,3 @@ cd desktop && node --test   # 桌面角色
 備用辨識引擎使用 **[Luigi/x-asr-zh-tw-native-itn](https://huggingface.co/Luigi/x-asr-zh-tw-native-itn)**（Apache-2.0，建立在 GilgameshWind/X-ASR-zh-en 與 k2-fsa/icefall 之上）與 **[k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)**（Apache-2.0），感謝這些作者。
 
 本專案的語音辨識能力來自 **[bannana/macos-stt](https://github.com/bannana/macos-stt)**，作者 **bannana** 以 MIT 授權釋出這個 Python 函式庫，讓 Python 能直接使用 macOS 內建的語音辨識引擎，不必下載任何模型。這個專案的 `macos-stt/` 目錄是在原版基礎上另外加入 `serve` 子命令（HTTP／WebSocket 串流伺服器）等修改，感謝原作者的設計與實作。
-
-同時感謝 [mlx-vlm](https://github.com/Blaizzy/mlx-vlm) 與 Apple [MLX](https://github.com/ml-explore/mlx) 團隊，讓本地語言模型能在 Apple Silicon 上順利執行。

@@ -1,6 +1,6 @@
 # 0025 靜態檢查分工：Ruff、ESLint 自訂規則、ast-grep 專案規則
 
-- 狀態：採用
+- 狀態：採用（被 [0049](0049-ci-offline-pytest.md) 修改：CI 改成也跑離線 pytest）
 - 日期：2026-11-26
 - 來源：[計畫書](../plans/completed/2026-11-26-ast-grep-rules.md) §2；使用者 2026-11-26 的決定
 

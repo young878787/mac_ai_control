@@ -80,7 +80,7 @@ def test_classify_query_is_pure(monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", boom)
     monkeypatch.setattr(urllib.request, "urlopen", boom)
     monkeypatch.setattr(sqlite3, "connect", boom)
-    sentences = [s for g in json.loads(CORPUS.read_text())["groups"].values() for s in g]
+    sentences = [s for g in json.loads(CORPUS.read_text(encoding="utf-8"))["groups"].values() for s in g]
     for text in sentences:
         classify(text)
         classify(text, stage="find")

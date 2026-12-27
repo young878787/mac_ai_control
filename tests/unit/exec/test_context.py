@@ -3,9 +3,9 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai import config
-from mac_ai.router.macos import context
+from mac_ai.router.macos import front as mac_front
+from mac_ai.router.text import context
 from support.expect import URL, VSCODE
-from support.real import REAL_READ_FRONT, REAL_READ_HOST
 
 
 def _info(path):
@@ -32,22 +32,22 @@ def _runner(front_ok=True, info_ok=True, asn="ASN:0x0-0x1459458:", info=_info("/
     ("/Applications/沒在詞庫.app", "沒在詞庫", "other"),
 ])
 def test_parse_front_uses_bundle_filename(path, app, kind):
-    assert context.parse_front(_info(path)) == context.FrontContext(app, kind)
+    assert mac_front.parse_front(_info(path)) == context.FrontContext(app, kind)
 
 
 def test_parse_front_ignores_own_desktop_character():
     own = config.ROOT / "desktop" / "node_modules" / "electron" / "dist" / "Electron.app"
-    assert context.parse_front(_info(str(own))) is None
+    assert mac_front.parse_front(_info(str(own))) is None
 
 
 @pytest.mark.parametrize("info", ["", '"Code" ASN:0x0-0x1: \n    bundle path=[ NULL ] \n'])
 def test_parse_front_without_bundle_path(info):
-    assert context.parse_front(info) is None
+    assert mac_front.parse_front(info) is None
 
 
 def test_read_front_calls_lsappinfo_with_timeout():
     run, calls = _runner()
-    assert REAL_READ_FRONT(run) == context.FrontContext("Safari", "browser", 0)
+    assert mac_front.read_front(run) == context.FrontContext("Safari", "browser", 0)
     assert calls == [
         (["lsappinfo", "front"], config.CONTEXT_TIMEOUT_S),
         (["lsappinfo", "info", "-only", "bundlepath", "-only", "pid", "ASN:0x0-0x1459458:"], config.CONTEXT_TIMEOUT_S),
@@ -56,13 +56,13 @@ def test_read_front_calls_lsappinfo_with_timeout():
 
 def test_parse_front_reads_pid():
     info = '"Code" ASN:0x0-0x1: (in front) \n    bundle path="/Applications/Safari.app"\n    pid = 90352 !cgsConnection\n'
-    assert context.parse_front(info) == context.FrontContext("Safari", "browser", 90352)
+    assert mac_front.parse_front(info) == context.FrontContext("Safari", "browser", 90352)
 
 
 @pytest.mark.parametrize("kw", [{"front_ok": False}, {"asn": "  "}, {"info_ok": False}, {"info": ""}])
 def test_read_front_failure_is_none(kw):
     run, _ = _runner(**kw)
-    assert REAL_READ_FRONT(run) is None
+    assert mac_front.read_front(run) is None
 
 
 def test_default_front_is_unreadable_in_offline_tests(sh):
@@ -100,7 +100,7 @@ def test_read_host_only_for_supported_browsers():
     def run(cmd, timeout=None):
         calls.append((cmd, timeout))
         return True, "https://www.facebook.com/groups/1?ref=x"
-    assert REAL_READ_HOST(run, "Safari") == "www.facebook.com"
+    assert mac_front.read_host("Safari", run) == "www.facebook.com"
     assert calls[0][0][0] == "osascript" and calls[0][1] == config.CONTEXT_TIMEOUT_S
-    assert REAL_READ_HOST(run, "Arc") == "" and len(calls) == 1  # 不支援的瀏覽器：不問
-    assert REAL_READ_HOST(lambda cmd, timeout=None: (False, "逾時"), "Safari") == ""
+    assert mac_front.read_host("Arc", run) == "" and len(calls) == 1  # 不支援的瀏覽器：不問
+    assert mac_front.read_host("Safari", lambda cmd, timeout=None: (False, "逾時")) == ""

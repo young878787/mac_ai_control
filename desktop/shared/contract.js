@@ -8,7 +8,7 @@ export const COMMAND_MAX_CHARS = 200;
 /** 搜尋結果清單最多幾列，也是可選的最大序號（config.FIND_RESULTS_MAX） */
 export const CHOICES_MAX = 5;
 /** result 事件的 expand 欄位可能的值（pipeline.expand_reason 的回傳） */
-export const EXPAND_REASONS = Object.freeze(['screen', 'chat', 'complex']);
+export const EXPAND_REASONS = Object.freeze(['chat', 'complex']);
 /** narration 事件的 scene（narrator.NARRATION_SCENES） */
 export const NARRATION_SCENES = Object.freeze(['progress', 'slow', 'result', 'failure', 'empty', 'unmet', 'merged']);
 /** task 事件的 state（tasks.State） */

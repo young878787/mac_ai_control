@@ -1,10 +1,13 @@
 """多筆搜尋結果清單（choices.STORE）：TTL、序號、清單編號、不含完整路徑"""
+import os
+
 import pytest
 
 import mac_ai.router as r
 from mac_ai.router.local_tools import find_tools as la
 from mac_ai.router.state import choices
 from mac_ai.router.exec.exec_context import ExecContext
+from mac_ai.router.macos import files as mac_files
 
 
 @pytest.fixture
@@ -103,7 +106,7 @@ def test_successful_pick_clears_the_list(clock, three):
 
 def test_failed_pick_keeps_the_list_so_user_can_retry(clock, three, monkeypatch):
     put(three)
-    monkeypatch.setattr(la, "_run", lambda cmd, timeout=None: (False, "boom"))
+    monkeypatch.setattr(mac_files, "_run", lambda cmd, timeout=None: (False, "boom"))
     assert la.pick_choice(1).startswith("❌")
     assert choices.STORE.get() is not None
 
@@ -112,7 +115,7 @@ def test_payload_never_contains_full_paths(clock, three, find_env):
     lst = put(three)
     payload = choices.STORE.payload(lst)
     assert payload["expires_in_s"] == 60 and payload["total"] == 3
-    assert payload["items"][0] == {"n": 1, "name": "報告A.pdf", "dir": "~/docs", "kind": "pdf"}
+    assert payload["items"][0] == {"n": 1, "name": "報告A.pdf", "dir": os.path.join("~", "docs"), "kind": "pdf"}
     clock.now += 20
     assert choices.STORE.payload(lst)["expires_in_s"] == 40
     assert str(find_env.home) not in repr(payload)

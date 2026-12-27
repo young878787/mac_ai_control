@@ -1,14 +1,16 @@
-"""前景視窗上下文整條路由：對象優先順序、站內搜尋分流、常用功能（front_action）、Slow Path 的使用者訊息附視窗"""
+"""前景視窗上下文整條路由：對象優先順序、站內搜尋分流、常用功能（front_action）、背景 Agent 的使用者訊息附視窗"""
 from urllib.parse import quote
 
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router.llm import llm_client
-from mac_ai.router.macos import context
+from mac_ai.router.llm import cloud_client
+from mac_ai.router.osapi import front as os_front
+from mac_ai.router.text import context
 from mac_ai.router.intent.fast_path import FastPathMatcher
 from support.expect import MDFIND, URL, VSCODE
-from support.fakes.llm import FakeLLM, forbid_llm
+from support.fakes.cloud import forbid_cloud
+from support.fakes.cloud_script import Script
 
 
 # ---------- A2：對象優先順序（明說 → 同句剛開的 → 前景 → 預設）----------
@@ -21,7 +23,7 @@ from support.fakes.llm import FakeLLM, forbid_llm
     ("開 mac_ai_control 專案", None, VSCODE),                  # 讀不到 → 預設
 ])
 def test_project_editor_priority(monkeypatch, sh, projects, front, text, front_app, expected_editor):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     front(front_app)
     r.process_voice_command(text)
     assert sh[-1] == ["open", "-a", expected_editor, str(projects / "mac_ai_control")]
@@ -34,7 +36,7 @@ def test_project_editor_priority(monkeypatch, sh, projects, front, text, front_a
     ("搜尋貓咪", None, ["open", URL("貓咪")]),
 ])
 def test_search_browser_priority(monkeypatch, sh, front, text, front_app, expected):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     front(front_app)
     r.process_voice_command(text)
     assert sh[-1] == expected
@@ -90,7 +92,7 @@ SEARCH_CASES = [
 
 @pytest.mark.parametrize("case,front_app,host,text,expected_calls,expected_log", SEARCH_CASES, ids=[c[0] for c in SEARCH_CASES])
 def test_search_routing_table(monkeypatch, sh, front, case, front_app, host, text, expected_calls, expected_log):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     front(front_app, host=host)
     out = r.process_voice_command(text)
     federated = case in ("B5", "B8", "B9")  # 前景不在詞庫網站：沒說範圍的查走聯合搜尋，本機 0 筆、沒有 Brave 金鑰 → 開 Google（U6）
@@ -130,7 +132,7 @@ def test_site_search_failure_is_reported(monkeypatch, front):
 
 def test_b12_find_miss_with_browser_in_front_searches_web_without_llm(monkeypatch, find_env, front):
     """沒說範圍的『找 X』走聯合搜尋（U6）：本機 0 筆、沒有 Brave 金鑰 → 只剩 Google，用前景瀏覽器開"""
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     front("Safari", host="example.com")
     step = r.process_voice_command("找 python 教學")["steps"][0]
     assert find_env.opens() == [["open", "-a", "Safari", URL("python 教學")]]
@@ -139,7 +141,7 @@ def test_b12_find_miss_with_browser_in_front_searches_web_without_llm(monkeypatc
 
 def test_b12_my_file_miss_with_browser_in_front_searches_web_without_llm(monkeypatch, find_env, front):
     """『找我的 X』仍是找檔案：0 筆而且前景是瀏覽器 → 直接上網找，不問模型"""
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     front("Safari", host="example.com")
     step = r.process_voice_command("找我的 python 教學")["steps"][0]
     assert find_env.opens() == [["open", "-a", "Safari", URL("我的 python 教學")]]
@@ -147,26 +149,20 @@ def test_b12_my_file_miss_with_browser_in_front_searches_web_without_llm(monkeyp
 
 
 def test_b12_find_miss_on_known_site_uses_site_search(monkeypatch, find_env, front):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     front("Safari", host=YT)
     r.process_voice_command("找鋼琴教學")
     assert find_env.opens() == [["open", "-a", "Safari", f"https://www.youtube.com/results?search_query={quote('鋼琴教學')}"]]
 
 
-def test_b13_find_miss_without_browser_still_asks_the_model(monkeypatch, find_env, front):
-    asked = []
-
-    def fake_chat(*a, **k):
-        asked.append(1)
-        raise llm_client.LLMUnavailable("offline")
-    monkeypatch.setattr(llm_client, "_chat", fake_chat)
+def test_b13_find_miss_without_browser_asks_chat_and_agent(cloud, find_env, front, runner):
     front("Finder")
     step = r.process_voice_command("找我的 python 教學")["steps"][0]  # 沒說『我的』的走聯合搜尋（U6），不問模型
-    assert asked and find_env.opens() == [] and "to" not in step["escalated"]
+    assert len(cloud.requests) == 1 and len(runner.tasks) == 1 and find_env.opens() == [] and "to" not in step["escalated"]
 
 
 def test_b14_find_miss_with_local_evidence_never_goes_online(monkeypatch, find_env, front):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     front("Safari", host="example.com")
     step = r.process_voice_command("找驗收不存在.pdf")["steps"][0]
     assert find_env.opens() == [] and "本機沒有" in step["logs"][0] and "escalated" not in step
@@ -208,7 +204,7 @@ ACTION_CASES = [
 
 @pytest.mark.parametrize("text,front_app,host,expected", ACTION_CASES, ids=[f"{c[0]}@{c[1]}" for c in ACTION_CASES])
 def test_front_action_runs_native_operation(monkeypatch, sh, native_calls, front, text, front_app, host, expected):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     front(front_app, host=host)
     step = r.process_voice_command(text)["steps"][0]
     assert native_calls == expected and sh == []  # 沒有任何 osascript／模擬按鍵腳本
@@ -239,7 +235,7 @@ def test_front_changed_before_key_is_reported(monkeypatch, sh, native_calls, fro
     front("Safari")
     native_calls.result = "missing"
     seq = iter([context.FrontContext("Safari", "browser", 4242), context.FrontContext("Notes", "other", 777)])
-    monkeypatch.setattr(context, "read_front", lambda run: next(seq))
+    monkeypatch.setattr(os_front, "read_front", lambda: next(seq))
     step = r.process_voice_command("上一頁")["steps"][0]
     assert native_calls == ["menu [ command"]  # 前景變了：不送按鍵
     assert step["logs"][0] == "❌ 最前面的 App 已經不是 Safari，沒有執行「上一頁」" and step["status"] == "exec_failed"
@@ -257,7 +253,7 @@ def test_native_failure_is_reported(sh, native_calls, front, result, log):
 
 
 def test_disabled_menu_item_is_reported(monkeypatch, sh, front):
-    from mac_ai.router.macos import native
+    from mac_ai.router.macos.base import native
     monkeypatch.setattr(native, "press_menu", lambda pid, chars="", mods=(), path=None: ("disabled", "上一頁"))
     front("Safari")
     step = r.process_voice_command("上一頁")["steps"][0]
@@ -265,7 +261,7 @@ def test_disabled_menu_item_is_reported(monkeypatch, sh, front):
 
 
 def test_missing_pid_does_nothing(monkeypatch, sh, native_calls):
-    monkeypatch.setattr(context, "read_front", lambda run: context.FrontContext("Safari", "browser", 0))
+    monkeypatch.setattr(os_front, "read_front", lambda: context.FrontContext("Safari", "browser", 0))
     step = r.process_voice_command("上一頁")["steps"][0]
     assert native_calls == [] and step["status"] == "exec_failed"
 
@@ -277,7 +273,7 @@ def test_missing_pid_does_nothing(monkeypatch, sh, native_calls):
     ("關閉視窗", None, "", "⚠️ 不知道要操作哪個視窗（讀不到最前面的 App），沒有執行「關閉視窗」"),
 ])
 def test_front_action_out_of_scope_does_nothing(monkeypatch, sh, native_calls, front, text, front_app, host, expected):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     front(front_app, host=host)
     step = r.process_voice_command(text)["steps"][0]
     assert sh == [] and native_calls == [] and step["logs"] == [expected] and step["status"] == "exec_failed"
@@ -323,7 +319,7 @@ def test_front_action_degree_words_near_misses(text):
     ("新分頁", "Finder", None),                                   # 照舊走 browser_tab
 ])
 def test_terminal_and_new_tab_fall_back_to_previous_behaviour(monkeypatch, sh, native_calls, front, text, front_app, expected):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     front(front_app)
     step = r.process_voice_command(text)["steps"][0]
     assert native_calls == []
@@ -372,33 +368,34 @@ def test_every_shortcut_phrase_matches_and_match_is_pure(sh, native_calls, front
     assert reads == [] and sh == [] and native_calls == []
 
 
-# ---------- Phase 4：Slow Path 的使用者訊息附上前景 App（system 與 tools 不變，保住 prefix cache）----------
-def test_slow_path_user_message_carries_front_app_not_system(monkeypatch, sh, front):
-    from mac_ai.router import slow_path
-    seen = FakeLLM(plan="好", chat="好").install(monkeypatch).calls
+# ---------- Phase 4：Agent 的使用者訊息附上前景 App（system 與 tools 不變，保住 prefix cache）----------
+@pytest.fixture
+def planned(cloud, runner):
+    """說一句，回傳背景 Agent 規劃請求的 (system, user)"""
+    def run(text):
+        cloud.reply = script = Script(chat=["  "])  # 前景沒有回話：user 訊息最後一段就是前景 App
+        r.process_voice_command(text)
+        runner.finish()
+        return [m["content"] for m in script.bodies["agent"][0]["messages"]]
+    return run
+
+
+def test_agent_user_message_carries_front_app_not_system(planned, sh, front):
     front("Visual Studio Code")
-    r.process_voice_command("今天心情不錯")
-    plan = seen[0]
-    assert plan[0] == {"role": "system", "content": slow_path.SYSTEM_PROMPT}  # 前綴逐字不變
-    assert plan[1]["content"] == "今天心情不錯\n\n## 前景 App\nVisual Studio Code"
+    system, user = planned("今天心情不錯")
+    assert system == cloud_client.AGENT_SYSTEM_PROMPT and user == "今天心情不錯\n\n## 前景 App\nVisual Studio Code"  # 前綴逐字不變
 
 
-def test_slow_path_hint_does_not_ask_for_the_url(monkeypatch, sh, front):
-    seen = FakeLLM(plan="好", chat="好").install(monkeypatch).calls
+def test_front_hint_does_not_ask_for_the_url(planned, sh, front):
     reads = front("Safari", host="www.facebook.com")
-    r.process_voice_command("今天心情不錯")
-    assert seen[0][1]["content"].endswith("## 前景 App\nSafari") and ("host", "Safari") not in reads
+    assert planned("今天心情不錯")[1].endswith("## 前景 App\nSafari") and ("host", "Safari") not in reads
 
 
-def test_slow_path_hint_includes_host_already_read_in_this_utterance(monkeypatch, sh, front):
-    seen = FakeLLM(plan="好", chat="好").install(monkeypatch).calls
+def test_front_hint_includes_host_already_read_in_this_utterance(planned, sh, front):
     front("Safari", host="www.facebook.com")
-    r.process_voice_command("查貓咪專頁，今天心情不錯")
-    assert seen[0][1]["content"].endswith("## 前景 App\nSafari：www.facebook.com")
+    assert "## 前景 App\nSafari：www.facebook.com" in planned("查貓咪專頁，今天心情不錯")[1]
 
 
-def test_slow_path_without_front_sends_the_utterance_unchanged(monkeypatch, sh, front):
-    seen = FakeLLM(plan="好", chat="好").install(monkeypatch).calls
+def test_without_front_the_agent_gets_the_utterance_unchanged(planned, sh, front):
     front(None)
-    r.process_voice_command("今天心情不錯")
-    assert seen[0][1]["content"] == "今天心情不錯"
+    assert planned("今天心情不錯")[1] == "今天心情不錯"

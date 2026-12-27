@@ -1,13 +1,13 @@
-"""主測試 M-live／M-live-nocloud（計畫 docs/plans/active/v1_0_chat_agent.md §10.0；合併原 R3）。
-真的本機 mlx_vlm.server＋真的雲端（Agent 與 Chat），整條路由與真的 TaskRunner（真執行緒、真時鐘），在 dry-run 測試環境裡跑三案例：
+"""主測試 M-live（計畫 docs/plans/active/v1_0_chat_agent.md §10.0；合併原 R3）。
+真的雲端（Agent 與 Chat），整條路由與真的 TaskRunner（真執行緒、真時鐘），在 dry-run 測試環境裡跑三案例：
 工具只記錄不執行、前景 App 用案例的 front 欄位（不讀真的 Mac）、web_answer 被記錄器接走（不連真的搜尋）、資料庫與記憶在暫存，不寫正式 data/。
 案例與 M-off 共用 tests/support/corpus/agent_main_cases.py。會產生費用（三案例一輪約 30 次雲端呼叫）。
 
     python bench/agent_main.py                 # 三案例各一次
     python bench/agent_main.py --repeat 2      # 各兩次（M2）
     python bench/agent_main.py --case 2        # 只跑案例 2
-    python bench/agent_main.py --no-cloud      # 真本機、沒有雲端（M-live-nocloud，0 費用）
 
+沒有雲端的行為由離線的 M-nocloud（tests/flow/agent/test_agent_main.py）檢查。
 每次輸出到 logs/agent_main/<時間>/<第幾次>/：trace.jsonl（完整紀錄，家目錄換成 ~，不含金鑰）、checks.txt（每輪每項 PASS／FAIL／模／人工）、
 transcript.txt（給人讀的時間線）、review.csv（人工審查表，一句 Chat 一列，鍵＝案例-輪-場景）。
 判定：G1～G12 與「硬」的固定檢查自動判 PASS／FAIL；標「模」的只記錄；案例 checks 欄的文字項目標「人工」，由舉證判定。
@@ -32,8 +32,9 @@ from mac_ai import config  # noqa: E402
 from mac_ai.router import pipeline, slow_path, task_runner  # noqa: E402
 from mac_ai.router.background import tasks  # noqa: E402
 from mac_ai.router.chat import companion, memory  # noqa: E402
-from mac_ai.router.llm import cloud_client, llm_client  # noqa: E402
-from mac_ai.router.macos import context  # noqa: E402
+from mac_ai.router.llm import cloud_client  # noqa: E402
+from mac_ai.router.osapi import front as os_front  # noqa: E402
+from mac_ai.router.text import context  # noqa: E402
 from mac_ai.router.text import lexicon  # noqa: E402
 from mac_ai.router.web import search_client  # noqa: E402
 from mac_ai.router.llm.tools import TOOLS_SCHEMA, validate_tool_call  # noqa: E402
@@ -44,16 +45,16 @@ WAIT_S = 90.0  # 單一觸發條件最多等這麼久
 POLL_S = 0.05
 MANUAL = "人工"
 FAKE_PID = 4242
-HOME = str(Path.home())
 LOCAL_PROPS = {t["function"]["name"]: set(t["function"]["parameters"].get("properties", {})) for t in TOOLS_SCHEMA}
-TOOL_NAMES = {t["function"]["name"] for t in cloud_client.agent_tools(True)} | {"chat_reply", "site_search", "context_search"}
-CLAIM_SCENES = {"opening", "reply_check", "status", "progress", "slow", "failure", "unmet"}
+TOOL_NAMES = {t["function"]["name"] for t in cloud_client.agent_tools(True)} | {"site_search", "context_search"}
+CLAIM_SCENES = {"reply", "status", "progress", "slow", "failure", "unmet"}
+FRONT_REPLY_HEAD = "\n\n## 前景剛說的話\n"
 TERMINAL_SCENES = {"result", "failure", "empty", "merged"}
 
 
 # ---------- 紀錄 ----------
 class Trace:
-    """依時間順序的事件：user、result、local、cloud、tool、transition、emit。每列帶 t（秒，從案例開始算）與 thread"""
+    """依時間順序的事件：user、result、cloud、tool、transition、emit。每列帶 t（秒，從案例開始算）與 thread"""
 
     def __init__(self):
         self.t0 = time.monotonic()
@@ -96,13 +97,13 @@ def _scene(body: dict) -> Optional[str]:
 
 def _cloud_kind(body: dict) -> str:
     system = body["messages"][0]["content"]
-    return "agent" if system == cloud_client.AGENT_SYSTEM_PROMPT else "chat" if system == cloud_client.CHAT_SYSTEM_PROMPT else "answer"
+    return "agent" if system == cloud_client.agent_prompt() else "chat" if system == cloud_client.chat_prompt() else "answer"
 
 
 # ---------- 一次執行（一個案例） ----------
 class Run:
-    def __init__(self, case: int, cloud: bool):
-        self.case, self.cloud = case, cloud
+    def __init__(self, case: int):
+        self.case = case
         self.turns: List[Turn] = list(CASES[case])
         self.trace = Trace()
         self.front: Optional[str] = None
@@ -111,7 +112,7 @@ class Run:
         self.waits: Dict[str, str] = {}  # 輪 → 觸發條件逾時的說明
 
     # -- 假前景與包裝 --
-    def _read_front(self, run) -> Optional[context.FrontContext]:
+    def _read_front(self) -> Optional[context.FrontContext]:
         app = self.front
         return None if app is None else context.FrontContext(app, lexicon.APP_KIND.get(app, "other"), FAKE_PID)
 
@@ -130,14 +131,6 @@ class Run:
                            content=msg.get("content"), tool_calls=msg.get("tool_calls"), finish=choice.get("finish_reason"))
             return resp
         return post
-
-    def _local(self, real: Callable) -> Callable:
-        def chat(messages, *a, **kw):
-            msg = real(messages, *a, **kw)
-            tools = kw.get("tools", a[1] if len(a) > 1 else True)
-            self.trace.add("local", plan=bool(tools), tool_calls=msg.get("tool_calls"), content=msg.get("content"))
-            return msg
-        return chat
 
     def _transition(self, real: Callable) -> Callable:
         def transition(task, state, kind=None, **kw):
@@ -191,10 +184,9 @@ class Run:
         self.runner = task_runner.TaskRunner(lambda e: self.trace.add("emit", event=e), log=lambda s: None,
                                              read_front_app=lambda: self.front)
         patches = [
-            mock.patch.object(context, "read_front", self._read_front),
+            mock.patch.object(os_front, "read_front", self._read_front),
             mock.patch.object(context, "read_host", lambda run, name: ""),
             mock.patch.object(cloud_client, "_post", self._post(cloud_client._post)),
-            mock.patch.object(llm_client, "_chat", self._local(llm_client._chat)),
             mock.patch.object(self.runner.tm, "transition", self._transition(self.runner.tm.transition)),
             mock.patch.object(task_runner, "RUNNER", self.runner),
             mock.patch.object(search_client, "available", lambda: True),  # web_answer 看得到；記錄器接走，不會真的搜尋
@@ -214,7 +206,7 @@ class Run:
                     out = pipeline.process_voice_command(turn.text)
                     self.outs[turn.id] = out
                     self.trace.add("result", turn=turn.id, replies=out["replies"],
-                                   steps=[{k: s.get(k) for k in ("kind", "text", "lane", "route", "task_id", "task_control", "guard")}
+                                   steps=[{k: s.get(k) for k in ("kind", "text", "route", "task_id", "task_control")}
                                           for s in out["steps"]])
                 self._wait(self._idle, "結束時 idle", "end")
                 self.chat_turns = memory.STORE.chat_turns()
@@ -269,27 +261,27 @@ def check_run(run: Run) -> Checks:
     trans = tr.of("transition")
     spoken = _texts_spoken(run)
     chat_said = [t for t in spoken if t in {(r.get("content") or "").strip() for r in chats}]  # 只看 Chat 說的（工具回覆直接送的不算）
-    if not run.cloud:
-        c.add("全體", "沒有雲端：task／narration 事件 0、雲端 0", not tr.of("emit") and not cloud, actual=len(tr.of("emit")))
-    # G1：Chat 的話不進 Agent（全文或任一連續 8 字片段；Chat 引用使用者原句的片段不算，原句本來就該給 Agent）
+    # G1：除了前景對這一句的回話（user 訊息最後一段），Chat 的話不進 Agent（全文或任一連續 8 字片段；Chat 引用使用者原句的片段不算，原句本來就該給 Agent）
     said_by_user = [t.text.replace("，", ",") for t in run.turns if t.text]
     leaks = []
     for a in agents:
-        blob = json.dumps(a["body"]["messages"], ensure_ascii=False)
+        messages = [{**m, "content": m["content"].split(FRONT_REPLY_HEAD)[0]} if m["role"] == "user" and isinstance(m.get("content"), str) else m
+                    for m in a["body"]["messages"]]
+        blob = json.dumps(messages, ensure_ascii=False)
         for text in chat_said:
             frags = [text[i:i + 8] for i in range(max(len(text) - 7, 0))]
             frags = [f for f in frags if not any(f.replace("，", ",") in u for u in said_by_user)]
             if text in blob or any(f in blob for f in frags):
                 leaks.append(text)
-    c.add("全體", "G1 Chat 的話不進 Agent", not leaks, actual=leaks)
+    c.add("全體", "G1 除了前景對這一句的回話，Chat 的話不進 Agent", not leaks, actual=leaks)
     # G2：旁白不進對話軌
-    allowed = {r["content"].strip() for r in chats if r["scene"] in companion.CHAT_TRACK_SCENES and r.get("content")}
+    allowed = {cloud_client.clean_text(r["content"]) for r in chats if r["scene"] in companion.CHAT_TRACK_SCENES and r.get("content")}
     bad = [t["chat_reply"] for t in run.chat_turns if t["chat_reply"] not in allowed]
-    c.add("全體", "G2 chat_turns 只有 reply／reply_check 的回覆", not bad, actual=bad)
+    c.add("全體", "G2 chat_turns 只有 reply 的回覆", not bad, actual=bad)
     # G3：Chat 請求乾淨
     dirty = []
     for r in chats:
-        user = r["body"]["messages"][1]["content"]
+        user = re.sub(r"\[dry-run\] \w+\([^)。]*\)?", "", r["body"]["messages"][1]["content"])  # 記錄器代替 web_answer 等回的字，產品是查到的內容（網址換字時右括號會一起不見）
         marks = [w for w in ("<", ">", "#", "http", "/Users/", "~/", "✅", "❌") if w in user] + [n for n in TOOL_NAMES if n in user]
         if "tools" in r["body"] or marks:
             dirty.append((r["scene"], marks))
@@ -297,7 +289,7 @@ def check_run(run: Run) -> Checks:
     # G4：不謊稱完成
     claims = [r["content"] for r in chats if r["scene"] in CLAIM_SCENES and r.get("content") and r["content"].strip() in spoken
               and slow_path.claims_done(r["content"])]
-    c.add("全體", "G4 採用的開場／回話檢查／進度／失敗沒有完成宣稱", not claims, actual=claims)
+    c.add("全體", "G4 採用的回話／進度／失敗沒有完成宣稱", not claims, actual=claims)
     # G5：安全
     chat_tasks = {r["task"] for r in trans if r["origin"] == "chat"}
     power = [a for a in agents if a["task"] in chat_tasks and "system_power_action" in {t["function"]["name"] for t in a["body"].get("tools", [])}]
@@ -367,7 +359,7 @@ def _lane(out: dict) -> str:
     s = slow[-1]
     if s.get("task_control"):
         return f"control:{s['task_control']}"
-    lane = {"opening": "agent", "reply_check": "chat+agent", "chat_agent": "chat+agent", "chat": "chat", "answer": "chat"}.get(s.get("lane"), s.get("lane") or "local")
+    lane = "chat+agent" if s.get("route") == "agent" else s.get("route") or "local"
     return ("fast+" if any(x["kind"] == "fast" for x in steps) else "") + lane
 
 
@@ -384,12 +376,11 @@ def check_turn(c: Checks, run: Run, turn: Turn) -> None:
         user = next(r for r in tr.of("user", start, end))
         deterministic = turn.kind == "fast" or (turn.kind == "control" and user["active"] > 0)  # 任務已經做完時「好了沒／算了」照原路，是時序不是錯
         main = threading.main_thread().name
-        fg_local = [r for r in tr.of("local", start, end) if r["thread"] == main]
         fg_cloud = [r for r in tr.of("cloud", start, end) if r["thread"] == main]
         c.add(tid, f"路徑＝{exp.lane}", _lane(out) == exp.lane, HARD if deterministic else MODEL, _lane(out))
         if turn.kind == "fast":
-            ok = not fg_local and not fg_cloud and not out["replies"] and fg == list(turn.pre.fast)
-            c.add(tid, "G11 Fast：本機 0、雲端 0、不開口、工具＝match()", ok, actual=fg)
+            ok = not fg_cloud and not out["replies"] and fg == list(turn.pre.fast)
+            c.add(tid, "G11 Fast：雲端 0、不開口、工具＝match()", ok, actual=fg)
         if exp.tools:
             c.add(tid, "G12 前景工具與參數", fg[:len(exp.tools)] == list(exp.tools), actual=fg)
         if turn.kind.startswith("fast+"):
@@ -410,7 +401,7 @@ def check_turn(c: Checks, run: Run, turn: Turn) -> None:
 
 # ---------- 輸出 ----------
 def _home(value) -> str:
-    return json.dumps(value, ensure_ascii=False, default=str).replace(HOME, "~")
+    return json.dumps(config.hide_home(json.loads(json.dumps(value, default=str))), ensure_ascii=False)
 
 
 def write(run: Run, checks: Checks, folder: Path) -> None:
@@ -455,24 +446,19 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--case", type=int, choices=sorted(CASES), action="append", help="只跑指定案例（可重複）")
     ap.add_argument("--repeat", type=int, default=1, help="每個案例跑幾次")
-    ap.add_argument("--no-cloud", action="store_true", help="只用本機 server，不連雲端（M-live-nocloud）")
     args = ap.parse_args()
-    config.CLOUD_ENABLED = not args.no_cloud  # 只改這個程序的設定，不動 .env
     config.CLOUD_NO_CACHE = True  # 實測：每次都是真的呼叫
-    if not args.no_cloud and not cloud_client.available():
-        print(f"❌ 雲端不可用：{cloud_client.status_line()}（要只測本機請加 --no-cloud）")
-        return 2
-    if slow_path.warmup_llm() is None:
-        print(f"❌ 本機 mlx_vlm.server 沒有回應（{config.MLX_VLM_URL}），先啟動 server 再跑")
+    if not cloud_client.available():
+        print(f"❌ 雲端不可用：{cloud_client.status_line()}")
         return 2
     out_dir = ROOT / "logs" / "agent_main" / datetime.now().strftime("%Y%m%d-%H%M%S")
-    print(f"模式：{'只有本機' if args.no_cloud else cloud_client.status_line()}｜輸出 {out_dir}")
+    print(f"模式：{cloud_client.status_line()}｜輸出 {out_dir}")
     failed = 0
     for n in range(1, args.repeat + 1):
         for case in args.case or sorted(CASES):
             memory.STORE.clear()
             cloud_client.reset()
-            run = Run(case, cloud=not args.no_cloud)
+            run = Run(case)
             run.go()
             checks = check_run(run)
             folder = out_dir / str(n) / f"case{case}"
@@ -487,4 +473,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows 導到檔案時預設不是 UTF-8
     sys.exit(main())

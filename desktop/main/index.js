@@ -12,6 +12,7 @@ import { createChatWindow } from './windows/chat-window.js';
 import { createDebug } from './debug.js';
 import { setupIpc } from './ipc.js';
 import { loadSettings } from './settings.js';
+import { shortcutNotice, windowProfile } from './platform.js';
 import { createRoleWindow } from './windows/role-window.js';
 import { createTelemetry } from './telemetry.js';
 
@@ -21,7 +22,6 @@ const MODEL_PATH = process.env.MAC_AI_UI_MODEL || '';
 const LOG_PATH = process.env.MAC_AI_UI_LOG || '';
 const RUN_ID = process.env.MAC_AI_RUN_ID || '';   // 後端這次啟動的編號，ui.jsonl 每行帶著，才能和 latency／commands 對起來
 const CAPTURE_DIR = process.env.MAC_AI_UI_CAPTURE_DIR || '';   // 開發用：後端送 debug_capture 時把視窗存成 PNG
-const DEFAULT_SHORTCUT = 'Alt+Space';
 const CHAT_TICK_MS = 500;
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
   '.png': 'image/png', '.css': 'text/css', '.moc3': 'application/octet-stream' };
@@ -29,7 +29,7 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/jav
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const { roots: ROOTS, libFiles: LIB_FILES } = appRoutes(ROOT, MODEL_PATH);
 
-const state = { paused: false };   // 後端目前是否暫停聽指令（右鍵選單的勾選用）
+const state = { paused: false, notice: null };   // 後端目前是否暫停聽指令（右鍵選單的勾選用）；畫面載入完要顯示的提示
 const telemetry = createTelemetry({ logPath: LOG_PATH, runId: RUN_ID });
 const role = createRoleWindow({ root: ROOT });
 const cw = createChatWindow({ root: ROOT, role });
@@ -62,8 +62,11 @@ app.whenReady().then(() => {
   role.create();
   cw.create();
   bus.connect();
-  const shortcut = loadSettings().shortcut || DEFAULT_SHORTCUT;
-  if (!globalShortcut.register(shortcut, () => { if (role.alive()) role.win.webContents.send('toggle-input'); })) console.error(`快捷鍵 ${shortcut} 無法註冊（可能被其他程式占用）`);
+  const shortcut = loadSettings().shortcut || windowProfile().shortcut;
+  if (!globalShortcut.register(shortcut, () => { if (role.alive()) role.win.webContents.send('toggle-input'); })) {
+    console.error(`快捷鍵 ${shortcut} 無法註冊（可能被其他程式占用）`);
+    state.notice = shortcutNotice(shortcut);
+  }
   role.start();
   setInterval(() => cw.tick(), CHAT_TICK_MS);   // 主動展開沒人理就收回；過期的即時文字清掉
 });

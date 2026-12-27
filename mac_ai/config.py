@@ -1,12 +1,14 @@
-"""路徑、LLM 連線與逾時設定（單一來源）。"""
+"""路徑、連線與逾時設定（單一來源）。"""
 import os
+import re
 import sys
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 ROOT = Path(__file__).parent.parent
+WINDOWS = sys.platform == "win32"  # osapi 用哪個平台的實作；執行時才讀（離線測試會切換）
 LEXICON_PATH = ROOT / "vocab" / "lexicon.json"
-STT_HINTS_PATH = ROOT / "vocab" / "stt_hints.txt"
+STT_HINTS_PATH = ROOT / "vocab" / ("stt_hints_windows.txt" if WINDOWS else "stt_hints.txt")
 LOG_DIR = ROOT / "logs"
 RUNTIME_LOG_DIR = LOG_DIR / "runtime"  # 程式執行時自動追加的紀錄（JSON Lines）
 SERVICE_LOG_DIR = LOG_DIR / "services"  # 子服務的 stdout／stderr，每次啟動覆寫
@@ -16,30 +18,21 @@ COMMAND_LOG = RUNTIME_LOG_DIR / "commands.jsonl"  # 每個指令的路由與執�
 UI_LOG = RUNTIME_LOG_DIR / "ui.jsonl"  # 桌面角色每則訊息從收到到畫面套用的延遲
 TASK_LOG = RUNTIME_LOG_DIR / "tasks.jsonl"  # 背景任務的每個事件（只寫不讀，稽核與除錯；家目錄換成 ~）
 
-MLX_VLM_HOST = "127.0.0.1"
-MLX_VLM_PORT = 8080
-MLX_VLM_URL = f"http://{MLX_VLM_HOST}:{MLX_VLM_PORT}"
-MODEL_ID = "AI_models/LFM3-VL-2B-MLX-4bit"  # 須與 mlx_vlm.server 的 --model 一致
-MLX_VLM_MAX_TOKENS = 512
-
-PLAN_TIMEOUT_S = 10.0  # 規劃（工具呼叫）逾時
-VISION_TIMEOUT_S = 30.0
-WARMUP_TIMEOUT_S = 60.0  # 首次載入較慢
-BREAKER_COOLDOWN_S = 30.0  # LLM 連不上之後，這段時間內不再嘗試
+BREAKER_COOLDOWN_S = 30.0  # 雲端連不上之後，這段時間內不再嘗試
 VOLUME_STEP = 10  # 「大聲一點／小聲一點」一次調整的系統音量（百分點，0～100）
 KEEP_AWAKE_DEFAULT_MINUTES = 60  # 「別讓電腦睡眠」沒說時長時保持清醒多久（使用者 2026-12-11 定）
 KEEP_AWAKE_MAX_MINUTES = 480  # 說的時長超過就用這個（8 小時）
 
 # --- 雲端模型（LiteLLM proxy，OpenAI 相容）。端點、模型、金鑰在 .env（AI_API_URL／AI_MODEL／AI_API_KEY），見 env_value
 ENV_PATH = ROOT / ".env"  # 不入版控；程式只讀不寫。範本是 .env.example
-CLOUD_ENABLED = True  # False＝只用本機；AI_API_KEY 留空時也只用本機
+CLOUD_ENABLED = True  # False＝不用雲端；AI_API_KEY 留空時也一樣
 CLOUD_SAFETY_TIMEOUT_S = 60.0  # 所有雲端呼叫（規劃、聊天、看畫面、依摘錄回答）的保險逾時，只防連線卡死；長度由 token 上限控制，逾時不熔斷（ADR 0037）
 CLOUD_MAX_TOKENS = 600  # 含推理 token（reasoning_effort=low 實測 40–80）
 CLOUD_REASONING_EFFORT = "low"  # 底層 Qwen 的思考深度；low 實測推理 token 76→42、延遲 1.1→0.84 s
 CLOUD_USER_AGENT = "mac-ai-control/1.0"  # 端點前有 Cloudflare：Python-urllib 預設 UA 會被擋（實測 403 error code 1010）
 CLOUD_NO_CACHE = False  # True＝請求帶 cache:{no-cache:true} 繞過 LiteLLM 的回應快取。proxy 對相同請求逐字回傳同一份答案（實測重複請求 1323→426→400 ms、內容完全相同），
 # 日常使用維持快取（快）；實測／A-B 比較一定要開，否則重複執行不是獨立樣本。header 的 Cache-Control 無效，要放 body
-CLOUD_VISION_ENABLED = True  # 雲端規劃的看畫面請求，截圖送雲端辨識（使用者 2026-11-15 同意）；失敗退回本機 VL
+CLOUD_VISION_ENABLED = True  # 看畫面的截圖送雲端辨識（使用者 2026-11-15 同意）；關閉就不能看畫面
 CLOUD_IMAGE_MAX_BYTES = 250_000  # 送雲端的截圖上限：JPEG 品質 80 超過就改 60（實測整個螢幕縮到 1280、品質 80 約 311 KB）
 # --- 背景 Agent（計畫 docs/plans/active/v1_0_chat_agent.md §3）：一次規劃、照計畫執行，不說話
 AGENT_REASONING_EFFORT = "high"  # 規劃的思考深度。端點只收 xhigh／high／low／off（medium 會 HTTP 400）；R0 後使用者 2026-12-11 定 high
@@ -109,19 +102,36 @@ def reset_env_cache() -> None:
     _env_file, _env_path_loaded = None, None
 
 
+def hide_home(value: Any, home: Optional[str] = None) -> Any:
+    """寫紀錄前把字串（含巢狀的 dict、list）裡的家目錄換成 ~。要在 json.dumps 之前做：JSON 把 Windows 的反斜線寫成兩個，之後就比對不到。
+    Windows 路徑不分大小寫、兩種斜線都算，跳脫過的反斜線（例外訊息裡的 repr）也算"""
+    home = str(Path.home()) if home is None else home
+    if isinstance(value, str):
+        if "\\" not in home:
+            return value.replace(home, "~")
+        return re.sub(r"[\\/]+".join(re.escape(p) for p in home.split("\\")), "~", value, flags=re.IGNORECASE)
+    if isinstance(value, dict):
+        return {hide_home(k, home): hide_home(v, home) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [hide_home(v, home) for v in value]
+    return value
+
+
 WAKE_WORD_ENABLED = False  # False＝常啟動，每一句都當指令；True＝句首要有喚醒詞才執行
 WAKE_SESSION_S = 60.0  # 喚醒後的會話長度：這段時間內每一句都不用喚醒詞，且每句都會重新計時
 
 # --- 找東西（App／資料夾／檔案）。檔案搜尋用 Spotlight（mdfind），只搜家目錄且排除 ~/Library
 FIND_RESULTS_MAX = 5  # 多筆結果最多列幾筆（也是語音／UI 可選的最大序號）
 FIND_CHOICE_TTL_S = 60.0  # 結果清單有效時間，與喚醒會話一致
-FILE_SEARCH_TIMEOUT_S = 3.0  # mdfind 逾時
+FILE_SEARCH_TIMEOUT_S = 3.0  # 檔案搜尋逾時（mdfind；Windows 是索引加直接掃描的合計）
 # 聯合搜尋（沒說範圍的『找周杰倫』『搜尋履歷』：本機與網路並行，計畫 docs/plans/completed/2026-11-23-query-routing.md §4.3、U8、U9）
 FEDERATED_LOCAL_MAX = 3  # 清單裡本機最多幾筆
 FEDERATED_WEB_MAX = 2  # 清單裡網路最多幾筆（合計不超過 FIND_RESULTS_MAX）
 SEARCH_LEAN_WINDOW_S = 90 * 86400.0  # 常搜名詞統計的時間窗口
 SEARCH_LEAN_MIN = 2  # 同一邊至少這麼多次、另一邊 0 次，才直接用那一邊（U8）
 APP_INDEX_REFRESH_S = 60.0  # 已安裝 App 清單：查不到時，最短隔這麼久才重掃一次
+EXTERNAL_TIMEOUT_S = 15.0  # 一般外部指令（open、osascript、pmset、screencapture、sips）的逾時上限；正常 1 秒內結束，卡住（如等授權對話框）時回失敗而不是一直擋住 command_worker
+POLL_TIMEOUT_S = 5.0  # 查 Chrome 載入狀態的 osascript 逾時（第一次可能跳出自動化授權）
 CONTEXT_TIMEOUT_S = 1.0  # 讀前景 App（lsappinfo，實測約 15 ms）的逾時；逾時視為沒有上下文
 
 # --- 點歌（YouTube）。搜尋用 InnerTube（不用金鑰），都失敗就開搜尋頁
@@ -157,7 +167,7 @@ SOURCE_FOLLOWUP_TTL_S = 60.0  # 回答後「要打開來源嗎？」說「好」
 # macos-stt 是獨立子專案（自己的 venv），語音辨識授權必須在它的 .app bundle 內取得，所以用 start.py serve 啟動
 STT_DIR = ROOT / "macos-stt"
 STT_PYTHON = STT_DIR / ".venv" / "bin" / "python"
-STT_PORT = 8765
+STT_PORT = 8767 if sys.platform == "win32" else 8765  # Windows 避開 8765：常被其他工具佔用（實測 Orca）
 STT_URL = f"http://127.0.0.1:{STT_PORT}"
 STT_WS_URL = f"ws://127.0.0.1:{STT_PORT}/stream"
 STT_LANG = "zh-TW"
@@ -196,6 +206,8 @@ STT_FLUSH_PRE_DELAY_S = 0.4  # server 模式（舊行為）：靜音斷句後、
 LATENCY_LOG = RUNTIME_LOG_DIR / "latency.jsonl"  # 每句話的收音→定稿計時
 STT_RECONNECT_MIN_S = 1.0  # 斷線重連的等待時間（每次加倍，最多 MAX）
 STT_RECONNECT_MAX_S = 10.0
+# 伺服器掛斷後最多等這麼久的 TCP 收尾，逾時就當斷線重連。Windows 偶爾收不到收尾通知，會等滿整個逾時（2026-12-27 實測，websockets 預設 10 秒）；macOS 維持預設
+STT_CLOSE_TIMEOUT_S = 1.0 if sys.platform == "win32" else 10.0
 STT_PID_FILE = "/tmp/macstt_pid"  # start.py 寫入的後端（.app 內）PID
 
 # --- 備用辨識引擎 X-ASR（mac_ai/stt/xasr_server.py，sherpa-onnx，離線、可跑 Windows）。與 macos-stt 說同一份 WS 協定，兩者不同時執行（共用 STT_PORT）
@@ -212,7 +224,7 @@ UI_BUS_HOST = "127.0.0.1"  # 只綁本機
 UI_BUS_PORT = 8766
 UI_QUEUE_MAX = 256  # 每個 UI 連線最多積壓幾則事件，滿了丟最舊的（UI 不讀也不會拖住語音）
 UI_COMMAND_MAX_CHARS = 200  # 從 UI 打字送來的指令最長字數
-EXPAND_MIN_ACTIONS = 2  # 一句話執行了這麼多個動作（chat_reply 不算）就算複雜功能，result 事件帶 expand=complex，聊天室主動展開
+EXPAND_MIN_ACTIONS = 2  # 一句話執行了這麼多個動作就算複雜功能，result 事件帶 expand=complex，聊天室主動展開
 EXPAND_REPLY_CHARS = 20  # 回覆總字數超過這個數（泡泡放不下）也算複雜功能（2026-11-18 使用者定）
 UI_DIR = ROOT / "desktop"
 UI_CHARACTERS = {  # --character 可選的角色；用哪份 rig profile 由 desktop/rig/index.js 依模型檔名決定
@@ -222,7 +234,6 @@ UI_CHARACTERS = {  # --character 可選的角色；用哪份 rig profile 由 des
 UI_MODEL_PATH = UI_CHARACTERS["rushia"]  # 沒指定 --character 時用的模型
 UI_START_TIMEOUT_S = 30.0  # 等 Electron 連上事件匯流排
 
-LLM_START_TIMEOUT_S = 90.0
 STT_START_TIMEOUT_S = 60.0  # 首次執行要留時間給使用者按下語音辨識授權
 STOP_SIGINT_GRACE_S = 3.0  # 結束服務：先送 SIGINT 等這麼久，沒結束再 SIGTERM，最後 SIGKILL
 STOP_SIGTERM_GRACE_S = 1.5

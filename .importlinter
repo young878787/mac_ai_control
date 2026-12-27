@@ -36,7 +36,8 @@ layers =
     chat
     llm | web | state
     intent
-    macos
+    osapi
+    macos | windows
     text
 
 [importlinter:contract:c3a-local-tools]
@@ -55,7 +56,7 @@ type = layers
 containers = mac_ai.router.exec
 layers =
     actions
-    screen_tools | chat_tools | system_tools
+    screen_tools | system_tools
     browser_tools
     exec_context
 
@@ -71,16 +72,15 @@ source_modules =
 forbidden_modules =
     mac_ai.router.llm
     mac_ai.router.web
-    mac_ai.router.macos.native
+    mac_ai.router.osapi
+    mac_ai.router.macos
+    mac_ai.router.windows
     mac_ai.router.chat.emotion_va
     mac_ai.db
     subprocess
     sqlite3
     socket
     http
-ignore_imports =
-    # catalog 掃描已安裝 App 要跑 mdfind；只在快取是空的或過期時執行（main.py 啟動時先掃）
-    mac_ai.router.intent.catalog -> mac_ai.router.macos.proc
 
 [importlinter:contract:c5-clients]
 name = C5 網路 client 只做網路與解析
@@ -89,9 +89,9 @@ source_modules =
     mac_ai.router.llm
     mac_ai.router.web
 forbidden_modules =
+    mac_ai.router.osapi
+    mac_ai.router.macos
+    mac_ai.router.windows
     mac_ai.db
     sqlite3
     subprocess
-ignore_imports =
-    # catalog 掃描已安裝 App 要跑 mdfind；只在快取是空的或過期時執行（main.py 啟動時先掃）
-    mac_ai.router.intent.catalog -> mac_ai.router.macos.proc

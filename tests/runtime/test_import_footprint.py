@@ -9,14 +9,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 HEAVY = (
-    "mac_ai.router.llm.llm_client", "mac_ai.router.llm.cloud_client", "mac_ai.router.web.search_client",
+    "mac_ai.router.llm.cloud_client", "mac_ai.router.web.search_client",
     "mac_ai.router.web.weather_client", "mac_ai.router.web.youtube_client",
     "mac_ai.router.exec.actions", "mac_ai.router.local_tools.local_actions", "mac_ai.router.pipeline", "mac_ai.router.slow_path",
     "mac_ai.router.exec.exec_context", "mac_ai.router.exec.browser_tools", "mac_ai.router.exec.system_tools", "mac_ai.router.exec.screen_tools",
-    "mac_ai.router.exec.chat_tools", "mac_ai.router.state.prefs_db", "mac_ai.router.local_tools.music_tools", "mac_ai.router.local_tools.answer_tools",
+    "mac_ai.router.state.prefs_db", "mac_ai.router.local_tools.music_tools", "mac_ai.router.local_tools.answer_tools",
     "mac_ai.router.local_tools.front_tools", "mac_ai.router.local_tools.find_tools",
     "mac_ai.db", "sqlite3", "subprocess",
 )
+PLATFORM = ("mac_ai.router.osapi", "mac_ai.router.macos", "mac_ai.router.windows", "comtypes", "winrt", "PIL")
 LOCAL_TOOL_NAMES = {
     "open_folder", "find_file", "pick_choice", "context_search", "front_action", "play_media", "music_replace",
     "music_feedback", "music_top", "get_weather", "remember_home", "web_answer", "open_source", "federated_search",
@@ -41,15 +42,15 @@ def _loaded_after(module: str, forbidden) -> list:
     return out.split(",") if out else []
 
 
-@pytest.mark.parametrize("module", ["mac_ai.router.text.lexicon", "mac_ai.wake"])
-def test_pure_modules_do_not_load_clients_or_executors(module):
-    assert _loaded_after(module, HEAVY) == []
+@pytest.mark.parametrize("module", ["mac_ai.router.text.lexicon", "mac_ai.wake", "mac_ai.router.intent.fast_path", "mac_ai.stt.completeness"])
+def test_hot_path_does_not_load_clients_executors_or_platform(module):
+    """catalog 的掃描由 pipeline 注入（ADR 0043），熱路徑連平台層與 subprocess 都不會載入"""
+    assert _loaded_after(module, (*HEAVY, *PLATFORM)) == []
 
 
-@pytest.mark.parametrize("module", ["mac_ai.router.intent.fast_path", "mac_ai.stt.completeness"])
-def test_hot_path_only_loads_subprocess_via_catalog(module):
-    """subprocess 是例外：catalog 要用 proc._run 跑 mdfind（.importlinter C4 的 catalog → proc）"""
-    assert _loaded_after(module, [m for m in HEAVY if m != "subprocess"]) == []
+def test_pipeline_does_not_load_windows_packages():
+    """Windows 專用套件用到才載入：其他平台沒裝，Windows 上也不拖慢啟動"""
+    assert _loaded_after("mac_ai.router.pipeline", ("comtypes", "winrt", "PIL")) == []
 
 
 @pytest.mark.parametrize("entry", ["mac_ai.router.pipeline", "mac_ai.router.slow_path"])

@@ -1,7 +1,7 @@
 """找東西：資料夾、檔案搜尋（find_file）、選擇清單（pick_choice）、聯合搜尋（federated_search）。
 
-檔案搜尋用 Spotlight（mdfind），只搜家目錄且排除 ~/Library；預設只在 Finder 中顯示，
-使用者明說『打開』才開檔，而且可執行檔一律只顯示。這裡的工具只放在 LOCAL_TOOLS（由 local_actions 登錄），
+檔案搜尋在 osapi.files（macOS 用 Spotlight，Windows 用 Windows Search 加直接掃描），只搜家目錄；預設只在 Finder／檔案總管中顯示，
+使用者明說『打開』才開檔，而且能不能開由 osapi.files.can_open 決定（可執行檔一律只顯示）。這裡的工具只放在 LOCAL_TOOLS（由 local_actions 登錄），
 不在 LLM 的 TOOLS_SCHEMA 裡，所以 LLM 叫不到它們。"""
 import os
 import re
@@ -10,94 +10,39 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional, Tuple
 
 from mac_ai import config
-from mac_ai.config import FILE_SEARCH_TIMEOUT_S, FIND_RESULTS_MAX
+from mac_ai.config import FIND_RESULTS_MAX
+from mac_ai.router.osapi import apps, files as os_files
 from mac_ai.router.state import choices, prefs_db, search_prefs
 from mac_ai.router.web import search_client
 from mac_ai.router.exec.actions import _dispatch
 from mac_ai.router.exec.browser_tools import google_search_url
-from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S, _FAIL_PREFIXES, ExecContext, front_app, front_site, mark_page
+from mac_ai.router.exec.exec_context import _FAIL_PREFIXES, ExecContext, front_app, front_site, mark_page
 from mac_ai.router.local_tools.front_tools import context_search
 from mac_ai.router.text.lexicon import LEXICON
 from mac_ai.router.state.prefs_db import _db_call
-from mac_ai.router.macos.proc import _run
 
 _FOLDERS = {f["key"]: f for f in LEXICON["known_folders"]}
 _KINDS = LEXICON["file_kinds"]
 _SINCE_ZH = {"today": "今天", "yesterday": "昨天", "this_week": "這週", "recent": "最近"}
-_SINCE_PREDICATE = {
-    "today": "kMDItemFSContentChangeDate >= $time.today",
-    "yesterday": "kMDItemFSContentChangeDate >= $time.today(-1) && kMDItemFSContentChangeDate < $time.today",
-    "this_week": "kMDItemFSContentChangeDate >= $time.this_week",
-    "recent": "kMDItemFSContentChangeDate >= $time.today(-7)",
-}
-# 開檔等於執行：這些類型（以及沒有副檔名但有執行權限的檔案）一律只在 Finder 中顯示
-DANGEROUS_EXT = {
-    ".app", ".command", ".tool", ".sh", ".terminal", ".pkg", ".mpkg", ".workflow", ".scpt", ".scptd",
-    ".applescript", ".jar", ".webloc", ".inetloc", ".fileloc",
-}
-_EXCLUDE_DIRS = {"node_modules", "__pycache__", ".venv", "venv", "site-packages"}
-_BUNDLE_SUFFIXES = (".app", ".framework", ".bundle")
-_MAX_SCAN = 20000  # 一次最多處理這麼多筆 mdfind 輸出（只比對類型的搜尋可能有幾十萬筆）
 
 
 # ---------- 資料夾 ----------
-def _folder_path(key: str) -> Optional[str]:
+def _folder(key: str) -> Tuple[str, str]:
+    """(路徑, 不能用的原因)"""
     f = _FOLDERS.get(key)
-    return os.path.expanduser(f["path"]) if f else None
+    return os_files.folder_path(key, f["path"]) if f else ("", f"資料夾不存在：{key}")
 
 
 def open_folder(path_key: str, ctx: Optional[ExecContext] = None) -> str:
-    path = _folder_path(path_key)
-    if not path or not os.path.isdir(path):
-        return f"❌ 資料夾不存在：{path or path_key}"
-    ok, err = _run(["open", path], EXTERNAL_TIMEOUT_S)
+    path, reason = _folder(path_key)
+    if not path:
+        return f"❌ {reason}"
+    ok, err = os_files.open_folder(path)
     label = _FOLDERS[path_key]["names"][0]
     return f"✅ 已開啟資料夾：{label}（{path}）" if ok else f"❌ 開啟資料夾失敗：{label}（{err}）"
 
 
 # ---------- 檔案搜尋 ----------
-def _esc(s: str) -> str:
-    return s.replace("\\", "\\\\").replace('"', '\\"')
-
-
-def build_predicate(name: str = "", kinds: Optional[List[str]] = None, since: Optional[str] = None) -> str:
-    """Spotlight 查詢字串。檔名每個詞各自比對（大小寫不分、包含即可）；使用者字串裡的 * ? 先拿掉，" \\ 跳脫"""
-    parts = [f'kMDItemFSName == "*{_esc(t)}*"cd' for t in re.sub(r"[*?]", "", name).split()]
-    utis = [u for k in (kinds or []) for u in _KINDS[k]["uti"]]
-    if utis:
-        parts.append("(" + " || ".join(f'kMDItemContentTypeTree == "{u}"' for u in utis) + ")")
-    if since:
-        parts.append(_SINCE_PREDICATE[since])
-    return " && ".join(parts) or 'kMDItemFSName == "*"'
-
-
-def is_dangerous(path: str) -> bool:
-    ext = os.path.splitext(path)[1].lower()
-    if ext in DANGEROUS_EXT:
-        return True
-    return not ext and os.path.isfile(path) and os.access(path, os.X_OK)
-
-
-def _filter_results(lines: List[str], home: str) -> List[str]:
-    """只留家目錄底下、不在 ~/Library、隱藏資料夾、node_modules 之類、套件（.app 等）內部的結果"""
-    home_real = os.path.realpath(home)
-    kept = []
-    for line in lines[:_MAX_SCAN]:
-        path = line.strip()
-        if not path.startswith(home + os.sep):
-            continue
-        parts = path[len(home) + 1:].split(os.sep)
-        if parts[0] == "Library" or any(p.startswith(".") or p in _EXCLUDE_DIRS for p in parts):
-            continue
-        if any(p.endswith(_BUNDLE_SUFFIXES) for p in parts[:-1]):
-            continue
-        real = os.path.realpath(path)
-        if real != home_real and not real.startswith(home_real + os.sep):
-            continue
-        kept.append(path)
-    return kept
-
-
 def _mtime(path: str) -> float:
     try:
         return os.stat(path).st_mtime
@@ -130,17 +75,17 @@ def _label(name: str, kinds: List[str], since: Optional[str]) -> str:
 
 
 def _act(path: str, action: str) -> Tuple[bool, str]:
-    """reveal＝在 Finder 中顯示；open＝開檔（可執行檔改成只顯示）。回傳 (成功?, 訊息)"""
-    name, where = os.path.basename(path), choices.short_dir(path)
-    if action == "open" and not is_dangerous(path):
-        ok, err = _run(["open", path], EXTERNAL_TIMEOUT_S)
+    """reveal＝在 Finder／檔案總管中顯示；open＝開檔（不能直接開的類型改成只顯示）。回傳 (成功?, 訊息)"""
+    name, where, words = os.path.basename(path), choices.short_dir(path), os_files.wording()
+    if action == "open" and os_files.can_open(path):
+        ok, err = os_files.open_file(path)
         return ok, f"✅ 已開啟：{name}（{where}）" if ok else f"❌ 開啟失敗：{name}（{err}）"
-    ok, err = _run(["open", "-R", path], EXTERNAL_TIMEOUT_S)
+    ok, err = os_files.reveal(path)
     if not ok:
-        return False, f"❌ 在 Finder 中顯示失敗：{name}（{err}）"
+        return False, f"❌ {words.reveal}失敗：{name}（{err}）"
     if action == "open":
-        return True, f"✅ 這是可執行檔，只在 Finder 中顯示：{name}（{where}）"
-    return True, f"✅ 已在 Finder 中顯示：{name}（{where}）"
+        return True, f"✅ {words.refused}：{name}（{where}）"
+    return True, f"✅ 已{words.reveal}：{name}（{where}）"
 
 
 def _close_previous(ctx: Optional[ExecContext]) -> None:
@@ -158,18 +103,18 @@ def find_file(name: str = "", kinds: Optional[List[str]] = None, since: Optional
     （可能是要查網路，例如『找 python 教學』）。搜尋本身失敗（逾時等）一律回報原因，不轉交"""
     kinds = kinds or []
     home = os.path.expanduser("~")
-    scope = _folder_path(location) if location else home
-    scope_label = _FOLDERS[location]["names"][0] if location else "家目錄，不含 ~/Library"
+    scope = _folder(location)[0] if location else home
+    scope_label = _FOLDERS[location]["names"][0] if location else os_files.wording().scope
     _close_previous(ctx)
     if not scope or not os.path.isdir(scope):
         return f"❌ 找不到資料夾：{location}"
     step = ctx.step if ctx is not None and ctx.step is not None else {}
     t = time.perf_counter()
-    ok, out = _run(["mdfind", "-onlyin", scope, build_predicate(name, kinds, since)], FILE_SEARCH_TIMEOUT_S)
+    found = os_files.find(scope, name, kinds, since)
     step["find_ms"] = (time.perf_counter() - t) * 1000
-    if not ok:
-        return f"❌ 檔案搜尋失敗（{out}）"
-    ranked = _rank(_filter_results(out.splitlines(), home), name, filename)
+    if found.error:
+        return f"❌ 檔案搜尋失敗（{found.error}）"
+    ranked = _rank(found.paths, name, filename)
     if filename:  # 說出完整檔名（含副檔名）而且剛好只有一個完全相同的，就不用選
         exact = [p for p in ranked if os.path.basename(p).lower() == filename.lower()]
         if len(exact) == 1:
@@ -182,12 +127,12 @@ def find_file(name: str = "", kinds: Optional[List[str]] = None, since: Optional
         ctx.escalate = {"label": label, "scope": scope_label}
         return f"🔎 本機沒有符合「{label}」的檔案（範圍：{scope_label}），交給 AI 判斷"
     if total == 1:
-        return _act(ranked[0], action)[1]
+        return _act(ranked[0], action if found.complete else "reveal")[1]  # 沒找完：可能還有別的同名檔，不直接開
     shown = ranked[:FIND_RESULTS_MAX]
     lst = choices.STORE.put(label, action, shown, total)
     step["choices"] = choices.STORE.payload(lst)
     how = "開啟" if action == "open" else "顯示"
-    summary = f"找到 {total} 筆「{label}」" + (f"，列出前 {len(shown)} 筆" if total > len(shown) else "")
+    summary = f"找到 {total} 筆「{label}」" + (f"，列出前 {len(shown)} 筆" if total > len(shown) else "") + ("" if found.complete else "，時間到了還沒找完")
     if ctx is not None:
         ctx.replies.append(f"{summary}。說「第二個」或點選清單即可{how}")
     lines = "\n".join(f"{i}. {os.path.basename(p)}（{choices.short_dir(p)}）" for i, p in enumerate(shown, 1))
@@ -234,10 +179,9 @@ def record_search(query: str, side: str, signal: str, ctx: Optional[ExecContext]
 
 
 def _local_hits(query: str) -> Tuple[bool, List[str]]:
-    """家目錄 mdfind（範圍、排除、排序同 find_file）→ (成功?, 排好的路徑)"""
-    home = os.path.expanduser("~")
-    ok, out = _run(["mdfind", "-onlyin", home, build_predicate(query)], FILE_SEARCH_TIMEOUT_S)
-    return (True, _rank(_filter_results(out.splitlines(), home), query, None)) if ok else (False, [])
+    """搜尋家目錄（範圍、排除、排序同 find_file）→ (成功?, 排好的路徑)"""
+    found = os_files.find(os.path.expanduser("~"), query, [], None)
+    return (False, []) if found.error else (True, _rank(found.paths, query, None))
 
 
 def _web_hits(query: str) -> Tuple[List[choices.WebItem], str]:
@@ -257,7 +201,7 @@ def _web_hits(query: str) -> Tuple[List[choices.WebItem], str]:
 def _open_web(item: choices.WebItem, ctx: Optional[ExecContext]) -> str:
     """網路項目：前景是瀏覽器就用它開，否則交給預設瀏覽器（U11）。結果文字不帶標題與網址（會寫進紀錄）"""
     browser = (ctx.last_browser or front_app(ctx, "browser")) if ctx is not None else None
-    ok, err = _run(["open", "-a", browser, item.url] if browser else ["open", item.url], EXTERNAL_TIMEOUT_S)
+    ok, err = apps.open_url(item.url, browser)
     res = "✅ 已用瀏覽器打開網路結果" if ok else f"❌ 開啟瀏覽器失敗（{err}）"
     if ctx is not None:
         mark_page(ctx, res)
@@ -265,7 +209,7 @@ def _open_web(item: choices.WebItem, ctx: Optional[ExecContext]) -> str:
 
 
 def federated_search(query: str, ctx: Optional[ExecContext] = None) -> str:
-    """沒說範圍的『找周杰倫』『搜尋履歷』：本機（mdfind）與網路（Brave；沒有金鑰就是一筆 Google 搜尋）並行，合併成一份清單（U1、U5、U6、U9）。
+    """沒說範圍的『找周杰倫』『搜尋履歷』：本機（os_files.find）與網路（Brave；沒有金鑰就是一筆 Google 搜尋）並行，合併成一份清單（U1、U5、U6、U9）。
     前景瀏覽器停在詞庫網站、或同句剛開了瀏覽器 → 照舊站內搜尋（context_search）。
     統計（search_prefs.lean）：U8 成立時只查偏好的那一邊，偏本機而且記錄的路徑還在 → 直接顯示那個路徑；清單依偏好決定先列哪一邊。
     只有一邊有結果而且只有 1 筆 → 直接執行；本機 1 筆而網路只剩 Google 搜尋（沒有金鑰或搜尋失敗）也直接顯示。各階段記在 ctx.step["federated"]（筆數、毫秒、lean；不記標題與網址）"""

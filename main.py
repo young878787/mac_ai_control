@@ -1,7 +1,7 @@
-"""語音助手啟動入口：啟動 LLM 與 STT 服務，收音 → 喚醒詞 → 執行指令。
+"""語音助手啟動入口：啟動 STT 服務，收音 → 喚醒詞 → 執行指令。
 
     python main.py                  啟動全部服務並開始收音（Ctrl+C 結束）
-    python main.py --no-stt         只啟動 LLM 服務（例如跑 pytest -m live），不收音
+    python main.py --no-stt         不啟動 STT、不收音（只看設定與雲端狀態）
     python main.py --text "打開小算盤"  直接送入文字指令後結束（不啟動任何服務、不檢查喚醒詞）
     python main.py --ui             同時顯示桌面角色（Electron）；此模式預設啟用喚醒詞
     python main.py --ui --character hiyori   換一個桌面角色（預設 rushia）
@@ -17,14 +17,14 @@ from typing import List, Optional
 import build_vocab
 from mac_ai import config
 from mac_ai.assistant import MusicMaintenance, run_voice_loop
-from mac_ai.router import LEXICON, process_choice, process_voice_command, task_runner, warmup_llm
+from mac_ai.router import LEXICON, process_choice, process_voice_command, task_runner
 from mac_ai.router.chat import emotion_va
 from mac_ai.router.state import music_prefs, prefs_db
 from mac_ai.router.intent import catalog
 from mac_ai.router.llm import cloud_client
 from mac_ai.router.text import pinyin
 from mac_ai.router.web import youtube_client
-from mac_ai.services import ServiceError, check_ui_ready, llm_service, stop_all, stt_service, ui_service, xasr_stt_service
+from mac_ai.services import ServiceError, check_ui_ready, stop_all, stt_service, ui_service, xasr_stt_service
 from mac_ai.stt.mic import MicSource
 from mac_ai.ui_bus import UiBus
 from mac_ai.wake import WakeGate
@@ -34,10 +34,10 @@ TEXT_DRAIN_S = 120.0  # --text 一次性模式等背景任務做完的上限；�
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Mac 語音助手：說喚醒詞加上指令即可控制電腦")
+    p = argparse.ArgumentParser(description="語音助手：說喚醒詞加上指令即可控制電腦")
     p.add_argument("--text", nargs="+", metavar="文字",
-                   help="直接送入文字指令後結束（不啟動任何服務、不檢查喚醒詞；LLM 需已在執行才會走 Slow Path）")
-    p.add_argument("--no-stt", action="store_true", help="只啟動 LLM 服務，不啟動 STT、不收音")
+                   help="直接送入文字指令後結束（不啟動任何服務、不檢查喚醒詞）")
+    p.add_argument("--no-stt", action="store_true", help="不啟動 STT、不收音（只看設定與雲端狀態）")
     p.add_argument("--stt-engine", choices=["macos", "xasr"], default=None,
                    help=f"語音辨識引擎（預設 {config.STT_ENGINE}）：macos＝macos-stt（只能在 macOS）；xasr＝X-ASR（sherpa-onnx，比較不準的備用引擎）")
     p.add_argument("--device", type=int, default=None, help="麥克風輸入裝置編號（預設系統預設麥克風）")
@@ -56,7 +56,8 @@ def report(icon: str, error: ServiceError, note: str = "") -> None:
 
 
 def wait_forever() -> None:
-    threading.Event().wait()
+    while not threading.Event().wait(1.0):  # Windows 上沒有逾時的 wait 收不到 Ctrl+C
+        pass
 
 
 def watch_ui(ui, stop: threading.Event) -> None:
@@ -109,14 +110,6 @@ def run(args: argparse.Namespace) -> int:
     stop = threading.Event()
     try:
         print("🚀 啟動服務中…")
-        llm = llm_service()
-        started.append(llm)
-        llm_ok = True
-        try:
-            llm.start()
-        except ServiceError as e:
-            report("⚠️", e, "（Fast Path 仍可使用）")
-            llm_ok = False
         stt = None
         if not args.no_stt:
             try:
@@ -126,29 +119,16 @@ def run(args: argparse.Namespace) -> int:
             except ServiceError as e:
                 report("❌", e)
                 return 1
-
-        if llm_ok:
-            try:
-                llm.wait_ready(config.LLM_START_TIMEOUT_S)
-                print("✅ LLM 就緒")
-            except ServiceError as e:
-                report("⚠️", e, "（Fast Path 仍可使用）")
-                llm_ok = False
-        if stt is not None:
             try:
                 stt.wait_ready(config.STT_START_TIMEOUT_S)
                 print("✅ STT 就緒")
             except ServiceError as e:
                 report("❌", e)
                 return 1
-        if llm_ok:
-            warm = warmup_llm()
-            if warm is not None:
-                print(f"✅ LLM 暖機完成：{warm:.2f}s")
         print(cloud_client.status_line())
 
         if stt is None:
-            print("（--no-stt）LLM 服務執行中，Ctrl+C 結束")
+            print("（--no-stt）沒有收音，Ctrl+C 結束")
             wait_forever()
             return 0
 
@@ -181,7 +161,8 @@ def run(args: argparse.Namespace) -> int:
         try:
             mic.start()
         except OSError as e:
-            print(f"❌ {e}（請確認終端機已授權麥克風）")
+            hint = "請到 設定 → 隱私權 → 麥克風，允許傳統型應用程式使用麥克風" if config.WINDOWS else "請確認終端機已授權麥克風"
+            print(f"❌ {e}（{hint}）")
             return 1
         if config.WAKE_WORD_ENABLED or args.ui:
             names = "、".join(LEXICON["wake_words"]["names"])
@@ -204,6 +185,16 @@ def run(args: argparse.Namespace) -> int:
             bus.stop()
 
 
+def enable_ansi() -> None:
+    """Windows 10 的主控台預設把清除整行、灰字的控制碼直接印出來，要自己打開；輸出不是主控台時不做事"""
+    import ctypes
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetStdHandle.restype = ctypes.c_void_p
+    handle, mode = ctypes.c_void_p(kernel32.GetStdHandle(-11)), ctypes.c_ulong()  # -11＝STD_OUTPUT_HANDLE
+    if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+        kernel32.SetConsoleMode(handle, mode.value | 4)  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
     if args.text:
@@ -221,6 +212,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             task_runner.stop()
         return 0
     previous = signal.signal(signal.SIGTERM, signal.default_int_handler)  # kill 也走 KeyboardInterrupt 的收尾流程
+    if hasattr(signal, "SIGBREAK"):  # Windows 的 Ctrl+Break 也走同一套收尾
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
     try:
         return run(args)
     except KeyboardInterrupt:  # Ctrl+C：服務已在 run() 的 finally 收掉
@@ -230,4 +223,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":  # 輸出導到檔案或管線時 Windows 預設 cp950，印 emoji 會直接出錯
+        for stream in (sys.stdout, sys.stderr):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        enable_ansi()
     sys.exit(main())

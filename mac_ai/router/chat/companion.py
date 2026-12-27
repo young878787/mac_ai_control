@@ -5,11 +5,9 @@ Chat 對話軌道（稍早的對話）→ 工具歷程軌道裡剛收工的背�
 import re
 from typing import Dict, List, Optional, Sequence, Tuple
 
-# 場景句（§6.4）。{} 由 scene_sentence 填：fact_part／done_part／fail_part 是可有可無的整段，fact、n、utterance、items 是必填
+# 場景句（§6.4）。{} 由 scene_sentence 填：done_part／fail_part 是可有可無的整段，fact、n、utterance、items 是必填
 SCENES: Dict[str, str] = {
     "reply": "使用者正在跟它搭話，輪到它接招。",
-    "reply_check": "使用者正在跟它搭話{fact_part}。背景的小幫手同時在看還有沒有要動手的地方，結果還沒回來，它頂多能說一聲正在幫忙看，絕不提前誇口已經辦妥。",
-    "opening": "它剛把這件事丟給背景的小幫手，結果還沒出來。它想讓對方知道自己接下了，至於會怎麼做、做不做得成，現在誰也不知道。",
     "status": "使用者在催背景那件事。它看得到的進度就是上面那些，有多少說多少。",
     "cancelled": "使用者喊停，背景那件事已經停手{done_part}。它可能有點不甘願，但還是應了。",
     "progress": "背景那件事卡了一下：{fact}。小幫手正在換方法，結果還沒個影，它忍不住想碎念一句。",
@@ -20,19 +18,15 @@ SCENES: Dict[str, str] = {
     "unmet": "它剛剛拍胸脯說要幫忙，結果小幫手發現「{utterance}」根本沒有能動手的地方。它得把話收回來，雖然很丟臉。",
     "merged": "背景好幾件事同時有消息：{items}。它只有一句話的空間全部交代完。",
 }
-FOREGROUND = frozenset({"reply", "reply_check", "opening", "status", "cancelled"})  # 有「使用者剛剛說」的場景
-CHAT_TRACK_SCENES = frozenset({"reply", "reply_check"})  # 只有這兩種寫進 Chat 對話軌道（旁白、開場、進度都不寫）
+FOREGROUND = frozenset({"reply", "status", "cancelled"})  # 有「使用者剛剛說」的場景
+CHAT_TRACK_SCENES = frozenset({"reply"})  # 只有這一種寫進 Chat 對話軌道（旁白、進度都不寫）
 CLOSING = "開口前它心裡清楚：沒看到的結果不能吹，而且只有一行、70 字以內的空間。"
-# 否定、敘述句（G1）：沒有執行任何操作。只陳述實際發生的事：「別讓電腦睡眠」這類其實在要求做事的句子，
-# 舊的「這句話裡沒有要它動手的事」是錯的事實，實測模型會順著答應（「好，我設定了」，計畫 2026-12-11-v1-live-fixes §2.2）
-G1_NOTE = "這句話它一個動作都沒做；就算聽起來像是要它動手，它這次也沒動，不能說成已經辦好或正在辦。"
 
 
 def scene_sentence(scene: str, fact: str = "", n: int = 0, utterance: str = "", items: str = "") -> str:
     fact, utterance, items = _safe(fact), _safe(utterance), _safe(items)
     return SCENES[scene].format(
         fact=fact, n=n, utterance=utterance, items=items,
-        fact_part=f"，這句裡有件事它已經辦妥：{fact}" if fact else "",
         done_part=f"，停手前做完的有：{fact}" if fact else "",
         fail_part=f"：{fact}" if fact else "")
 
@@ -112,7 +106,7 @@ def opener_sentence(replies: Sequence[str]) -> Optional[str]:
 
 # ---- 兩條軌道與看板 → 敘事句 ----
 def history_lines(chat_turns: Sequence[dict]) -> List[str]:
-    """Chat 對話軌道（舊→新）；不含旁白、開場、進度（那些本來就不寫進軌道）"""
+    """Chat 對話軌道（舊→新）；不含旁白、進度（那些本來就不寫進軌道）"""
     return [f"稍早，使用者說「{_safe(t['user_text'])}」，它回了「{_safe(t['chat_reply'])}」。" for t in chat_turns]
 
 
@@ -154,7 +148,7 @@ def build_user_message(scene: str, *, utterance: str = "", fact: str = "", n: in
                        mood: Optional[Dict[str, float]] = None, va: Optional[Tuple[float, float]] = None,
                        note: str = "", last_narration: str = "") -> str:
     """一則 Chat 的 user 訊息（一行一件事）。utterance：前景場景是使用者這句話；empty／unmet 是任務的原句。
-    note：程式已經在背景做了、或沒做的事（敘事句，例如 G1_NOTE）。last_narration：旁白場景附上這個任務上一則旁白"""
+    note：程式已經在背景做了的事（敘事句）。last_narration：旁白場景附上這個任務上一則旁白"""
     lines = history_lines(chat_turns) + fact_lines(actions) + board_lines(board)
     if scene in FOREGROUND and utterance:
         lines.append(f"使用者剛剛說：「{_safe(utterance)}」。")

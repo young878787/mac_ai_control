@@ -1,51 +1,51 @@
 id: prompt-prefix-immutable
 snapshots:
-  "SYSTEM_PROMPT += hint\n":
+  "AGENT_SYSTEM_PROMPT += hint\n":
     labels:
-    - source: SYSTEM_PROMPT += hint
+    - source: AGENT_SYSTEM_PROMPT += hint
       style: primary
       start: 0
-      end: 21
-    - source: SYSTEM_PROMPT
+      end: 27
+    - source: AGENT_SYSTEM_PROMPT
       style: secondary
       start: 0
-      end: 13
-  "SYSTEM_PROMPT = \"前景：{}\".format(front)\n":
+      end: 19
+  "AGENT_SYSTEM_PROMPT = f\"你是助手。前景：{front}\"\n":
     labels:
-    - source: SYSTEM_PROMPT = "前景：{}".format(front)
+    - source: AGENT_SYSTEM_PROMPT = f"你是助手。前景：{front}"
       style: primary
       start: 0
-      end: 43
-    - source: SYSTEM_PROMPT
+      end: 56
+    - source: AGENT_SYSTEM_PROMPT
       style: secondary
       start: 0
-      end: 13
-    - source: "\"前景：{}\".format"
-      style: secondary
-      start: 16
-      end: 36
-    - source: "\"前景：{}\".format(front)"
-      style: secondary
-      start: 16
-      end: 43
-  "SYSTEM_PROMPT = f\"你是助手。前景：{front}\"\n":
-    labels:
-    - source: SYSTEM_PROMPT = f"你是助手。前景：{front}"
-      style: primary
-      start: 0
-      end: 50
-    - source: SYSTEM_PROMPT
-      style: secondary
-      start: 0
-      end: 13
+      end: 19
     - source: "{front}"
       style: secondary
-      start: 42
-      end: 49
+      start: 48
+      end: 55
     - source: f"你是助手。前景：{front}"
       style: secondary
-      start: 16
-      end: 50
+      start: 22
+      end: 56
+  "CHAT_SYSTEM_PROMPT = \"前景：{}\".format(front)\n":
+    labels:
+    - source: CHAT_SYSTEM_PROMPT = "前景：{}".format(front)
+      style: primary
+      start: 0
+      end: 48
+    - source: CHAT_SYSTEM_PROMPT
+      style: secondary
+      start: 0
+      end: 18
+    - source: "\"前景：{}\".format"
+      style: secondary
+      start: 21
+      end: 41
+    - source: "\"前景：{}\".format(front)"
+      style: secondary
+      start: 21
+      end: 48
   "TOOLS_SCHEMA += [tool]\n":
     labels:
     - source: TOOLS_SCHEMA += [tool]
@@ -80,23 +80,75 @@ snapshots:
       style: secondary
       start: 0
       end: 42
-  "def warm():\n    global SYSTEM_PROMPT\n    SYSTEM_PROMPT = build()\n":
+  "WINDOWS_AGENT_SYSTEM_PROMPT = f\"替 Windows 規劃。前景：{front}\"\n":
     labels:
-    - source: SYSTEM_PROMPT = build()
+    - source: WINDOWS_AGENT_SYSTEM_PROMPT = f"替 Windows 規劃。前景：{front}"
       style: primary
-      start: 41
-      end: 64
-    - source: |-
-        def warm():
-            global SYSTEM_PROMPT
-            SYSTEM_PROMPT = build()
+      start: 0
+      end: 70
+    - source: WINDOWS_AGENT_SYSTEM_PROMPT
       style: secondary
       start: 0
-      end: 64
-    - source: SYSTEM_PROMPT
+      end: 27
+    - source: "{front}"
       style: secondary
-      start: 41
-      end: 54
+      start: 62
+      end: 69
+    - source: f"替 Windows 規劃。前景：{front}"
+      style: secondary
+      start: 30
+      end: 70
+  "WINDOWS_TOOLS_SCHEMA.append(new_tool)\n":
+    labels:
+    - source: WINDOWS_TOOLS_SCHEMA.append(new_tool)
+      style: primary
+      start: 0
+      end: 37
+    - source: WINDOWS_TOOLS_SCHEMA.append
+      style: secondary
+      start: 0
+      end: 27
+  "WINDOWS_TOOLS_SCHEMA[0][\"function\"][\"description\"] = desc\n":
+    labels:
+    - source: WINDOWS_TOOLS_SCHEMA[0]["function"]["description"] = desc
+      style: primary
+      start: 0
+      end: 57
+    - source: WINDOWS_TOOLS_SCHEMA
+      style: secondary
+      start: 0
+      end: 20
+    - source: WINDOWS_TOOLS_SCHEMA[0]["function"]["description"]
+      style: secondary
+      start: 0
+      end: 50
+  "cloud_client.AGENT_SYSTEM_PROMPT = patched\n":
+    labels:
+    - source: cloud_client.AGENT_SYSTEM_PROMPT = patched
+      style: primary
+      start: 0
+      end: 42
+    - source: cloud_client.AGENT_SYSTEM_PROMPT
+      style: secondary
+      start: 0
+      end: 32
+  "def warm():\n    global AGENT_SYSTEM_PROMPT\n    AGENT_SYSTEM_PROMPT = build()\n":
+    labels:
+    - source: AGENT_SYSTEM_PROMPT = build()
+      style: primary
+      start: 47
+      end: 76
+    - source: |-
+        def warm():
+            global AGENT_SYSTEM_PROMPT
+            AGENT_SYSTEM_PROMPT = build()
+      style: secondary
+      start: 0
+      end: 76
+    - source: AGENT_SYSTEM_PROMPT
+      style: secondary
+      start: 47
+      end: 66
   "del TOOLS_SCHEMA[3]\n":
     labels:
     - source: del TOOLS_SCHEMA[3]
@@ -107,16 +159,6 @@ snapshots:
       style: secondary
       start: 4
       end: 16
-  "slow_path.SYSTEM_PROMPT = patched\n":
-    labels:
-    - source: slow_path.SYSTEM_PROMPT = patched
-      style: primary
-      start: 0
-      end: 33
-    - source: slow_path.SYSTEM_PROMPT
-      style: secondary
-      start: 0
-      end: 23
   "tools.TOOLS_SCHEMA.extend(more)\n":
     labels:
     - source: tools.TOOLS_SCHEMA.extend(more)
@@ -127,3 +169,13 @@ snapshots:
       style: secondary
       start: 0
       end: 25
+  "windows_prompts.WINDOWS_CHAT_SYSTEM_PROMPT = patched\n":
+    labels:
+    - source: windows_prompts.WINDOWS_CHAT_SYSTEM_PROMPT = patched
+      style: primary
+      start: 0
+      end: 52
+    - source: windows_prompts.WINDOWS_CHAT_SYSTEM_PROMPT
+      style: secondary
+      start: 0
+      end: 42

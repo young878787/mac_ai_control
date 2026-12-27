@@ -176,7 +176,7 @@ def test_waits_for_background_database_before_first_run(tmp_path, worker):
     assert spy.maintained.wait(10) and spy.maintain_threads == [worker.thread]
 
 
-def test_run_voice_loop_gives_maintenance_the_worker_queue():
+def test_run_voice_loop_gives_maintenance_the_worker_queue(voice_vad):
     """run_voice_loop 把自己的佇列與 stop 交給 maintenance.start；排進去的 QueuedJob 在同一條 worker 上和語音指令依序執行"""
     server = FakeSttServer(events=[{"type": "final", "text": "打開小算盤"}])
     where, executed = [], []

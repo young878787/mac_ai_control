@@ -1,6 +1,10 @@
 """已安裝 App 清單（catalog）與檔案搜尋（mdfind 結果過濾、排序、安全規則）"""
 import json
+import os
 import subprocess
+import sys
+import threading
+import time
 
 import pytest
 
@@ -8,10 +12,11 @@ import mac_ai.router as r
 from mac_ai.router.local_tools import find_tools as la
 from mac_ai.router.state import choices
 from mac_ai.router.intent import catalog
+from mac_ai.router.macos import apps as mac_apps, files as mac_files
 from mac_ai.router.exec.exec_context import ExecContext
 from support.clock import Clock
 
-REAL_SCAN = catalog._scan_installed  # conftest 的 autouse fixture 會把它換成空清單，這裡要測真的解析邏輯
+DOCS = os.path.join("~", "docs")  # 顯示給使用者的資料夾，斜線依平台
 
 
 # ---------- A3：App 清單 ----------
@@ -32,8 +37,8 @@ def test_scan_installed_parses_mdfind_and_skips_nested_apps(monkeypatch):
         seen.append(cmd)
         return True, MDFIND_APPS
 
-    monkeypatch.setattr(catalog, "_run", fake_run)
-    index = REAL_SCAN()
+    monkeypatch.setattr(mac_apps, "_run", fake_run)
+    index = mac_apps.scan_installed()
     assert index == {"safari": "Safari", "calculator": "Calculator", "計算機": "Calculator", "photos": "Photos",
                      "照片": "Photos", "weirdapp": "Weird App"}  # 巢狀 Helper.app 不算；(null) 不當名稱；.dmg 不算
     (cmd,) = seen
@@ -41,9 +46,9 @@ def test_scan_installed_parses_mdfind_and_skips_nested_apps(monkeypatch):
     assert 'kMDItemContentType == "com.apple.application-bundle"' in cmd
 
 
-def test_scan_installed_returns_empty_when_mdfind_fails(monkeypatch):
-    monkeypatch.setattr(catalog, "_run", lambda cmd, timeout=None: (False, "boom"))
-    assert REAL_SCAN() == {}
+def test_scan_installed_returns_none_when_mdfind_fails(monkeypatch):
+    monkeypatch.setattr(mac_apps, "_run", lambda cmd, timeout=None: (False, "boom"))
+    assert mac_apps.scan_installed() is None
 
 
 def test_catalog_resolves_lexicon_first_then_installed():
@@ -54,24 +59,70 @@ def test_catalog_resolves_lexicon_first_then_installed():
     assert cat.resolve_app("photoshop") is None
 
 
-def test_catalog_rescans_at_most_once_per_interval():
+def test_catalog_rescans_at_most_once_per_interval_in_background():
     now = Clock(1000.0)
-    scans = []
+    scans, jobs = [], []
 
     def scan():
         scans.append(now.now)
         return {"xcode": "Xcode"} if len(scans) > 1 else {}
 
-    cat = catalog.Catalog(scan=scan, clock=now, refresh_s=60)
+    cat = catalog.Catalog(scan=scan, clock=now, refresh_s=60, start=jobs.append)
     assert cat.resolve_app("xcode") is None and len(scans) == 1  # 第一次用到才掃描
     cat.resolve_app("nothing"), cat.resolve_app("nothing")
     assert len(scans) == 1  # 查不到不會自己重掃（比對可能發生在收音執行緒）
     now.now += 59
     cat.refresh_if_stale()
-    assert len(scans) == 1
+    assert not jobs
     now.now += 2
-    cat.refresh_if_stale()  # 指令開始時才檢查；超過 60 秒就重掃，啟動後才安裝的 App 這時查得到
+    cat.refresh_if_stale()  # 指令開始時才檢查；超過 60 秒排一次背景更新，這一句不等
+    cat.refresh_if_stale()  # 更新中不重複排
+    assert len(jobs) == 1 and len(scans) == 1 and cat.resolve_app("xcode") is None  # 更新完成前沿用舊清單
+    jobs.pop()()
     assert len(scans) == 2 and cat.resolve_app("xcode") == ("Xcode", "exact", "")
+    now.now += 61
+    cat.refresh_if_stale()
+    assert len(jobs) == 1  # 更新完可以再排下一次
+
+
+@pytest.mark.parametrize("failure", [None, OSError("壞了")])
+def test_catalog_keeps_the_last_good_index_when_rescan_fails(failure):
+    now, results = Clock(0.0), [{"xcode": "Xcode"}]
+
+    def scan():
+        if results:
+            return results.pop()
+        if failure is not None:
+            raise failure
+        return None
+
+    cat = catalog.Catalog(scan=scan, clock=now, refresh_s=60, start=lambda job: job())
+    cat.installed()
+    now.now += 61
+    cat.refresh_if_stale()
+    assert cat.scans == 2 and cat.resolve_app("xcode") == ("Xcode", "exact", "")
+
+
+def test_stale_catalog_never_scans_on_the_command_thread():
+    """A5c：重掃很慢也不擋單句路由"""
+    now, release, scanned_in = Clock(0.0), threading.Event(), []
+
+    def scan():
+        scanned_in.append(threading.current_thread().name)
+        if len(scanned_in) > 1:
+            release.wait(5)
+        return {"xcode": "Xcode"}
+
+    cat = catalog.Catalog(scan=scan, clock=now, refresh_s=60)
+    cat.installed()
+    now.now += 61
+    t = time.perf_counter()
+    cat.refresh_if_stale()
+    assert cat.resolve_app("xcode") == ("Xcode", "exact", "") and time.perf_counter() - t < 1
+    release.set()
+    for t in [t for t in threading.enumerate() if t.name == "catalog-refresh"]:
+        t.join(5)
+    assert scanned_in == [threading.current_thread().name, "catalog-refresh"]
 
 
 def test_open_installed_app_by_display_name(sh, installed_apps):
@@ -94,22 +145,22 @@ def test_llm_app_name_is_normalized_to_installed_name(installed_apps):
 
 # ---------- A4：檔案搜尋 ----------
 def test_predicate_is_exact_and_escapes_user_text():
-    assert la.build_predicate("驗收報告") == 'kMDItemFSName == "*驗收報告*"cd'
-    assert la.build_predicate('a"b*c?d') == 'kMDItemFSName == "*a\\"bcd*"cd'  # " 跳脫、* ? 拿掉（不讓使用者字串變成萬用字元）
-    assert la.build_predicate("a\\b") == 'kMDItemFSName == "*a\\\\b*"cd'
-    assert la.build_predicate("python 教學") == 'kMDItemFSName == "*python*"cd && kMDItemFSName == "*教學*"cd'
-    assert la.build_predicate("驗收", ["pdf"], "yesterday") == (
+    assert mac_files.build_predicate("驗收報告") == 'kMDItemFSName == "*驗收報告*"cd'
+    assert mac_files.build_predicate('a"b*c?d') == 'kMDItemFSName == "*a\\"bcd*"cd'  # " 跳脫、* ? 拿掉（不讓使用者字串變成萬用字元）
+    assert mac_files.build_predicate("a\\b") == 'kMDItemFSName == "*a\\\\b*"cd'
+    assert mac_files.build_predicate("python 教學") == 'kMDItemFSName == "*python*"cd && kMDItemFSName == "*教學*"cd'
+    assert mac_files.build_predicate("驗收", ["pdf"], "yesterday") == (
         'kMDItemFSName == "*驗收*"cd && (kMDItemContentTypeTree == "com.adobe.pdf") && '
         'kMDItemFSContentChangeDate >= $time.today(-1) && kMDItemFSContentChangeDate < $time.today')
-    assert la.build_predicate("", ["image"]) == '(kMDItemContentTypeTree == "public.image")'
-    assert la.build_predicate("", [], "recent") == "kMDItemFSContentChangeDate >= $time.today(-7)"
-    assert la.build_predicate("") == 'kMDItemFSName == "*"'
-    assert "||" in la.build_predicate("", ["doc"])  # 一種類型有多個 UTI：OR
+    assert mac_files.build_predicate("", ["image"]) == '(kMDItemContentTypeTree == "public.image")'
+    assert mac_files.build_predicate("", [], "recent") == "kMDItemFSContentChangeDate >= $time.today(-7)"
+    assert mac_files.build_predicate("") == 'kMDItemFSName == "*"'
+    assert "||" in mac_files.build_predicate("", ["doc"])  # 一種類型有多個 UTI：OR
 
 
 def test_mdfind_is_called_as_list_with_onlyin_home(find_env):
     la.find_file(name="報告", ctx=ExecContext())
-    assert find_env.mdfinds() == [["mdfind", "-onlyin", str(find_env.home), la.build_predicate("報告")]]
+    assert find_env.mdfinds() == [["mdfind", "-onlyin", str(find_env.home), mac_files.build_predicate("報告")]]
 
 
 def test_location_narrows_the_search_folder(find_env):
@@ -140,7 +191,7 @@ def test_results_are_filtered(find_env, tmp_path):
     (outside / "a.txt").write_text("x")
     (find_env.home / "link").symlink_to(outside)
     bad.append(find_env.home / "link" / "a.txt")  # 家目錄底下的符號連結指到家目錄外
-    kept = la._filter_results([str(p) for p in [good, app_itself, *bad]], str(find_env.home))
+    kept = mac_files._filter_results([str(p) for p in [good, app_itself, *bad]], str(find_env.home))
     assert kept == [str(good), str(app_itself)]  # .app 本身可以被找到（只顯示），裡面的檔案不行
 
 
@@ -167,7 +218,7 @@ def test_single_result_is_revealed_not_opened(find_env):
     find_env.mdfind_paths = [path]
     out = la.find_file(name="驗收單一檔Z", ctx=ExecContext())
     assert find_env.opens() == [["open", "-R", str(path)]]
-    assert out == "✅ 已在 Finder 中顯示：驗收單一檔Z.pdf（~/docs）"
+    assert out == f"✅ 已在 Finder 中顯示：驗收單一檔Z.pdf（{DOCS}）"
 
 
 def test_single_result_with_open_opens_the_file(find_env):
@@ -193,7 +244,8 @@ def test_plain_file_without_extension_can_be_opened(find_env):
     path = find_env.touch("docs/README", mode=0o644)
     find_env.mdfind_paths = [path]
     la.find_file(name="README", action="open", ctx=ExecContext())
-    assert find_env.opens() == [["open", str(path)]]
+    unknown = sys.platform == "win32"  # Windows 沒有執行權限位元，分不出是不是執行檔：一律只顯示（Windows 計畫 W5）
+    assert find_env.opens() == [["open", "-R", str(path)] if unknown else ["open", str(path)]]
 
 
 def test_zero_results_with_local_evidence_says_not_on_this_mac(find_env):
@@ -231,11 +283,11 @@ def test_multiple_results_become_a_choice_list(find_env):
     ctx.step = {}
     out = la.find_file(name="驗收報告", ctx=ctx)
     assert find_env.opens() == []  # 多筆不執行任何動作
-    assert out.startswith("✅ 找到 3 筆「驗收報告」") and "1. 驗收報告A.pdf（~/docs）" in out and "3. 驗收報告C.pdf（~/docs）" in out
+    assert out.startswith("✅ 找到 3 筆「驗收報告」") and f"1. 驗收報告A.pdf（{DOCS}）" in out and f"3. 驗收報告C.pdf（{DOCS}）" in out
     payload = ctx.step["choices"]
     assert [i["name"] for i in payload["items"]] == ["驗收報告A.pdf", "驗收報告B.pdf", "驗收報告C.pdf"]
     assert payload["total"] == 3 and payload["default_action"] == "reveal" and payload["query"] == "驗收報告"
-    assert all(i["dir"] == "~/docs" and i["kind"] == "pdf" for i in payload["items"])
+    assert all(i["dir"] == DOCS and i["kind"] == "pdf" for i in payload["items"])
     assert str(find_env.home) not in json.dumps(payload, ensure_ascii=False)  # 完整路徑不送給 UI
     assert len(ctx.replies) == 1 and "找到 3 筆" in ctx.replies[0]
     assert choices.STORE.get().paths == [str(p) for p in paths]

@@ -2,11 +2,11 @@
 純邏輯、時鐘注入；Chat 呼叫（speak）與送出（send）都由上層注入（task_runner），這裡不 import 編排層、不起執行緒。
 - 當 Hook（優先序 90）收事件，tick() 由旁白執行緒定期呼叫。
 - 門檻：progress 要 salience ≥ 0.5、每個任務最多一則；slow 一則；終態一則（N9：每個任務的旁白 Chat ≤ 3）。
-- 節流：同一個任務兩則旁白（含前景開場，note_spoken）至少隔 NARRATE_TASK_GAP_S；progress、slow 要等，終態不等。
+- 節流：同一個任務兩則旁白（含前景的回話，note_spoken）至少隔 NARRATE_TASK_GAP_S；progress、slow 要等，終態不等。
 - 合併：同一次 tick 裡能講的、不同任務、事件時間相差 NARRATE_MERGE_S 內的合成一則（merged）。
 - 讓位：前景 Chat 持有 TalkerGate 時不講；progress 等超過 NARRATE_TTL_S 就丟掉，其他不過期。
-- 結果類：計畫裡有 read_screen／web_answer 的直接送工具結果、local_miss 直接送「找不到」，都不呼叫 Chat；
-  Chat 失敗（speak 回 None）時終態改送固定文字，保證結果一定會出現。"""
+- 結果類：最後一步是 read_screen／web_answer 的，工具結果當成事實交給 Chat 轉述（不跟別的任務合併）；local_miss 直接送「找不到」，不呼叫 Chat。
+  Chat 失敗（speak 回 None）時送工具結果的原文，其他終態改送固定文字，保證結果一定會出現。"""
 import threading
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
@@ -110,7 +110,7 @@ class Narrator:
         return None  # created、queued、planned、step、replanning：不講；cancelled：前景的 cancelled 場景講過了
 
     def note_spoken(self, task_id: int) -> None:
-        """前景開場（opening／reply_check）也算這個任務的一則旁白（節流用）"""
+        """前景 Chat 這一句的回話也算這個任務的一則旁白（節流用）"""
         with self._lock:
             self._said.setdefault(task_id, _Said()).last_t = self.clock()
 
@@ -147,24 +147,28 @@ class Narrator:
         return last is None or now - last >= self.gap_s
 
     def _batches(self, ready: List[Item]) -> List[List[Item]]:
-        """直接送的（工具結果、找不到）各自一則；其餘依事件時間，相差 merge_s 內、不同任務的合成一則"""
-        direct = [[i] for i in ready if self._direct(i) is not None]
-        rest = sorted((i for i in ready if self._direct(i) is None), key=lambda i: i.t)
+        """找不到、要轉述的工具結果各自一則；其餘依事件時間，相差 merge_s 內、不同任務的合成一則"""
+        def alone(i: Item) -> bool:
+            return self._direct(i) is not None or self._reply(i) is not None
+        rest = sorted((i for i in ready if not alone(i)), key=lambda i: i.t)
         out: List[List[Item]] = []
         for i in rest:
             if out and i.t - out[-1][0].t <= self.merge_s and i.task.id not in {x.task.id for x in out[-1]}:
                 out[-1].append(i)
             else:
                 out.append([i])
-        return direct + out
+        return [[i] for i in ready if alone(i)] + out
 
     @staticmethod
     def _direct(item: Item) -> Optional[str]:
-        if item.scene == "result" and item.task.extra.get("reply"):
-            return item.task.extra["reply"]  # read_screen／web_answer：結果本身就是回覆
         if item.scene == "empty" and item.task.extra.get("local_miss_reply"):
             return item.task.extra["local_miss_reply"]
         return None
+
+    @staticmethod
+    def _reply(item: Item) -> Optional[str]:
+        """任務最後一步是 read_screen／web_answer：工具結果的原文，交給 Chat 當事實轉述（ADR 0042）"""
+        return item.task.extra.get("reply") if item.scene == "result" else None
 
     def _narrate(self, batch: List[Item], now: float) -> int:
         tasks = [i.task for i in batch]
@@ -177,7 +181,7 @@ class Narrator:
         else:
             i = batch[0]
             scene = i.scene
-            kw = {"fact": i.fact, "n": int(now - i.task.created_t), "utterance": i.task.intent,
+            kw = {"fact": self._reply(i) or i.fact, "n": int(now - i.task.created_t), "utterance": i.task.intent,
                   "last_narration": i.task.last_narration}
         try:
             text = self.speak(scene, tasks, **kw)
@@ -193,10 +197,12 @@ class Narrator:
 
     @staticmethod
     def _fixed(batch: List[Item]) -> Optional[str]:
-        """Chat 失敗時：終態送固定文字（結果一定要出現）；進度、slow、沒有事實的 empty 不送"""
+        """Chat 失敗時：要轉述的工具結果送原文，其他終態送固定文字（結果一定要出現）；進度、slow、沒有事實的 empty 不送"""
         lines = []
         for i in batch:
-            if i.scene == "result":
+            if (reply := Narrator._reply(i)) is not None:
+                lines.append(reply)
+            elif i.scene == "result":
                 lines.append(f"{FIXED_OK}：{i.fact}" if i.fact else FIXED_OK)
             elif i.scene in ("failure", "unmet"):
                 lines.append(f"{FIXED_FAIL}：{i.fact or i.task.intent}")

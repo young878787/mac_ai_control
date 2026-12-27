@@ -5,7 +5,7 @@ import pytest
 import mac_ai.router as r
 from mac_ai import config
 from mac_ai.router.intent.fast_path import FastPathMatcher
-from support.fakes.llm import forbid_llm
+from support.fakes.cloud import forbid_cloud
 
 
 def _match(text):
@@ -53,7 +53,7 @@ def test_true_sleep_sentence_is_unchanged():
 
 
 def test_whole_route_keeps_the_mac_awake_without_any_model(monkeypatch, awake_spawns):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     out = r.process_voice_command("別讓電腦睡眠兩小時")
     (step,) = out["steps"]
     assert step["kind"] == "fast" and step["status"] == "ok" and [p.seconds for p in awake_spawns] == [7200]

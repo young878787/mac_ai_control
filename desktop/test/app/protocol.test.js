@@ -4,15 +4,16 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { appRoutes, resolveAppFile } from '../../main/app-protocol.js';
 
-const HERE = '/srv/desktop';
-const ROOTS = [['/renderer/', `${HERE}/renderer`], ['/vendor/', `${HERE}/vendor`], ['/model/', '/models/rushia']];
+const abs = (p) => path.resolve(p);   // Windows 的絕對路徑有磁碟代號與反斜線
+const HERE = abs('/srv/desktop'), MODEL = abs('/models/rushia');
+const ROOTS = [['/renderer/', `${HERE}/renderer`], ['/vendor/', `${HERE}/vendor`], ['/model/', MODEL]];
 const LIBS = { '/state.js': `${HERE}/state.js`, '/lib/pixi.min.js': `${HERE}/node_modules/pixi.js/dist/browser/pixi.min.js` };
 const r = (url) => resolveAppFile(url, ROOTS, LIBS);
 
 test('白名單內的檔案', () => {
-  assert.equal(r('app://ui/renderer/index.html'), `${HERE}/renderer/index.html`);
-  assert.equal(r('app://ui/vendor/live2dcubismcore.min.js'), `${HERE}/vendor/live2dcubismcore.min.js`);
-  assert.equal(r('app://ui/model/RushiaHD.4096/texture_00.png'), '/models/rushia/RushiaHD.4096/texture_00.png');
+  assert.equal(r('app://ui/renderer/index.html'), abs(`${HERE}/renderer/index.html`));
+  assert.equal(r('app://ui/vendor/live2dcubismcore.min.js'), abs(`${HERE}/vendor/live2dcubismcore.min.js`));
+  assert.equal(r('app://ui/model/RushiaHD.4096/texture_00.png'), abs('/models/rushia/RushiaHD.4096/texture_00.png'));
   assert.equal(r('app://ui/state.js'), LIBS['/state.js']);
   assert.equal(r('app://ui/lib/pixi.min.js'), LIBS['/lib/pixi.min.js']);
 });
@@ -29,9 +30,9 @@ test('路徑穿越：各種編碼都不能跳出根目錄', () => {
     'app://ui/renderer/a/../../main.js', 'app://ui/renderer/%252e%252e/main.js',
   ]) {
     const got = r(url);
-    assert.ok(got === null || got.startsWith(`${HERE}/renderer/`) || got.startsWith('/models/rushia/'), `${url} → ${got}`);
+    assert.ok(got === null || got.startsWith(abs(`${HERE}/renderer`) + path.sep) || got.startsWith(MODEL + path.sep), `${url} → ${got}`);
     if (got) {  // 即使回傳了路徑，也必須真的落在根目錄內（正規化之後沒有 .. 區段）
-      const root = got.startsWith(HERE) ? `${HERE}/renderer` : '/models/rushia';
+      const root = got.startsWith(HERE) ? abs(`${HERE}/renderer`) : MODEL;
       assert.ok(!path.relative(root, path.resolve(got)).split(path.sep).includes('..'), `${url} → ${got}`);
     }
   }
@@ -45,7 +46,7 @@ test('壞掉的 URL 與編碼', () => {
 });
 
 // ---- 真實的白名單設定（appRoutes）：畫面行程只能讀到該讀的 ----
-const real = appRoutes('/srv/desktop', '/models/rushia/Rushia.model3.json');
+const real = appRoutes(HERE, path.join(MODEL, 'Rushia.model3.json'));
 const rr = (url) => resolveAppFile(url, real.roots, real.libFiles);
 
 test('真實設定：畫面需要的檔案可以讀', () => {
@@ -61,7 +62,7 @@ test('真實設定：畫面需要的檔案可以讀', () => {
     ['app://ui/model/Rushia.model3.json', '/models/rushia/Rushia.model3.json'],
     ['app://ui/lib/pixi.min.js', '/srv/desktop/node_modules/pixi.js/dist/browser/pixi.min.js'],
     ['app://ui/lib/cubism4.min.js', '/srv/desktop/node_modules/pixi-live2d-display/dist/cubism4.min.js'],
-  ]) assert.equal(rr(url), file, url);
+  ]) assert.equal(rr(url), abs(file), url);
 });
 
 test('真實設定：main、preload、dev、node_modules 與其他單檔讀不到', () => {
@@ -74,6 +75,6 @@ test('真實設定：main、preload、dev、node_modules 與其他單檔讀不�
 });
 
 test('真實設定：沒指定模型時 /model/ 不指向任何真實目錄', () => {
-  const none = appRoutes('/srv/desktop', '');
-  assert.equal(resolveAppFile('app://ui/model/x.json', none.roots, none.libFiles), '/srv/desktop/no-model/x.json');
+  const none = appRoutes(HERE, '');
+  assert.equal(resolveAppFile('app://ui/model/x.json', none.roots, none.libFiles), abs('/srv/desktop/no-model/x.json'));
 });

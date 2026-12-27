@@ -2,16 +2,14 @@
 
     python scripts/ui/ui_perf.py [--seconds 60]
 
-CPU 用 `ps -o cputime` 每秒取樣一次（CPU 時間差 ÷ 牆鐘時間；macOS 的 %cpu 是整個生命週期平均，不能取樣），
+CPU 每秒取樣一次累計的 CPU 時間（時間差 ÷ 牆鐘時間；macOS 用 `ps -o cputime`，它的 %cpu 是整個生命週期平均，不能取樣；Windows 用 GetProcessTimes），
 取樣值是「單核 %」，報每個階段的平均與每秒峰值，並換算成整台電腦（÷ 核心數）；**CPU 的通過判定用整台電腦 %**。
 階段：潛伏停格 → 出場 60 fps（期間輪流觸發每一種演出）→ 反覆進退場 → 退場後停格、事件喚醒。
 通過標準見 docs/plans/completed/2026-11-20-humanize.md §7.2 R4（沿用 docs/plans/completed/2026-11-20-fullrig03-model.md §9.2 R4～R6）。"""
 import argparse
 import json
 import os
-import re
 import secrets
-import subprocess
 import sys
 import tempfile
 import threading
@@ -23,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from mac_ai import config  # noqa: E402
 from mac_ai.services import check_ui_ready, stop_all, ui_service  # noqa: E402
 from mac_ai.ui_bus import UiBus  # noqa: E402
+from desktop_os import electron_processes  # noqa: E402
 from ui_demo import FAIL_RESULT, OK_RESULT, REPLY_RESULT  # noqa: E402
 
 # CPU 是整台電腦 %（B5）：峰值 5.0＝8 核 M1 的單核 40%；潛伏停格 0.125＝單核 1%
@@ -32,26 +31,6 @@ SETTLE_MAX_S = 3.0          # 要和 desktop/renderer/role/app.js 的 SETTLE.max
 SLEEPY_S, RETREAT_S = 1.5, 0.8   # 要和 desktop/domain/character.js 的 SLEEPY_MS、RETREAT_MS 一致
 HEAD = (180, 182)           # 出場時頭部、身體的視窗座標（模型頂端 y＝560−420）
 BODY = (180, 380)
-
-
-def parse_cputime(text: str) -> float:
-    parts = [float(p) for p in text.split(":")]
-    seconds = 0.0
-    for p in parts:
-        seconds = seconds * 60 + p
-    return seconds
-
-
-def electron_processes():
-    """回傳 [(pid, rss_kb, cpu_seconds)]：命令列含 desktop 的 Electron.app 的全部程序（主程序與各 Helper）"""
-    out = subprocess.run(["ps", "-axo", "pid=,rss=,cputime=,command="], capture_output=True, text=True).stdout
-    rows = []
-    marker = str(config.UI_DIR / "node_modules" / "electron" / "dist" / "Electron.app")
-    for line in out.splitlines():
-        m = re.match(r"\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)", line)
-        if m and marker in m.group(4):
-            rows.append((int(m.group(1)), int(m.group(2)), parse_cputime(m.group(3))))
-    return rows
 
 
 class Sampler:
@@ -116,7 +95,7 @@ def main() -> int:
         while not path.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
         time.sleep(0.1)
-        return json.loads(path.read_text())["state"]
+        return json.loads(path.read_text(encoding="utf-8"))["state"]
 
     def cpu_line(label: str, s: Sampler) -> None:
         print(f"{label}：CPU 平均 {s.avg:.1f}%（整台 {s.avg / cores:.2f}%）｜每秒峰值 {s.peak:.1f}%（整台 {s.peak / cores:.2f}%）｜RSS {s.rss:.0f} MB")
@@ -207,4 +186,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows 導到檔案時預設不是 UTF-8
     sys.exit(main())

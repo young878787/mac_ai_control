@@ -1,4 +1,4 @@
-"""背景服務管理：啟動 mlx_vlm.server 與語音辨識 server（macos-stt 或 X-ASR）、等待就緒、結束時清理。"""
+"""背景服務管理：啟動語音辨識 server（macos-stt 或 X-ASR）、等待就緒、結束時清理。"""
 import http.client
 import json
 import os
@@ -16,17 +16,30 @@ from mac_ai.stt.latency_log import RUN_ID
 from mac_ai.stt.xasr_server import MODEL_FILES as XASR_MODEL_FILES
 
 
+_WINDOWS = sys.platform == "win32"
+# 結束服務時依序送出的訊號。Windows 沒有行程群組訊號與 SIGKILL：先送 CTRL_BREAK 讓子程序自己收，收不掉就 TerminateProcess（SIGTERM）
+_STOP_SIGNALS = ((signal.CTRL_BREAK_EVENT, signal.SIGTERM, signal.SIGTERM) if _WINDOWS
+                 else (signal.SIGINT, signal.SIGTERM, signal.SIGKILL))
+
+
+_PROBE_ATTEMPTS = 3  # 連線被重設時馬上再問：那個埠有人在聽，不是沒有服務（Windows 本機連線偶爾會這樣，實測 1,500 次 1 次）
+
+
 class ServiceError(Exception):
     """服務無法啟動或不可用"""
 
 
 def probe(url: str, timeout: float = 1.0) -> Optional[dict]:
     """GET url：連不上或狀態碼不是 200 回傳 None；200 回傳解析後的 JSON（不是 JSON 物件則回傳空 dict）"""
-    try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
-            body = resp.read()
-    except (OSError, http.client.HTTPException):
-        return None
+    for attempt in range(_PROBE_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as resp:
+                body = resp.read()
+            break
+        except (OSError, http.client.HTTPException) as e:
+            reset = isinstance(getattr(e, "reason", e), ConnectionResetError)  # urlopen 有時會包成 URLError
+            if not reset or attempt == _PROBE_ATTEMPTS - 1:
+                return None
     try:
         data = json.loads(body)
     except ValueError:
@@ -59,6 +72,7 @@ class Service:
                 self.proc = subprocess.Popen(
                     self.cmd, cwd=self.cwd, env=self.env, stdin=subprocess.DEVNULL,
                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if _WINDOWS else 0,  # Windows 版的 start_new_session
                 )
             except OSError as e:
                 raise ServiceError(f"{self.name} 無法啟動：{e}") from e
@@ -82,8 +96,11 @@ class Service:
 
     def send_signal(self, sig: int) -> None:
         try:
-            os.killpg(self.proc.pid, sig)
-        except (ProcessLookupError, PermissionError):
+            if _WINDOWS:
+                self.proc.send_signal(sig)
+            else:
+                os.killpg(self.proc.pid, sig)
+        except OSError:  # 程序已經不在、沒有權限；Windows 沒有主控台時送不了 CTRL_BREAK（下一輪直接結束程序）
             pass
 
     def _log_tail(self, lines: int = 10) -> str:
@@ -96,7 +113,7 @@ class Service:
 def stop_all(services: List[Service], sigint_grace: float = config.STOP_SIGINT_GRACE_S,
              sigterm_grace: float = config.STOP_SIGTERM_GRACE_S) -> None:
     """結束我們啟動的服務：SIGINT → 逾時 SIGTERM → 逾時 SIGKILL（各服務同時送、同時等）；沿用的服務不動"""
-    for sig, grace in ((signal.SIGINT, sigint_grace), (signal.SIGTERM, sigterm_grace), (signal.SIGKILL, 1.0)):
+    for sig, grace in zip(_STOP_SIGNALS, (sigint_grace, sigterm_grace, 1.0)):
         alive = [s for s in services if s.alive()]
         if not alive:
             break
@@ -110,20 +127,7 @@ def stop_all(services: List[Service], sigint_grace: float = config.STOP_SIGINT_G
             s.after_stop()
 
 
-# ---------- 實際的兩個服務 ----------
-def llm_service() -> Service:
-    return Service(
-        name="LLM（mlx_vlm.server）",
-        cmd=[sys.executable, "-m", "mlx_vlm.server", "--model", config.MODEL_ID,
-             "--host", config.MLX_VLM_HOST, "--port", str(config.MLX_VLM_PORT),
-             "--max-tokens", str(config.MLX_VLM_MAX_TOKENS)],
-        health_url=f"{config.MLX_VLM_URL}/health",
-        cwd=config.ROOT,
-        log_path=config.SERVICE_LOG_DIR / "mlx_vlm.log",
-        env={**os.environ, "APC_ENABLED": "1"},
-    )
-
-
+# ---------- 語音辨識服務 ----------
 def _stt_ready(health: dict) -> bool:
     auth = health.get("auth")
     if auth == "denied":
@@ -190,6 +194,7 @@ def xasr_stt_service() -> Service:
         cwd=config.ROOT,
         log_path=config.SERVICE_LOG_DIR / "stt.log",
         ready=_xasr_ready,
+        env={**os.environ, "PYTHONUTF8": "1"} if _WINDOWS else None,  # 輸出導到 log 檔時 Windows 預設 cp950
     )
 
 
@@ -207,7 +212,7 @@ def find_electron() -> Optional[Path]:
 def check_ui_ready(model: Optional[Path] = None) -> Optional[str]:
     """--ui 需要的檔案都在就回傳 None，否則回傳缺什麼與怎麼補；model 沒給就用 config.UI_MODEL_PATH"""
     if find_electron() is None:
-        return f"找不到 Electron，請先安裝：cd {config.UI_DIR} && npm install"
+        return f"找不到 Electron，請先安裝：在 {config.UI_DIR} 執行 npm install，還是沒有就再執行 node node_modules/electron/install.js"
     core = config.UI_DIR / "vendor" / "live2dcubismcore.min.js"
     if not core.is_file():
         return f"找不到 Live2D Cubism Core：{core}（到 Live2D 官網下載 Cubism SDK for Web，把 Core/live2dcubismcore.min.js 放到這裡）"

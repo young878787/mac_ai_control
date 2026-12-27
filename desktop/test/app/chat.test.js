@@ -117,8 +117,8 @@ test('hello（重新連線）清掉處理中與即時文字，紀錄保留', () 
 });
 
 // ---------- 主動展開 ----------
-test('result 帶 expand（screen／chat／complex）→ 主動開；沒有或不認得就不開', () => {
-  for (const reason of ['screen', 'chat', 'complex']) {
+test('result 帶 expand（chat／complex）→ 主動開；沒有或不認得就不開', () => {
+  for (const reason of ['chat', 'complex']) {
     const c = createChat();
     assert.deepEqual(c.handle(res({ expand: reason }), T0), [{ type: 'chat-open', auto: true }]);
     assert.equal(c.isOpen(), true);

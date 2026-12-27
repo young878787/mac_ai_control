@@ -343,15 +343,9 @@ def classify_query(s: str, catalog, *, raw: str = "", whole: str = "", candidate
 
 
 # ---- 前景 Chat＋背景 Agent（計畫 docs/plans/active/v1_0_chat_agent.md §2.1、§2.2）。純比對，「有沒有任務在跑」由 pipeline 判斷 ----
-# 動作詞：本機只選 chat_reply 時，句子有這些詞才同時啟動背景 Agent。不收單一個「開」「關」「查」（「開心」「沒關係」會誤中）
-_ACTION_CUE_RE = re.compile(_alt(QUERY_CUES["action_cue"]))
 _TASK_STATUS = frozenset(QUERY_CUES["task_status"])
 _TASK_CANCEL = frozenset(QUERY_CUES["task_cancel"])
 _TASK_TAIL_RE = re.compile(r"(?:啦|喔|哦|吧|啊|呀|耶|欸|囉|[\s，,。.！!？?～~])+$")
-
-
-def has_action_cue(text: str) -> bool:
-    return bool(_ACTION_CUE_RE.search(text))
 
 
 # 查與開（計畫 §3.2，使用者 2026-12-11 定，只用在 Agent）：句子明說要開（瀏覽器、網頁、給我看…，或打開、點開、開來看…）才開網頁，否則背景查

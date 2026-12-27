@@ -4,6 +4,7 @@ import { BrowserWindow, screen } from 'electron';
 import path from 'node:path';
 import { createChat } from '../../domain/chat-log.js';
 import { forwardConsole } from '../console.js';
+import { windowProfile } from '../platform.js';
 import { loadSettings, saveSettings } from '../settings.js';
 
 const CHAT_W = 420, CHAT_H = 600, CHAT_MIN_W = 320, CHAT_MIN_H = 400, CHAT_MAX = 1400, CHAT_GAP = 8, CHAT_MARGIN_BOTTOM = 16;
@@ -14,6 +15,7 @@ export function createChatWindow({ root, role }) {
   const chat = createChat();
   /** @type {BrowserWindow | null} */
   let win = null;
+  let dims = [CHAT_W, CHAT_H];   // 目前的大小；不從視窗讀回，Windows 的縮放比例不是整數時每讀寫一次就多 1 px
   let ready = false, shown = false, hideTimer = null;
   let sentRev = -1, sentPartial = null, lastOpen = null;
 
@@ -26,11 +28,11 @@ export function createChatWindow({ root, role }) {
   }
   /** 貼在角色視窗旁邊（左邊優先，放不下改右邊），下緣對齊工作區底部；回傳在哪一側（動畫從靠角色的那角長出來） */
   function place() {
-    const rb = role.win.getBounds(), wa = screen.getPrimaryDisplay().workArea, [w, h] = win.getSize();
+    const rb = role.win.getBounds(), wa = screen.getPrimaryDisplay().workArea, [w, h] = dims;
     let side = 'left', x = rb.x - w - CHAT_GAP;
     if (x < wa.x) { side = 'right'; x = rb.x + rb.width + CHAT_GAP; }
     x = Math.round(Math.min(wa.x + wa.width - w, Math.max(wa.x, x)));
-    win.setPosition(x, Math.round(Math.max(wa.y, wa.y + wa.height - h - CHAT_MARGIN_BOTTOM)));
+    win.setBounds({ x, y: Math.round(Math.max(wa.y, wa.y + wa.height - h - CHAT_MARGIN_BOTTOM)), width: w, height: h });
     return side;
   }
   /** 紀錄有變才重送整份（上限 200 筆）；只有即時文字變就只送它。聊天室隱藏時不送：它的 renderer 每收到一次就重畫（實測每則結果 20–40 ms CPU） */
@@ -81,15 +83,16 @@ export function createChatWindow({ root, role }) {
     get lastOpen() { return lastOpen; },
     alive,
     create() {
-      const [width, height] = size();
+      dims = size();
+      const [width, height] = dims;
       win = new BrowserWindow({
         width, height, minWidth: CHAT_MIN_W, minHeight: CHAT_MIN_H, show: false, transparent: true, frame: false, hasShadow: true, resizable: true,
-        fullscreenable: false, skipTaskbar: true, type: 'panel', backgroundColor: '#00000000',
+        fullscreenable: false, skipTaskbar: true, type: windowProfile().type, backgroundColor: '#00000000',
         webPreferences: { preload: path.join(root, 'preload', 'chat.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
       });
-      win.setAlwaysOnTop(true, 'floating');
+      win.setAlwaysOnTop(true, windowProfile().chatLevel);
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-      win.on('resized', () => { const [w, h] = win.getSize(); saveSettings({ chatSize: [w, h] }); });
+      win.on('resized', () => { dims = win.getSize(); saveSettings({ chatSize: dims }); });
       forwardConsole(win.webContents, 'chat');
       win.loadURL('app://ui/renderer/chat/chat.html');
     },

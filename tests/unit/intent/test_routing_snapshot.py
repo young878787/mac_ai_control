@@ -1,7 +1,7 @@
 """路由行為快照（查詢路由計畫 P0，docs/plans/completed/2026-11-23-query-routing.md §7.1 A1）。
 
 語料 tests/fixtures/routing/corpus.json 每句照 pipeline 的順序跑：正規化 → 切句 → 每個子句 match()；
-未命中的子句另記 match(candidates=True)（LLM 不可用時的補救候選）；整句記 intent_guard 與 answer_mode。
+未命中的子句另記 match(candidates=True)（沒有雲端時的補救候選）；整句記 answer_mode。
 結果和 snapshot.json 逐句比對。P1、P2 必須 0 差異；P3 起差異只能是使用者核准的句子。
 重產快照（只在行為改變已經確認後）：ROUTING_SNAPSHOT_UPDATE=1 pytest tests/unit/intent/test_routing_snapshot.py"""
 import json
@@ -10,14 +10,13 @@ from pathlib import Path
 
 from mac_ai.router.intent.fast_path import FastPathMatcher, answer_mode
 from mac_ai.router.text.normalize import normalize_utterance
-from mac_ai.router.slow_path import intent_guard
 
 DIR = Path(__file__).resolve().parents[2] / "fixtures" / "routing"
 CORPUS, SNAPSHOT = DIR / "corpus.json", DIR / "snapshot.json"
 
 
 def _sentences():
-    return [s for group in json.loads(CORPUS.read_text())["groups"].values() for s in group]
+    return [s for group in json.loads(CORPUS.read_text(encoding="utf-8"))["groups"].values() for s in group]
 
 
 def _fast(hit):
@@ -38,8 +37,7 @@ def _route(m: FastPathMatcher, text: str) -> dict:
         if hit is None:
             row["candidate"] = _fast(m.match(clause, candidates=True))
         clauses.append(row)
-    return {"normalized": normalized, "clauses": clauses, "guard": intent_guard(normalized),
-            "answer_mode": answer_mode(normalized)}
+    return {"normalized": normalized, "clauses": clauses, "answer_mode": answer_mode(normalized)}
 
 
 def _dump(row: dict, projects: Path) -> str:
@@ -58,8 +56,8 @@ def test_routing_snapshot(projects):
     now = {text: _dump(_route(m, text), projects) for text in _sentences()}
     if os.environ.get("ROUTING_SNAPSHOT_UPDATE") == "1":
         body = ",\n".join(f"{json.dumps(k, ensure_ascii=False)}: {v}" for k, v in now.items())
-        SNAPSHOT.write_text("{\n" + body + "\n}\n")
-    old = {k: json.dumps(v, ensure_ascii=False, sort_keys=True) for k, v in json.loads(SNAPSHOT.read_text()).items()}
+        SNAPSHOT.write_text("{\n" + body + "\n}\n", encoding="utf-8")
+    old = {k: json.dumps(v, ensure_ascii=False, sort_keys=True) for k, v in json.loads(SNAPSHOT.read_text(encoding="utf-8")).items()}
     missing = [t for t in now if t not in old]
     changed = [t for t in now if t in old and old[t] != now[t]]
     report = [f"「{t}」\n  舊：{old[t]}\n  新：{now[t]}" for t in changed[:20]]

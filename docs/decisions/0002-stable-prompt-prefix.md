@@ -1,6 +1,6 @@
 # 0002 本機 LLM 的提示詞前綴逐字穩定（prefix cache）
 
-- 狀態：採用
+- 狀態：採用（本機 LLM 已移除，被 [0042](0042-single-route-chat-agent.md) 修改：「前綴逐字穩定」改成適用雲端的 Chat、Agent 提示詞與 `TOOLS_SCHEMA`；暖機、`llm_client`、`APC_ENABLED` 不再存在；被 [0047](0047-windows-prompts-and-capture.md) 修改：每個平台一份，各自逐字穩定）
 - 日期：2026-11-14（commit `f70115c`）
 - 來源：AGENTS 原 §4.2～4.4；[前景視窗上下文](../plans/completed/2026-11-14-front-window-context.md)
 

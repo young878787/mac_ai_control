@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from mac_ai.config import KEEP_AWAKE_DEFAULT_MINUTES
 from mac_ai.router.intent import catalog as catalog_mod
-from mac_ai.router.macos import context
+from mac_ai.router.text import context
 from mac_ai.router.intent.action_plan import plan_actions
 from mac_ai.router.intent.domain import Intent, parse_find, resolve_intent, starts_with_find_verb
 from mac_ai.router.text.lexicon import (
@@ -82,30 +82,11 @@ def _narrative_exempt(s: str) -> bool:
     return starts_with_find_verb(s) and "了" not in s and all(m.group(0) == "昨天" for m in _NARR_RE.finditer(s))
 
 
-def _negated(s: str) -> bool:
-    return s in _NEG_WHOLE or (bool(_NEG_RE.search(s)) and bool(_NEG_RE.search(_PSEUDO_NEG_RE.sub("｜", s))))
-
-
 def negation_blocked(s: str) -> bool:
-    """安全守門（否定、敘述）：Fast Path、match_local、slow_path 的 intent_guard 與看畫面補救共用這一個判斷。s 是 canonicalize 過的子句"""
-    if s in _NEG_WHOLE or (_NEG_RE.search(s) and _NEG_RE.search(_PSEUDO_NEG_RE.sub("｜", s))):  # 與 _negated 相同；熱路徑不多一層呼叫
+    """安全守門（否定、敘述）：只擋 Fast Path 與看畫面補救（ADR 0042）：被擋的句子照樣走 slow 段，由 Chat 與 Agent 判斷。s 是 canonicalize 過的子句"""
+    if s in _NEG_WHOLE or (_NEG_RE.search(s) and _NEG_RE.search(_PSEUDO_NEG_RE.sub("｜", s))):
         return True
     return bool(_NARR_RE.search(s)) and not _narrative_exempt(s)
-
-
-# 用時間詞指稱對象的請求：『把剛剛關掉的 Safari 打開』『打開剛剛關掉的那個』。時間詞只在『…的』修飾的對象裡、沒有否定詞、
-# 句尾沒有『了』。守門照舊擋（不走 Fast、不給本機模型），slow_path 有雲端時交給背景 Agent（計畫 2026-12-12-negation-scope 改動 5）
-_REF_TIME_RE = re.compile(r"剛剛|剛才|之前|上次|昨天|前天")
-_REFERENCE_RE = re.compile(rf"^(?:幫我|請|麻煩)?\s*(?:把\s*(?P<a>.+?的.+?)\s*(?:{_VERB})|(?:{_VERB})\s*(?P<b>.+?的.+))$")
-
-
-def time_reference(s: str) -> bool:
-    m = _REFERENCE_RE.match(s)
-    if m is None or _negated(s) or s.endswith("了"):
-        return False
-    ref = m["a"] or m["b"]
-    rest = s.replace(ref, "｜", 1)
-    return bool(_REF_TIME_RE.search(ref[:ref.rindex("的")])) and not _NARR_RE.search(rest)
 
 
 # 否定範圍：『我不想再看了把 Safari 關掉』在『了』之後切開，前半句的否定不管到後半句的請求。只認『了＋請求詞』，
@@ -209,29 +190,7 @@ _GIVE = r"(?:給我)?"  # 『音量給我調到最大』
 _I = re.IGNORECASE
 
 
-_SNAP = r"(?:螢幕|畫面)?(?:截圖|截屏|截個圖|截張圖|截一張圖|截一下圖|擷取畫面|截取畫面|截(?:一下)?(?:這張|這個|目前的?|現在的?)(?:圖片|圖|畫面|螢幕))"
-_LOOK = r"(?:並且|並|然後|再|後)?(?:看看|看|說明|解讀|分析|辨識|辨認|描述|讀|念)?"
-_THING = r"(?:這張|這個|這幅|目前的?|現在的?)?(?:圖片|圖|畫面|螢幕|內容)"
-_WHAT = r"(?:上)?(?:在)?(?:說|寫|講|有|顯示|是)(?:了)?什麼"
-
-
 class FastPathMatcher:
-    # --- 讀畫面（含『什麼』問句，所以在問句守門之前判斷）---
-    _read_screen_re = (
-        re.compile(r"^(?:辨識|辨認|識別|解讀|分析|看看|看|讀|念|瞄)(?:一下)?(?:目前的?|現在的?|這個?)?(?:(?:頁面|網頁|畫面|頁|螢幕)(?:上)?(?:的)?(?:內容)?|內容)$"),
-        re.compile(r"^(?:這個?)?(?:頁面|網頁|畫面|頁)(?:上)?(?:在)?(?:寫|說|講|有|顯示)(?:了)?(?:什麼|啥)$"),
-        re.compile(r"^(?:螢幕|畫面|(?i:screen)\s*)上(?:寫|說|講|有|顯示)(?:了)?(?:什麼|啥)$"),
-        # 『看看畫面上寫什麼』『看一下這個網頁在寫什麼』：動詞＋頁面／畫面＋什麼問句
-        re.compile(r"^(?:看看|看一下|看|讀|念|辨識|解讀|瞄)(?:一下)?(?:目前的?|現在的?|這個?)?(?:頁面|網頁|畫面|螢幕|頁|(?i:screen))\s*(?:上)?(?:在)?(?:寫|說|講|有|顯示)(?:了)?(?:什麼|啥)$"),
-        # 『看一下這畫面是什麼』：『是什麼』一定要有看的動詞和『這個／目前的』（『網頁是什麼』『看看網頁是什麼』是在問網頁的定義）
-        re.compile(r"^(?:看看|看一下|看|讀|念|辨識|解讀|瞄)(?:一下)?(?:目前的?|現在的?|這個?)(?:頁面|網頁|畫面|螢幕|頁|(?i:screen))\s*是(?:在)?(?:寫|說|講|顯示)?(?:了)?(?:什麼|啥)$"),
-        # 截圖：『截圖』『截個圖看看』『截圖看這張圖片在說什麼』『截這張圖』
-        re.compile(rf"^{_SNAP}{_LOOK}(?:{_THING}(?:{_WHAT})?)?$"),
-        # 『看這張圖片』『這張圖在說什麼』
-        re.compile(rf"^(?:看看|看|讀|念|辨識|分析|解讀|說明)(?:一下)?(?:這張|這個|這幅)(?:圖片|圖)(?:{_WHAT})?$"),
-        re.compile(rf"^(?:這張|這個|這幅)(?:圖片|圖){_WHAT}$"),
-    )
-    # --- 其餘規則 ---
     _project_re = re.compile(rf"^(?:(?:用|使用|在)\s*(?P<ed>.+?)\s*)?(?:{_OPEN})(?:一下|個)?\s*(?P<proj>.+?)\s*(?:的)?(?:專案|項目|project)$", _I)
     _vol_level_re = re.compile(rf"^(?:把)?(?:系統)?(?:音量|聲音)\s*{_GIVE}\s*{_VOL_SET}\s*(?P<n>\d{{1,3}})\s*(?:%|趴|度)?$")
     _vol_word_re = re.compile(rf"^(?:把)?(?:系統)?(?:音量|聲音)\s*{_GIVE}\s*{_VOL_SET}\s*(?P<w>最大|最小|最高|最低|一半)$")
@@ -313,7 +272,7 @@ class FastPathMatcher:
     def match(self, clause: str, candidates: bool = False, whole: str = "", answer: bool = True) -> Optional[Match]:
         """以 Fast Path 比對單一子句；命中回傳「尚未執行」的 Match，未命中回傳 None。
         candidates=True 時，歧義（兩個 App 相似度太接近）的第 1 名也會回傳（信心 candidate），
-        供 LLM 不可用時補救；被安全守門擋下的句子永遠回傳 None。
+        供沒有雲端時補救（pipeline._no_cloud）；被安全守門擋下的句子永遠回傳 None。
         answer=False：不做直接回答的判斷（會變的事實、查／找＋問句），給沒有雲端時退回原本的路線用"""
         raw = clause.strip()
         if raw == "讓電腦睡眠":  # 睡眠誤觸成本高：只接受這個固定句，不做放寬
@@ -324,9 +283,6 @@ class FastPathMatcher:
             return neg
         if not s or negation_blocked(s):
             return None
-        for pattern in self._read_screen_re:
-            if pattern.match(s):
-                return Match([("read_screen", {})])
         if self._music_top_re.match(s):  # 『我最常聽什麼』含『什麼』：要在問句守門之前判斷，只收這幾句
             return Match([("music_top", {})])
         # 查詢分類：天氣問句（含『會下雨嗎』『幾度』）、開瀏覽器搜尋、句首是搜尋動詞。在問句守門之前：
@@ -359,21 +315,6 @@ class FastPathMatcher:
             if m:
                 return Match(actions(m, s))
         return None
-
-    def match_local(self, clause: str) -> Optional[Match]:
-        """給 LLM 導向用：只做『找／打開』的範圍判斷（守門規則與 Fast Path 相同）。
-        命中 App、專案、資料夾、檔案才回傳；網頁（維持 LLM 的搜尋）與不確定都回傳 None。
-        『搜尋／查』沒帶 App 或本機範圍詞時也不處理（決策：維持網頁搜尋）"""
-        s = canonicalize_clause(clause.strip())
-        if not s or negation_blocked(s) or _QUESTION_RE.search(s):
-            return None
-        req = parse_find(s)
-        if req is None or (req.verb_class == "search" and not req.scope & {"app", "local"}):
-            return None
-        intent = resolve_intent(req, self.catalog)
-        if intent is None or intent.domain == "web":
-            return None
-        return Match(plan_actions(intent), intent.confidence, intent.note, intent)
 
     def _intent_match(self, s: str, candidates: bool, verbs: Tuple[str, ...], domains: Tuple[str, ...] = ()) -> Optional[Match]:
         """範圍判斷（第一層）→ 對應表（第二層）。verbs＝只處理這幾類動詞；domains＝只接受這幾種範圍"""

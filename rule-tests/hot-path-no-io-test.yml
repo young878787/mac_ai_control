@@ -26,7 +26,7 @@ invalid:
   - |
     from http.client import HTTPSConnection
   - |
-    from mac_ai.router.llm.llm_client import _llm
+    from mac_ai.router.llm.cloud_client import chat
   - |
     from mac_ai.router.llm import cloud_client
   - |

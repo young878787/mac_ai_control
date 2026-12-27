@@ -95,23 +95,25 @@ def test_unreachable_server_keeps_retrying_and_stop_still_works(running):
     got = []
     stop, thread = running(SttClient(FakeAudio(), got.append, url=f"ws://127.0.0.1:{port}/stream",
                                      reconnect_min_s=0.05, reconnect_max_s=0.1))
-    assert wait_until(lambda: sum(e["type"] == "disconnected" for e in got) >= 3)
+    assert wait_until(lambda: sum(e["type"] == "disconnected" for e in got) >= 3, timeout=10)  # Windows 連沒開的埠約 2 秒才回報被拒絕（重送 SYN）
     t = time.monotonic()
     stop.set()
     thread.join(timeout=3)
     assert not thread.is_alive() and time.monotonic() - t < 1
 
 
-def test_backoff_doubles_up_to_max(running):
-    """連不上時等待時間 min → 2×min → … 不超過 max；用實際重試間隔檢查"""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+def test_backoff_doubles_up_to_max(running, monkeypatch):
+    """連不上時等待時間 min → 2×min → … 不超過 max；用實際重試間隔檢查。連線換成立刻被拒絕，間隔才只有等待時間（真的埠見上一個測試）"""
+    from mac_ai.stt import client
+
+    def refused(*a, **kw):
+        raise ConnectionRefusedError("refused")
+    monkeypatch.setattr(client, "connect", refused)
     stamps = []
-    running(SttClient(FakeAudio(), lambda e: stamps.append(time.monotonic()), url=f"ws://127.0.0.1:{port}/stream",
+    running(SttClient(FakeAudio(), lambda e: stamps.append(time.perf_counter()), url="ws://127.0.0.1:1/stream",
                       reconnect_min_s=0.1, reconnect_max_s=0.2))
     assert wait_until(lambda: len(stamps) >= 4)
-    gaps = [b - a for a, b in zip(stamps, stamps[1:])]
+    gaps = [b - a + 0.016 for a, b in zip(stamps, stamps[1:])]  # Windows 的等待以 15.6 ms 為一格，可能早一格醒
     assert gaps[0] >= 0.1 and gaps[1] >= 0.2 and max(gaps) < 0.5  # 第三次起固定 0.2，不再加倍
 
 

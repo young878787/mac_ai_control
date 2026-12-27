@@ -10,7 +10,7 @@ import { WIN_H, WIN_W } from './windows/role-window.js';
  *           cw: ReturnType<typeof import('./windows/chat-window.js').createChatWindow>,
  *           bus: { send(msg: any): boolean },
  *           telemetry: ReturnType<typeof import('./telemetry.js').createTelemetry>,
- *           state: { paused: boolean },
+ *           state: { paused: boolean, notice: object | null },
  *           modelPath: string }} deps
  */
 export function setupIpc({ role, cw, bus, telemetry, state, modelPath }) {
@@ -27,7 +27,11 @@ export function setupIpc({ role, cw, bus, telemetry, state, modelPath }) {
 
   // ---------- 角色視窗 ----------
   ipcMain.handle('config', () => ({ model: modelPath ? '/model/' + path.basename(modelPath) : '', winW: WIN_W, winH: WIN_H }));
-  ipcMain.on('ready', () => role.ready());
+  ipcMain.on('ready', () => {
+    role.ready();
+    if (state.notice && role.alive()) role.win.webContents.send('bus', state.notice);
+    state.notice = null;
+  });
   ipcMain.on('send', (_e, msg) => { submit(msg); });
   ipcMain.on('toggle-chat', () => cw.toggle());
   ipcMain.on('set-ignore', (_e, ignore) => role.setIgnore(ignore));

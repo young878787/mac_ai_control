@@ -9,8 +9,9 @@ import pytest
 
 from mac_ai import config
 from mac_ai.router.local_tools import music_tools
+from mac_ai.router.macos import media as mac_media
 from mac_ai.router.state import music_prefs
-from support.fakes.llm import forbid_llm
+from support.fakes.cloud import forbid_cloud
 from support.music import DAY, T0, Y_ID, Y_QUERY, Y_URL, _events, _rows, _step
 from support.music import mclock, tabs  # noqa: F401  fixture
 from support.fakes.youtube import load, set_real, video, web_response
@@ -18,7 +19,7 @@ from support.fakes.youtube import net  # noqa: F401  fixture
 
 
 def test_y_play_whole_route_writes_everything(net, tabs, music_db, mclock, monkeypatch):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     set_real(net, "qingtian")
     step = _step("我想聽晴天")
     assert step["logs"][0].startswith("✅ 播放：") and step["status"] == "ok"
@@ -149,7 +150,7 @@ def test_y13_chrome_is_used_when_safari_is_not_running(net, tabs, monkeypatch, m
 def test_y13_script_guards_zero_tab_ghost_windows():
     """P0-8：關窗後 windows 清單可能留 0 個分頁的幽靈視窗，URL of every tab 對它回空字串（不是 list）。腳本要先包成 list、略過空值。
     （腳本只能在真的 Safari 上執行；這裡只檢查防護寫法與 osacompile，實機行為見計畫 §9 P0-8）"""
-    sc = music_tools._SAFARI_MUSIC_TAB_SCRIPT
+    sc = mac_media._SAFARI_MUSIC_TAB_SCRIPT
     assert "if class of u is not list then set u to {u}" in sc and "if s is not missing value then" in sc
     assert sc.index("try") < sc.index('tell application "Safari"') < sc.index("set URL of tab j of window i")  # 整段搜尋包在 try 裡，錯誤時回 none
 
@@ -286,7 +287,7 @@ def test_y16_all_connects_and_writes_happen_on_the_calling_thread(net, tabs, mus
 
 # ---------- S6：常聽的歌 ----------
 def test_s6_empty_history_says_so_and_opens_nothing(net, tabs, music_db, mclock, monkeypatch):
-    forbid_llm(monkeypatch)
+    forbid_cloud(monkeypatch)
     step = _step("我想聽歌")
     assert step["logs"] == [music_prefs.NO_HISTORY_MESSAGE] and step["status"] == "exec_failed"
     assert net.calls == [] and tabs.of("open") == [] and tabs.of("osascript") == [] and _events(music_db) == []

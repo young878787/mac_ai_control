@@ -8,11 +8,11 @@ import time
 from typing import Callable, Dict, FrozenSet, Iterator, List, Optional
 
 from mac_ai import config
+from mac_ai.config import EXTERNAL_TIMEOUT_S
 from mac_ai.router import slow_path
 from mac_ai.router.background import agent, narrator, tasks
-from mac_ai.router.macos import context
-from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S, ExecContext
-from mac_ai.router.macos.proc import _run
+from mac_ai.router.exec.exec_context import ExecContext
+from mac_ai.router.osapi import front as os_front
 
 RESOURCES = ("apps", "browser", "screen", "system")
 SAFETY_PRIORITY, FRONT_PRIORITY, NARRATE_PRIORITY = 0, 1, 90
@@ -22,7 +22,7 @@ Emit = Callable[[dict], None]
 
 
 def _read_front_app() -> Optional[str]:
-    front = context.read_front(_run)
+    front = os_front.read_front()
     return front.app if front else None
 
 
@@ -106,7 +106,7 @@ class TaskRunner:
 
     # ---- 啟動 ----
     def launch(self, intent: str, origin: str = "agent", front_app: Optional[str] = None, **info) -> tasks.Task:
-        """建立任務並交給 AgentPool（立刻回來）。info：slow_path 的 agent_* 要的欄位（local_miss、front、done、blocked、targets、web、guard）；
+        """建立任務並交給 AgentPool（立刻回來）。info：slow_path 的 agent_* 要的欄位（local_miss、front、done、blocked、targets、web、said、front_reply）；
         front_app：啟動時的前景 App（front_action 的視窗漂移檢查）。滿了就排隊（queued 事件）"""
         self.tm.forget_done()  # 前面幾句的 attach_promise 都已經做完（command_worker 單執行緒）
         info.setdefault("web", True)
@@ -127,7 +127,7 @@ class TaskRunner:
     def _run_step(self, task: tasks.Task, name: str, args: dict):
         """任務自己的 ExecContext：每一步重設「這一步」的狀態（前景每步重讀，視窗漂移才看得到）"""
         ctx: ExecContext = task.extra["ctx"]
-        ctx.step, ctx.results, ctx.status, ctx.escalate, ctx.front_loaded = {"route": "cloud"}, [], None, None, False  # 雲端規劃的步驟（看畫面走雲端視覺）
+        ctx.step, ctx.results, ctx.status, ctx.escalate, ctx.front_loaded = {"route": "cloud"}, [], None, None, False
         return self._execute(ctx, name, args)
 
     def _start(self, task: tasks.Task) -> None:

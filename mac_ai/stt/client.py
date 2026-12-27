@@ -69,7 +69,7 @@ class SttClient:
             delay = min(delay * 2, self.reconnect_max_s)
 
     def _session(self, stop: threading.Event) -> None:
-        with connect(self.url, open_timeout=5) as ws:
+        with connect(self.url, open_timeout=5, close_timeout=config.STT_CLOSE_TIMEOUT_S) as ws:
             ws.send(json.dumps({
                 "type": "config", "lang": self.lang, "sample_rate": config.STT_SAMPLE_RATE,
                 "hints": self.hints, "multi_utterance": config.STT_MULTI_UTTERANCE,

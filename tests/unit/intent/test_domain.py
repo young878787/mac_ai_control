@@ -246,7 +246,7 @@ def test_domain_layer_has_no_execution_dependencies():
 def test_action_layer_does_not_read_the_utterance():
     """第二層只吃 Intent：本機工具（local_actions 與各 *_tools 模組）不 import 句子解析（parse_find、canonicalize_clause、FastPathMatcher）"""
     files = [ROUTER_DIR / "local_tools" / "local_actions.py", *sorted(ROUTER_DIR.rglob("*_tools.py"))]
-    assert len(files) >= 9
+    assert len(files) >= 8
     for path in files:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}

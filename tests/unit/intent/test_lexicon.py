@@ -95,7 +95,7 @@ def test_miss_call_is_observed_vscode_misheard():
 
 def test_checked_in_vocab_files_are_up_to_date(tmp_path):
     build_vocab.build(build_vocab.LEXICON, tmp_path)
-    for name in ("stt_hints.txt", "userdict.txt"):
+    for name in ("stt_hints.txt", "stt_hints_windows.txt", "userdict.txt"):
         assert (tmp_path / name).read_text(encoding="utf-8") == (ROOT / "vocab" / name).read_text(encoding="utf-8"), \
             f"vocab/{name} 過期，請執行 python build_vocab.py"
 
