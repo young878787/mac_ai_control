@@ -16,7 +16,7 @@ CORPUS, SNAPSHOT = DIR / "corpus.json", DIR / "snapshot.json"
 
 
 def _sentences():
-    return [s for group in json.loads(CORPUS.read_text())["groups"].values() for s in group]
+    return [s for group in json.loads(CORPUS.read_text(encoding="utf-8"))["groups"].values() for s in group]
 
 
 def _fast(hit):
@@ -56,8 +56,8 @@ def test_routing_snapshot(projects):
     now = {text: _dump(_route(m, text), projects) for text in _sentences()}
     if os.environ.get("ROUTING_SNAPSHOT_UPDATE") == "1":
         body = ",\n".join(f"{json.dumps(k, ensure_ascii=False)}: {v}" for k, v in now.items())
-        SNAPSHOT.write_text("{\n" + body + "\n}\n")
-    old = {k: json.dumps(v, ensure_ascii=False, sort_keys=True) for k, v in json.loads(SNAPSHOT.read_text()).items()}
+        SNAPSHOT.write_text("{\n" + body + "\n}\n", encoding="utf-8")
+    old = {k: json.dumps(v, ensure_ascii=False, sort_keys=True) for k, v in json.loads(SNAPSHOT.read_text(encoding="utf-8")).items()}
     missing = [t for t in now if t not in old]
     changed = [t for t in now if t in old and old[t] != now[t]]
     report = [f"「{t}」\n  舊：{old[t]}\n  新：{now[t]}" for t in changed[:20]]

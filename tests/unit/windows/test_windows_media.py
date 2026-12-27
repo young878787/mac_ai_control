@@ -84,6 +84,7 @@ class Desk:
         monkeypatch.setattr(front, "read_front", lambda: self.now)
         monkeypatch.setattr(os_front, "read_front", lambda: self.now)
         monkeypatch.setattr(apps, "_items", {n: apps.StartItem(n, n, exe[n]) for n in (CHROME, EDGE)})
+        monkeypatch.setitem(front._EXE_TO_APP, "msedge.exe", EDGE)  # macOS 載入的詞庫沒有 Edge
         monkeypatch.setattr(apps, "launch", self._launch)
         monkeypatch.setattr(uia, "_elevated", lambda pid: False)
         monkeypatch.setattr(uia, "_press", self._press)

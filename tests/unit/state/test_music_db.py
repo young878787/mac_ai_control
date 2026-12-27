@@ -51,7 +51,7 @@ def _fake_revisions(tmp_path: Path, **revs: str) -> Path:
     (loc / "versions").mkdir(parents=True, exist_ok=True)
     shutil.copy(REAL_ENV, loc / "env.py")
     for name, body in revs.items():
-        (loc / "versions" / f"{name}.py").write_text(body)
+        (loc / "versions" / f"{name}.py").write_text(body, encoding="utf-8")
     return loc
 
 
@@ -223,7 +223,7 @@ def test_d3_upgrade_backs_up_first_and_keeps_rows(tmp_path):
     path = tmp_path / "music.sqlite3"
     loc = _seed_v1_with_events(tmp_path, path, n=10)
     before = _dump(path)
-    (loc / "versions" / "r2.py").write_text(R2_OK)
+    (loc / "versions" / "r2.py").write_text(R2_OK, encoding="utf-8")
     r = db.ensure_schema(path, script_location=loc)
     bak = tmp_path / "music.sqlite3.bak-1"
     assert r.ok and r.backup == bak and bak.exists()
@@ -239,7 +239,7 @@ def test_d4_upgrade_failure_leaves_original_bytes_untouched(tmp_path, monkeypatc
     path = tmp_path / "music.sqlite3"
     loc = _seed_v1_with_events(tmp_path, path)
     original = path.read_bytes()
-    (loc / "versions" / "r2.py").write_text(R2_BOOM)
+    (loc / "versions" / "r2.py").write_text(R2_BOOM, encoding="utf-8")
     r = db.ensure_schema(path, script_location=loc)
     assert not r.ok and r.message.startswith("⚠️") and "boom" in r.message
     assert path.read_bytes() == original             # 位元組完全相同

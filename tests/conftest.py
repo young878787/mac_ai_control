@@ -64,6 +64,7 @@ def _macos_platform(request, monkeypatch):
 def windows(monkeypatch):
     """osapi 改用 Windows 的實作（系統 API 仍被 _guard_real_os 擋下，要自己換成假的）"""
     monkeypatch.setattr(config, "WINDOWS", True)
+    monkeypatch.setitem(lexicon.APP_KIND, "Microsoft Edge", "browser")  # 詞庫在載入時就依平台挑 App，macOS 上沒有 Edge
 
 
 @pytest.fixture(autouse=True)

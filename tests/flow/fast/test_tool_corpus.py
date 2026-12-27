@@ -83,6 +83,7 @@ def test_windows_corpus_only_changes_platform_words():
 def _bench(monkeypatch, name):
     monkeypatch.syspath_prepend(str(config.ROOT / "bench"))
     monkeypatch.setattr("sys.argv", ["bench"])
+    monkeypatch.setattr(config, "CLOUD_NO_CACHE", config.CLOUD_NO_CACHE)  # 量測腳本會直接打開它，測試結束要還原
     return importlib.import_module(name)
 
 

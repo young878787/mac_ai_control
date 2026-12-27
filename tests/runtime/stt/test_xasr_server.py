@@ -441,6 +441,7 @@ def test_unknown_http_path_is_404(serve):
     running = serve()
     with pytest.raises(urllib.error.HTTPError) as info:
         running.health("/nope")
+    info.value.close()  # 不關的話連線留著，收尾時伺服器會一直等它
     assert info.value.code == 404
 
 

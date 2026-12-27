@@ -28,7 +28,7 @@ python scripts/ui/ui_demo.py [--hold|--choices-test|--chat-test [N]]   # 不用�
 python scripts/ui/ui_motion.py [--skip-idle|--skip-listen]   # 桌面角色動作軌跡指標（擬人化 R2 閒置 10 分鐘／R3 聆聽 10 輪；量測期間不要動滑鼠）
 ```
 
-基線：`pytest` 必須 **0 failed**（測試數會隨功能增加，不要硬記數字；最近一次實測 2026-12-13：4170 passed、6 skipped、138 deselected，約 42 秒）；`node --test` 0 fail（同日 348 pass）。已知問題：`tests/runtime/stt/test_xasr_server.py::test_unknown_http_path_is_404` 的 teardown 逾時 1 error，2026-11-25 起出現，2026-11-27 在改動前的程式上也每次重現，與當次改動無關；出現時把改動前後各跑一次這個檔確認。歷次數字看 git 歷史。新增行為要新增測試。 CI（[0049](../decisions/0049-ci-offline-pytest.md)）在 Windows 與 macOS 也跑離線 `pytest`，沒有模型檔的項目會略過。
+基線：`pytest` 必須 **0 failed**（測試數會隨功能增加，不要硬記數字；最近一次實測 2026-12-13：4170 passed、6 skipped、138 deselected，約 42 秒）；`node --test` 0 fail（同日 348 pass）。已知問題：`tests/runtime/stt/test_xasr_server.py::test_unknown_http_path_is_404` 的 teardown 逾時 1 error，2026-11-25 起出現，2026-11-27 在改動前的程式上也每次重現；2026-12-27 判斷是測試沒有關閉收到的回應，伺服器收尾時一直等那條連線，已改成讀完就關閉。測試可能互相影響，commit 前要跑單一次的完整 `pytest`，不能只分組跑。歷次數字看 git 歷史。新增行為要新增測試。 CI（[0049](../decisions/0049-ci-offline-pytest.md)）在 Windows 與 macOS 也跑離線 `pytest`，沒有模型檔的項目會略過。
 
 Windows 的 `python` 是 `.venv\Scripts\python.exe`，安裝見 README「Windows」。Windows 功能的驗收在 dry-run 或看不見的獨立桌面裡跑，不在使用者正在用的畫面上開關 App、送鍵或播放音樂。
 

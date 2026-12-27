@@ -74,12 +74,13 @@ def py_service(tmp_path, script, port=None, **kw) -> Service:
 
 
 SERVE_HEALTH = """
-    import json, sys
+    import json, socket, sys
     from http.server import BaseHTTPRequestHandler, HTTPServer
     class H(BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(HEALTH).encode())
         def log_message(self, *a): pass
+    socket.getfqdn = lambda host: host  # HTTPServer 啟動時會反查主機名稱，在 macOS 上可能要等很久
     HTTPServer(("127.0.0.1", {port}), H).serve_forever()
 """
 

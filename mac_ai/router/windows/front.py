@@ -3,7 +3,7 @@
 import contextlib
 import ctypes
 import functools
-import os
+import ntpath
 import sys
 import time
 from ctypes import wintypes
@@ -146,7 +146,7 @@ def window(hwnd: int) -> Optional[Window]:
     if not pid:
         return None
     exe = exe_path(pid)
-    if os.path.basename(exe).lower() == _STORE_HOST:
+    if ntpath.basename(exe).lower() == _STORE_HOST:
         pid = _core_pid(hwnd, pid)
         exe = exe_path(pid)
     return Window(hwnd, pid, exe, _text(_user32().GetClassNameW, hwnd), _text(_user32().GetWindowTextW, hwnd))
@@ -226,19 +226,20 @@ def request_close(hwnd: int) -> str:
 def learn_names(names: Dict[str, str]) -> None:
     """登記開始功能表的名稱（執行檔 → 標準名稱），整份換掉"""
     global _start_exes
-    _start_exes = {os.path.normcase(exe): name for exe, name in names.items()}
+    _start_exes = {ntpath.normcase(exe): name for exe, name in names.items()}
 
 
 def app_name(exe: str) -> str:
     """執行檔 → 標準名稱：詞庫的 windows.exe → 開始功能表的名稱（掃過才有）→ 執行檔名"""
-    base = os.path.basename(exe)
-    return _EXE_TO_APP.get(base.lower()) or _start_exes.get(os.path.normcase(exe)) or os.path.splitext(base)[0]
+    base = ntpath.basename(exe)  # 執行檔一律是 Windows 路徑，離線測試也在 macOS 上跑，不用 os.path
+    return _EXE_TO_APP.get(base.lower()) or _start_exes.get(ntpath.normcase(exe)) or ntpath.splitext(base)[0]
 
 
 def _is_own(exe: str) -> bool:
     """本專案目錄底下的程式（桌面角色的 Electron）"""
     try:
-        return os.path.commonpath([os.path.abspath(exe).lower(), str(ROOT).lower()]) == str(ROOT).lower()
+        root, path = (ntpath.normcase(ntpath.abspath(p)) for p in (ROOT, exe))
+        return ntpath.commonpath([path, root]) == root
     except ValueError:  # 不同磁碟
         return False
 
