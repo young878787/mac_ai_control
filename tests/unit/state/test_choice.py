@@ -7,6 +7,7 @@ import mac_ai.router as r
 from mac_ai.router.local_tools import find_tools as la
 from mac_ai.router.state import choices
 from mac_ai.router.exec.exec_context import ExecContext
+from mac_ai.router.macos import files as mac_files
 
 
 @pytest.fixture
@@ -105,7 +106,7 @@ def test_successful_pick_clears_the_list(clock, three):
 
 def test_failed_pick_keeps_the_list_so_user_can_retry(clock, three, monkeypatch):
     put(three)
-    monkeypatch.setattr(la, "_run", lambda cmd, timeout=None: (False, "boom"))
+    monkeypatch.setattr(mac_files, "_run", lambda cmd, timeout=None: (False, "boom"))
     assert la.pick_choice(1).startswith("❌")
     assert choices.STORE.get() is not None
 

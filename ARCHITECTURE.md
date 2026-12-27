@@ -42,7 +42,7 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 | `mac_ai/router/slow_path.py` | Fast Path 沒命中的段（[0042](docs/decisions/0042-single-route-chat-agent.md)）：`execute_slow_path`（前景 Chat 回話一次、不帶工具 → `runner.launch` 把原句與回話交給背景 Agent；同一句 Fast Path 用過的工具封鎖 `fastpath_tools`；Chat 失敗回 `NO_CLOUD_REPLY`、任務照樣啟動）、前景 Chat `chat_lane`（`claims_done` 擋完成宣稱、`promised_tools` 擋對不上的承諾）、背景 Agent 的規劃／驗證／補救／執行／旁白實作（`agent_plan`、`agent_preflight`、`agent_fallback`、`agent_execute`、`narration_text`）、共用驗證 `validate_calls`、對象守門 `target_error` |
 | **`router/local_tools/`：本機工具**（LLM 的 `TOOLS_SCHEMA` 看不到）與登錄 | |
 | `mac_ai/router/local_tools/local_actions.py` | 第二層的入口：載入時把下面各功能模組的本機工具登錄進 `actions.LOCAL_TOOLS`（LLM 看不到；含 `system_tools.volume_step`、`system_tools.keep_awake`）；`pipeline`、`slow_path` 在頂層 import 它 |
-| `mac_ai/router/local_tools/find_tools.py` | 找東西：開資料夾、檔案搜尋 `find_file`（`mdfind`、範圍與危險檔規則）、選擇清單 `pick_choice`、聯合搜尋 `federated_search`（mdfind 與 Brave 並行、合併清單、讀寫常搜名詞統計）與 `record_explicit_search` |
+| `mac_ai/router/local_tools/find_tools.py` | 找東西：開資料夾、檔案搜尋 `find_file`（排序、清單；搜尋與開檔規則在 `osapi.files`）、選擇清單 `pick_choice`、聯合搜尋 `federated_search`（mdfind 與 Brave 並行、合併清單、讀寫常搜名詞統計）與 `record_explicit_search` |
 | `mac_ai/router/local_tools/front_tools.py` | 前景視窗的工具：站內搜尋 `context_search`、常用功能 `front_action`（詞庫 `app_shortcuts`）；播放控制在前景不支援時交給 `music_tools` 控制背景音樂，成功後寫控制事件 |
 | `mac_ai/router/local_tools/music_tools.py` | 音樂：點歌 `play_media`、開啟 YouTube 合輯分頁（`open_music_video` → `osapi.media`）、背景音樂控制（`_background_control`）、控制事件（`_record_control`）、`music_replace`、`music_feedback`、`music_top` |
 | `mac_ai/router/local_tools/answer_tools.py` | 直接回答：天氣 `get_weather`（記縣市、預設依序是居住地→常問縣市→冷啟動、冷啟動時登記待答、呼叫 `weather_client`、結果放 `ctx.replies`）與 `remember_home`（背景記下居住地，接著只聊天）、長尾回答 `web_answer`（搜尋→雲端摘要→退回開搜尋頁；沒有搜尋金鑰時開搜尋頁；沒有雲端時照沒有這個功能的路線）與 `open_source`、`today_taipei` |
@@ -90,16 +90,16 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 | `mac_ai/router/macos/audio.py`、`display.py`、`power.py` | 音量、亮度、深色模式、鎖定用 AppleScript；睡眠用 `pmset`；防止睡眠用 `caffeinate` |
 | `mac_ai/router/macos/media.py` | 音樂：一支 osascript 找含 `list=RD` 的分頁並改網址（沒有才 `open -a` 開新分頁）、Safari 背景音樂的按鈕與媒體鍵、讀分頁網址 |
 | `mac_ai/router/macos/uia.py` | 瀏覽器分頁；常用功能依詞庫綁定選做法（視窗、選單、按鈕、App 指令，最後才送按鍵），底層是 `native.py` |
-| `mac_ai/router/macos/files.py` | 系統資料夾：`open` |
+| `mac_ai/router/macos/files.py` | 系統資料夾；檔案搜尋（`mdfind`、範圍過濾）；在 Finder 中顯示與開檔（危險檔不開） |
 | `mac_ai/router/macos/base/proc.py` | 外部指令的共用呼叫 `_run`（逾時、結束碼、錯誤訊息）；只依賴標準庫 |
 | **`router/windows/`：Windows 底層**（ctypes、comtypes、winrt，不走 PowerShell） | |
-| `mac_ai/router/windows/front.py` | 前景視窗、視窗列舉、執行檔 → 標準名稱、COM 初始化；桌面、工作列與本專案自己的視窗當成沒有前景。瀏覽器 host 還沒實作（回空字串） |
+| `mac_ai/router/windows/front.py` | 前景視窗、視窗列舉、執行檔 → 標準名稱、COM 初始化；桌面、工作列與本專案自己的視窗當成沒有前景。瀏覽器 host 用 UI Automation 讀網址列 |
 | `mac_ai/router/windows/apps.py` | 開始功能表（`shell:AppsFolder`）的 App：名稱、AUMID、執行檔（AUMID 只留在這一層）。開 App：已開著就切到最前面，否則用 AUMID 啟動；關 App：對每個視窗送 `WM_CLOSE`，不結束程序，視窗還在或程式留在背景都如實回報 |
 | `mac_ai/router/windows/audio.py` | 預設輸出裝置的音量與靜音（Core Audio），設定後讀回確認 |
 | `mac_ai/router/windows/display.py` | 亮度（內建螢幕走 WMI、外接走 DDC/CI，全部螢幕一起調）、深色模式（寫使用者主題設定並廣播），設定後讀回確認 |
 | `mac_ai/router/windows/media.py` | 音樂：系統播放控制 GSMTC（分別送播放、暫停，來源不明不動作）、先暫停再開播放頁、讀歌名與歌手（[0045](docs/decisions/0045-windows-browser-and-music.md)） |
 | `mac_ai/router/windows/uia.py` | 瀏覽器分頁與常用功能：關閉、最小化對視窗編號下指令；快捷鍵用 `SendInput`，只送白名單裡的鍵，送前確認前景、權限、修飾鍵與輸入法（[0044](docs/decisions/0044-windows-front-action.md)） |
-| `mac_ai/router/windows/files.py` | 系統資料夾用 `SHGetKnownFolderPath` 查實際位置（可能被搬到 OneDrive），移到家目錄外就不開；「應用程式」開 `shell:AppsFolder` |
+| `mac_ai/router/windows/files.py` | 系統資料夾用 `SHGetKnownFolderPath` 查實際位置（可能被搬到 OneDrive），移到家目錄外就不開；「應用程式」開 `shell:AppsFolder`。檔案搜尋先問 Windows Search 再掃描不在索引內的資料夾，只開白名單類型（[0046](docs/decisions/0046-windows-file-search.md)） |
 | `mac_ai/router/windows/power.py` | 睡眠、鎖定；防止睡眠由專屬執行緒持有 `SetThreadExecutionState` |
 | **`router/text/`：文字處理**（熱路徑會載入） | |
 | `mac_ai/router/text/lexicon.py` | 詞庫 `LEXICON`（讀 `vocab/lexicon.json`）與名稱解析：`resolve_app`、`resolve_project`（拉丁字母名稱的模糊比對與歧義判斷）、給模型的名稱對照 `build_hint_lines` |

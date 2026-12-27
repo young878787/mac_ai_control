@@ -18,6 +18,22 @@ class FrontContext:
 
 
 @dataclass(frozen=True)
+class FoundFiles:
+    """檔案搜尋的結果（osapi.files.find）"""
+    paths: List[str]  # 還沒排序的完整路徑
+    error: str = ""  # 搜尋本身失敗的原因
+    complete: bool = True  # False＝時間到了沒找完
+
+
+@dataclass(frozen=True)
+class FileWords:
+    """檔案工具對使用者說的話裡，各平台不同的部分"""
+    reveal: str
+    refused: str
+    scope: str
+
+
+@dataclass(frozen=True)
 class NowPlaying:
     """正在播放的歌：macOS 讀得到分頁網址，Windows 只讀得到歌名與歌手"""
     current: str = ""  # 最近使用的視窗目前分頁的網址

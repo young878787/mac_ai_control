@@ -12,7 +12,7 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0002](0002-stable-prompt-prefix.md) | 本機 LLM 的提示詞前綴逐字穩定（prefix cache） | 採用 | 路由 | 0042 | `rule:prompt-prefix-immutable`、`rule:urlopen-only-in-clients`、`test:tests/unit/llm/test_tools.py` |
 | [0003](0003-client-endpoint-detection.md) | 端點偵測在本端做（Silero VAD＋句子完整度） | 採用 | 語音 | 0035 | `test:tests/unit/stt/test_completeness.py`、`test:tests/unit/stt/test_endpoint.py` |
 | [0004](0004-wake-session.md) | 喚醒詞與 60 秒滑動會話；桌面角色用 Electron | 採用 | 語音 | — | `test:tests/unit/stt/test_wake.py` |
-| [0005](0005-local-first-find.md) | 找東西本機優先，找不到才轉交模型 | 採用 | 找檔案 | 0023 | `test:tests/unit/exec/test_find.py`、`test:tests/flow/answer/test_route_find.py` |
+| [0005](0005-local-first-find.md) | 找東西本機優先，找不到才轉交模型 | 採用 | 找檔案 | 0023、0046 | `test:tests/unit/exec/test_find.py`、`test:tests/flow/answer/test_route_find.py` |
 | [0006](0006-front-window-target.md) | 以前景視窗為對象；「按鈕」＝常用功能 | 採用 | 前景 | 0043 | `test:tests/unit/exec/test_context.py`、`test:tests/flow/front/test_route_context.py` |
 | [0007](0007-no-model-for-negation.md) | 否定或敘述句不呼叫任何模型（G1） | 採用 | 路由 | 0036、0037、0038、0042 | `test:tests/flow/fast/test_route_guard.py` |
 | [0008](0008-native-front-action.md) | 常用功能以底層 API 直接執行（native.py） | 採用 | 前景 | 0044 | `test:tests/unit/exec/test_native.py`、`test:tests/unit/exec/test_context.py` |
@@ -52,3 +52,4 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0043](0043-osapi-platform-layer.md) | 作業系統操作經 osapi 選平台實作；App 清單改背景更新 | 採用 | 工具鏈 | — | `contract:C2`、`contract:C4`、`contract:C5`、`test:tests/unit/windows/test_osapi.py`、`test:tests/runtime/test_import_footprint.py`、`test:tests/unit/exec/test_find.py` |
 | [0044](0044-windows-front-action.md) | Windows 的常用功能：白名單按鍵，送出前逐項確認 | 採用 | 前景 | — | `test:tests/unit/windows/test_windows_uia.py` |
 | [0045](0045-windows-browser-and-music.md) | Windows 的瀏覽器分頁與音樂：只動最前面的瀏覽器，音樂走系統播放控制 | 採用 | 點歌 | — | `test:tests/unit/windows/test_windows_media.py` |
+| [0046](0046-windows-file-search.md) | Windows 的檔案搜尋與開檔：索引加直接掃描，只開白名單類型 | 採用 | 找檔案 | — | `test:tests/unit/windows/test_windows_find.py` |

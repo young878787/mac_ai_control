@@ -51,7 +51,7 @@ def _assert_guard_is_active(blocked):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="ctypes.WinDLL、winreg 只有 Windows 有")
-def test_unmocked_windows_calls_are_blocked(windows, monkeypatch, _guard_real_os):
+def test_unmocked_windows_calls_are_blocked(windows, monkeypatch, tmp_path, _guard_real_os):
     """每個平台入口都要有一條：直接呼叫、不換假的，必須被防護擋下並記錄"""
     from mac_ai.router.windows import apps, audio, display, files, front, media, power, uia
     _assert_guard_is_active(_guard_real_os)
@@ -60,20 +60,24 @@ def test_unmocked_windows_calls_are_blocked(windows, monkeypatch, _guard_real_os
             if hasattr(f, "cache_clear"):
                 f.cache_clear()
     monkeypatch.setattr(power, "_awake", None)
+    home = str(tmp_path)  # 空的假家目錄
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)
     entry_calls = {
         "read_front": front.read_front, "scan_installed": apps.scan_installed, "open_app": lambda: apps.open_app("Notes"), "quit_app": lambda: apps.quit_app("Notes"),
         "open_with": lambda: (monkeypatch.setattr(apps, "_items", {"X": apps.StartItem("X", "x", "x.exe")}), apps.open_with("X", "p"))[1],
         "read_volume": audio.read_volume, "set_volume": lambda: audio.set_volume(1, None),
         "change_brightness": lambda: display.change_brightness("up", 1), "set_dark_mode": lambda: display.set_dark_mode(True),
         "folder_path": lambda: files.folder_path("Downloads", ""), "open_folder": lambda: files.open_folder("x"),
+        "find": lambda: files.find(home, "x", [], None).paths, "open_file": lambda: files.open_file(home), "reveal": lambda: files.reveal(home),
         "run_binding": lambda: uia.run_binding(FrontContext("X", "browser", 1, 1), {"keys": ["pagedown"]}, lambda: True)[0] == "ok",
         "browser_tab": lambda: uia.browser_tab("new", None)[0] == "ok", "open_url": lambda: apps.open_url("https://x.test", None),
         "read_host": lambda: front.read_host("Google Chrome"), "now_playing": media.now_playing, "control": lambda: media.control({}, "pause", None)[0] in ("ok", "already"),
         "play_url": lambda: media.play_url("https://x.test"), "open_page": lambda: media.open_page("https://x.test"),
         "sleep": power.sleep, "lock": power.lock, "start_awake": lambda: power.start_awake(1),
     }
-    # stop_awake 沒有清醒要求時不碰系統
-    assert set(entry_calls) == {f for funcs in ENTRY.values() for f in funcs} - {"stop_awake"}
+    # stop_awake 沒有清醒要求時不碰系統；can_open 只看檔名與路徑；wording 是固定文字
+    assert set(entry_calls) == {f for funcs in ENTRY.values() for f in funcs} - {"stop_awake", "can_open", "wording"}
     for name, call in entry_calls.items():
         _guard_real_os.clear()
         result = call()  # 照產品的失敗處理走，不拋例外

@@ -48,7 +48,7 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 3. 改 Fast Path 規則會連動端點偵測：要跑 `test_completeness.py`、`test_endpoint.py`。（0003）
 4. 否定、敘述、提問不走 Fast Path：由規則看範圍判斷（`negation_blocked`：假觸發詞、「了＋請求詞」結束範圍），不交給模型；放寬守門前先列誤觸發案例。守門只限制 Fast Path：沒命中的句子有雲端時由前景 Chat 回話（不帶工具，`claims_done` 擋完成宣稱），要不要動手由背景 Agent 判斷（提示詞規則 8）；沒有雲端時不執行，回固定句。（0007、0038、0042；天氣、會變的事實、查／找＋問句只豁免提問這一關，見 0021、0023；「可以／能不能／可不可以／能＋幫我／把…＋嗎」去掉頭尾後整句命中其他規則才算，見 0036）〔擋：`test:tests/flow/fast/test_route_guard.py`、`test:tests/flow/fast/test_route_fast_coverage.py`、`test:tests/flow/fast/test_route_negation.py`〕
 5. `validate_tool_call` 是唯一的信任邊界；LLM 編出來的名稱不能直接 `open -a`。本機工具對 LLM 保持看不到（雲端只有 `front_action`、`site_search` 兩個例外，有 `BRAVE_API_KEY` 時多 `web_answer`）。（0011、0022）〔擋：`test:tests/unit/llm/test_tools.py`〕
-6. 找檔案預設只在 Finder 顯示，危險檔一律只顯示，範圍限家目錄。（0005）〔擋：`test:tests/unit/exec/test_find.py`〕
+6. 找檔案預設只在 Finder／檔案總管顯示，危險檔一律只顯示（Windows 只開詞庫 `file_kinds` 的類型），範圍限家目錄。（0005、0046）〔擋：`test:tests/unit/exec/test_find.py`、`test:tests/unit/windows/test_windows_find.py`〕
 7. 對象順序固定：明說 → 同句剛開 → 前景 → 預設；讀不到就退回預設，不猜。（0006）〔擋：`test:tests/flow/front/test_route_context.py`〕
 8. 常用功能走 `front_action`→`osapi.uia`（macOS 是 `native.py`）；送按鍵 macOS 只允許 ⌘ 組合鍵與翻頁鍵，Windows 只允許 `windows/uia.py` 的白名單，送之前確認前景視窗、權限與輸入法；媒體鍵只允許 play／next／previous；不任意打字、不放結束程式或刪除類。（0008、0019、0044）〔擋：`test:tests/unit/exec/test_native.py`、`test:tests/unit/exec/test_context.py`、`test:tests/unit/windows/test_windows_uia.py`〕
 9. 雲端只用在 Slow Path：Fast Path 沒命中的句子有雲端時，前景 Chat 不帶工具回話一次，再把原句與回話交給背景 Agent（只有 Fast Path 與 Agent 能動工具）；同一句 Fast Path 用過的工具 Agent 不能再用；沒有雲端時有 Fast 候選才執行，其餘回錯誤；不能繞過任何守門，不能謊稱已執行（完成與否只由 Hook 依工具結果決定）。（0009、0022、0039、0042）〔擋：`test:tests/flow/slow/test_route_cloud.py`、`test:tests/flow/slow/test_route_slow.py`〕

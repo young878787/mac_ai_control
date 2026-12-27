@@ -247,9 +247,9 @@ flowchart TD
     Keys -- "沒有雲端" --> Escalate["_escalate：match(answer=False) 原本的路線<br/>或沒有雲端的 slow 段"]
     Classify -- "查／找＋名詞、沒有證據" --> Federated{"federated_search"}
     Federated -- "前景是詞庫網站／同句剛開瀏覽器" --> ContextSearch["context_search"]
-    Federated -- "U8 偏本機且路徑還在" --> Reveal["Finder 顯示記錄的路徑"]
+    Federated -- "U8 偏本機且路徑還在" --> Reveal["osapi.files.reveal 顯示記錄的路徑"]
     Federated -- "U8 偏網路" --> ContextSearch
-    Federated -- "其餘" --> Parallel["mdfind ∥ Brave（沒有金鑰＝一筆 Google 搜尋）"]
+    Federated -- "其餘" --> Parallel["osapi.files.find ∥ Brave（沒有金鑰＝一筆 Google 搜尋）"]
     Parallel -- "只剩 1 筆，或本機 1 筆＋只有 Google" --> Direct["直接執行"]
     Parallel -- "多筆" --> Choices[("choices 清單：本機 ≤ 3＋網路 ≤ 2")]
     Choices -. "第 N 個／點選" .-> Pick["pick_choice：本機顯示，網路用瀏覽器開；記 picked"]

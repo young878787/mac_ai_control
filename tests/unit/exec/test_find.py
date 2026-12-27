@@ -12,7 +12,7 @@ import mac_ai.router as r
 from mac_ai.router.local_tools import find_tools as la
 from mac_ai.router.state import choices
 from mac_ai.router.intent import catalog
-from mac_ai.router.macos import apps as mac_apps
+from mac_ai.router.macos import apps as mac_apps, files as mac_files
 from mac_ai.router.exec.exec_context import ExecContext
 from support.clock import Clock
 
@@ -145,22 +145,22 @@ def test_llm_app_name_is_normalized_to_installed_name(installed_apps):
 
 # ---------- A4：檔案搜尋 ----------
 def test_predicate_is_exact_and_escapes_user_text():
-    assert la.build_predicate("驗收報告") == 'kMDItemFSName == "*驗收報告*"cd'
-    assert la.build_predicate('a"b*c?d') == 'kMDItemFSName == "*a\\"bcd*"cd'  # " 跳脫、* ? 拿掉（不讓使用者字串變成萬用字元）
-    assert la.build_predicate("a\\b") == 'kMDItemFSName == "*a\\\\b*"cd'
-    assert la.build_predicate("python 教學") == 'kMDItemFSName == "*python*"cd && kMDItemFSName == "*教學*"cd'
-    assert la.build_predicate("驗收", ["pdf"], "yesterday") == (
+    assert mac_files.build_predicate("驗收報告") == 'kMDItemFSName == "*驗收報告*"cd'
+    assert mac_files.build_predicate('a"b*c?d') == 'kMDItemFSName == "*a\\"bcd*"cd'  # " 跳脫、* ? 拿掉（不讓使用者字串變成萬用字元）
+    assert mac_files.build_predicate("a\\b") == 'kMDItemFSName == "*a\\\\b*"cd'
+    assert mac_files.build_predicate("python 教學") == 'kMDItemFSName == "*python*"cd && kMDItemFSName == "*教學*"cd'
+    assert mac_files.build_predicate("驗收", ["pdf"], "yesterday") == (
         'kMDItemFSName == "*驗收*"cd && (kMDItemContentTypeTree == "com.adobe.pdf") && '
         'kMDItemFSContentChangeDate >= $time.today(-1) && kMDItemFSContentChangeDate < $time.today')
-    assert la.build_predicate("", ["image"]) == '(kMDItemContentTypeTree == "public.image")'
-    assert la.build_predicate("", [], "recent") == "kMDItemFSContentChangeDate >= $time.today(-7)"
-    assert la.build_predicate("") == 'kMDItemFSName == "*"'
-    assert "||" in la.build_predicate("", ["doc"])  # 一種類型有多個 UTI：OR
+    assert mac_files.build_predicate("", ["image"]) == '(kMDItemContentTypeTree == "public.image")'
+    assert mac_files.build_predicate("", [], "recent") == "kMDItemFSContentChangeDate >= $time.today(-7)"
+    assert mac_files.build_predicate("") == 'kMDItemFSName == "*"'
+    assert "||" in mac_files.build_predicate("", ["doc"])  # 一種類型有多個 UTI：OR
 
 
 def test_mdfind_is_called_as_list_with_onlyin_home(find_env):
     la.find_file(name="報告", ctx=ExecContext())
-    assert find_env.mdfinds() == [["mdfind", "-onlyin", str(find_env.home), la.build_predicate("報告")]]
+    assert find_env.mdfinds() == [["mdfind", "-onlyin", str(find_env.home), mac_files.build_predicate("報告")]]
 
 
 def test_location_narrows_the_search_folder(find_env):
@@ -191,7 +191,7 @@ def test_results_are_filtered(find_env, tmp_path):
     (outside / "a.txt").write_text("x")
     (find_env.home / "link").symlink_to(outside)
     bad.append(find_env.home / "link" / "a.txt")  # 家目錄底下的符號連結指到家目錄外
-    kept = la._filter_results([str(p) for p in [good, app_itself, *bad]], str(find_env.home))
+    kept = mac_files._filter_results([str(p) for p in [good, app_itself, *bad]], str(find_env.home))
     assert kept == [str(good), str(app_itself)]  # .app 本身可以被找到（只顯示），裡面的檔案不行
 
 
