@@ -476,7 +476,7 @@ cd desktop && node --test   # 桌面角色
 | `scripts/` | 端點偵測的測試語料產生、bench、真人錄音；桌面角色的示範與量測（`ui/` 底下的 `ui_demo.py`、`ui_perf.py`、`ui_motion.py`）；自動驗收的量化與比較（`acceptance.py`）；紀錄檢視（`log_view.py`）；行數與資料夾檔數檢查（`check_file_lines.py`）；YouTube 測試資料重抓（`capture_youtube_fixtures.py`） |
 | `bench/` | 測試語料（`synth/` 可重新產生、不入版控，`human/manifest.csv` 是真人錄音清單）與實測腳本：延遲（`routing_latency.py`、`web_answer_latency.py`）、長尾回答（`web_answer.py`）、背景 Agent 與前景 Chat（`agent_main.py`、`chat_prompt.py`、`chat_dispatch.py`）；用法見 [docs/guides/testing.md](docs/guides/testing.md) |
 | `vocab/lexicon.json` | 喚醒詞、App 名稱、指令詞、常見誤辨識對照（單一來源） |
-| `vocab/stt_hints.txt` | 由 `build_vocab.py` 產生，餵給語音辨識當提示詞 |
+| `vocab/stt_hints.txt`、`stt_hints_windows.txt` | 每個平台一份，由 `build_vocab.py` 產生，餵給語音辨識當提示詞 |
 | `rules/`、`rule-tests/`、`sgconfig.yml` | ast-grep 專案規則與其測試案例 |
 | `.importlinter`、`ruff.toml`、`.github/workflows/lint.yml` | 模組依賴契約、Python lint 設定、CI |
 | `docs/` | `decisions/` 設計決策（ADR，先看[索引](docs/decisions/README.md)）、`flows/` 跨模組流程與模組依賴、`guides/` 測試與程式守則、`plans/` 實作計畫（`completed/` 為已結案）；架構總覽在 [ARCHITECTURE.md](ARCHITECTURE.md)，AI 程式助手的入口是 [AGENTS.md](AGENTS.md) |

@@ -24,8 +24,8 @@ def folders(monkeypatch, tmp_path):
 
 
 def test_opens_the_folder_the_system_reports(folders):
-    """「文件」被 OneDrive 搬走時，不能用 ~/Documents"""
-    assert find_tools.open_folder("Documents").startswith("✅ 已開啟資料夾：文件") and folders["opened"] == [folders["Documents"]]
+    """「文件」被 OneDrive 搬走時，不能用 ~/Documents；結尾的分隔讓系統不會開到旁邊同名的 .exe"""
+    assert find_tools.open_folder("Documents").startswith("✅ 已開啟資料夾：文件") and folders["opened"] == [folders["Documents"] + os.sep]
     assert find_tools.open_folder("Home").startswith("✅")
 
 

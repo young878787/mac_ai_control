@@ -274,7 +274,7 @@ def _video_in_tabs(playing: context.NowPlaying) -> Optional[str]:
 
 def music_feedback(kind: str, ctx: Optional[ExecContext] = None) -> str:
     """我喜歡這首（like）／不要再放這首（dislike）（K8）：讀正在播放的 videoId（Windows 只有歌名，用播放過的影片比對），
-    交給 on_like／on_dislike（它們自己寫事件）。    讀不到就回 ⚠️、不寫事件。dislike 之後不會自動跳下一首"""
+    交給 on_like／on_dislike（它們自己寫事件）。讀不到就回 ⚠️、不寫事件。dislike 之後不會自動跳下一首"""
     if kind not in ("like", "dislike"):
         return f"❌ 不支援的回饋：{kind}"
     step = ctx.step if ctx is not None and ctx.step is not None else {}

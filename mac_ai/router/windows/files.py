@@ -78,8 +78,12 @@ def folder_path(key: str, default: str) -> Tuple[str, str]:
     return path, ""
 
 
+def _as_folder(path: str) -> str:
+    return path.rstrip(os.sep) + os.sep  # 結尾加分隔：旁邊有同名 .exe 時不會開到它
+
+
 def open_folder(path: str) -> Tuple[bool, str]:
-    return apps.launch(path)
+    return apps.launch(path if path == _APPS_FOLDER else _as_folder(path))
 
 
 # ---------- 檔案搜尋 ----------
@@ -264,7 +268,7 @@ def open_file(path: str) -> Tuple[bool, str]:
     reason = _refusal(path) or ("" if can_open(path) else "這種檔案只顯示、不打開")
     if reason:
         return False, reason
-    return apps.launch(path.rstrip(os.sep) + os.sep if os.path.isdir(path) else path)  # 資料夾結尾加分隔：旁邊有同名 .exe 時不會開到它
+    return apps.launch(_as_folder(path) if os.path.isdir(path) else path)
 
 
 def reveal(path: str) -> Tuple[bool, str]:

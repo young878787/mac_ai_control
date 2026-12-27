@@ -92,18 +92,16 @@ flowchart TD
     Pipeline -- "比對" --> Intent["intent"]
     Pipeline -- "注入 catalog 的掃描" --> Osapi["osapi"]
     TaskRunner -- "讀前景" --> Osapi
-    LocalTools -- "讀前景" --> Osapi
-    Exec -- "讀前景" --> Osapi
+    LocalTools -- "讀前景、系統操作" --> Osapi
+    Exec -- "讀前景、系統操作" --> Osapi
     Intent -- "SHORTCUT_PHRASES、詞庫" --> Text["text"]
     Osapi --> Macos["macos"]
     Osapi --> Windows["windows"]
-    LocalTools -- "尚未搬進 osapi 的操作" --> Macos
-    Exec -- "尚未搬進 osapi 的操作" --> Macos
     Macos --> Text
     Windows --> Text
 ```
 
-圖只畫主要的邊；每個套件都可以 import 它右邊（較低層）的任何套件，完整的依賴見下表。套件之間最多的邊是 `local_tools → exec`、`local_tools → state`（各 10），其餘都 ≤ 8（2026-12-27，`ast` 實算）。
+圖只畫主要的邊；每個套件都可以 import 它右邊（較低層）的任何套件，完整的依賴見下表。套件之間最多的邊是 `local_tools → exec`、`local_tools → state`（各 10），其餘都 ≤ 9（2026-12-27，`ast` 實算）。
 
 `router/__init__.py` 對外提供 `pipeline`、`slow_path`、`intent.fast_path`、`exec.exec_context`、`exec.system_tools`、`exec.browser_tools`、`exec.screen_tools` 等模組的名稱給 `main.py` 與測試使用，**用到才 import**（PEP 562 的 `__getattr__`），不屬於任何一層。載入任何 router 子模組前 Python 都會先執行它，所以不能在裡面頂層 import 子模組；子套件的 `__init__.py` 也一律只有 docstring，否則 import `text.lexicon` 會連帶載入同套件的其他模組。import-linter 看不到這條路，由 `tests/runtime/test_import_footprint.py` 守住。
 
