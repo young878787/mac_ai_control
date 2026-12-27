@@ -330,6 +330,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")  # Windows 的預設編碼（cp950）印不出所有字，導到 log 檔時會當掉
     args = parse_args(argv)
+    if hasattr(signal, "SIGBREAK"):  # services.stop_all 在 Windows 送的是 CTRL_BREAK；沒接的話程序當場結束，熱詞暫存檔不會刪
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
     try:
         asyncio.run(run(args))
     except FileNotFoundError as e:

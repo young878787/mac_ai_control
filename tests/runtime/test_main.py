@@ -147,12 +147,41 @@ def test_stt_unavailable_at_creation_exits_with_error(env):
     assert log[-1] == ("stop_all", [])
 
 
-def test_mic_failure_exits_with_error_and_cleans_up(env, capsys):
+@pytest.mark.parametrize("on_windows, hint", [(False, "終端機已授權"), (True, "設定 → 隱私權 → 麥克風")])
+def test_mic_failure_exits_with_error_and_cleans_up(env, capsys, monkeypatch, on_windows, hint):
+    monkeypatch.setattr(config, "WINDOWS", on_windows)
     log, cfg = env
     cfg["mic"] = {"start_error": OSError("無法開啟麥克風：denied")}
     assert main.main([]) == 1
     assert "mic.close" in log and log[-1] == ("stop_all", ["stt"])
-    assert "麥克風" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "無法開啟麥克風" in out and hint in out
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 的主控台")
+def test_ansi_codes_are_enabled_on_a_windows_console(tmp_path):
+    """另開一個看不見的主控台：開啟前不解讀控制碼，開啟後會"""
+    script, out = tmp_path / "probe.py", tmp_path / "mode.txt"
+    script.write_text(f"""
+import ctypes, sys
+sys.path[:0] = [{str(config.ROOT)!r}, {str(config.ROOT / "tests")!r}]
+from support import native_guard
+native_guard.block_audio()  # 子程序沒有 conftest 的防護
+import main
+kernel32 = ctypes.WinDLL("kernel32")
+kernel32.GetStdHandle.restype = ctypes.c_void_p
+handle, mode, seen = ctypes.c_void_p(kernel32.GetStdHandle(-11)), ctypes.c_ulong(), []
+kernel32.GetConsoleMode(handle, ctypes.byref(mode))
+kernel32.SetConsoleMode(handle, mode.value & ~4)
+for step in (lambda: None, main.enable_ansi):
+    step()
+    kernel32.GetConsoleMode(handle, ctypes.byref(mode))
+    seen.append(str(bool(mode.value & 4)))
+open({str(out)!r}, "w").write(" ".join(seen))
+""", encoding="utf-8")
+    hidden = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=subprocess.SW_HIDE)
+    subprocess.run([sys.executable, str(script)], creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=hidden, timeout=60, check=True)
+    assert out.read_text() == "False True"
 
 
 # ---------- Ctrl+C ----------

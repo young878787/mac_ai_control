@@ -386,6 +386,29 @@ def test_xasr_service_really_starts_and_stops_a_real_server(tmp_path, started, m
     assert not svc.alive() and probe(svc.health_url) is None
 
 
+def test_stopping_the_xasr_server_runs_its_cleanup(tmp_path, started):
+    """2026-12-27：Windows 的收尾訊號是 CTRL_BREAK，沒接的話程序當場結束，每次都在暫存資料夾留下一份熱詞檔"""
+    port, closed = free_port(), tmp_path / "closed"
+    svc = py_service(tmp_path, f"""
+        import sys
+        sys.path.insert(0, {str(config.ROOT)!r})
+        from pathlib import Path
+        from mac_ai.stt import xasr_server
+        class Engine:
+            model_name, hotwords, hotwords_skipped = "假模型", 0, 0
+            def __init__(self, *a): pass
+            def close(self): Path({str(closed)!r}).write_text("x")
+        xasr_server.SherpaEngine = Engine
+        sys.exit(xasr_server.main(["--port", "{port}"]))
+    """, port=port)
+    svc.start()
+    started.append(svc.proc)
+    svc.wait_ready(15, poll_s=0.05)
+    begin = time.monotonic()
+    stop_all([svc], sigint_grace=5.0)
+    assert closed.exists() and svc.proc.returncode == 0 and time.monotonic() - begin < 4.0
+
+
 # ---------- 桌面角色介面（Electron） ----------
 def make_ui_dir(tmp_path, electron=True, core=True):
     ui = tmp_path / "desktop"

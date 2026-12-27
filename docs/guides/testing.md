@@ -164,7 +164,7 @@ API 用量：目前累計 **2,000 units**（P0-1），你定的提醒線是 **8,
 **`stt_bench.py report` 內建的判定與這張表不同，看的時候要換算**：它的 S1 還要求「比 baseline 快 ≥ 40%」（那是 2026-11-05 端點計畫比較「改成 client 端點之前」的設計，拿來比兩個引擎沒有意義）；它的 S4 看的是 `pre_delay_ms + finish_ms`（xasr 的 `pre_delay_ms` 是補進去的 0.6 秒靜音，所以必然不過；本計畫的 S4 只看 `finish_ms`）；它的 P1 是「VAD 每窗耗時」，**不是**本表的伺服器 CPU／記憶體（那個要另外量，§1.7）；它的 Q3 是「被拆句，或意圖不對」，所以辨識錯字（例如把 Safari 聽成「沙發率」）也會算進去。本表的 S1、S4、P1 以這裡的定義為準。
 
 - **輸出內容要另外人工核對**：CER 與意圖正確不等於文字正確。報告附上逐段文字對照（`report --detail`），人工看英文 App 名稱、數字、繁簡用字。
-- Windows：能解碼即可。Windows 的 bench 只量 RTF 與 CER，不量意圖（路由執行器不能在 Windows 跑）。
+- Windows：2026-12-27 用系統語音合成的句子跑過辨識到路由（動作只模擬）；沒有真人錄音，RTF、CER 與 E2E 都還沒量。
 
 #### 原 7.3 人工／介面驗收（P3）
 
@@ -173,7 +173,7 @@ API 用量：目前累計 **2,000 units**（P0-1），你定的提醒線是 **8,
 | M1 | macOS 實機語音 | `python main.py --stt-engine xasr --ui`，說 `manifest.csv` A、E、F 類各 3 句，以及「打開 VS Code」「打開 GitHub 專案」 | **沒有誤執行**（阻擋）；動作正確的句數照實記錄（備用引擎，不設句數門檻，X14） |
 | M2 | 切回 macos | `python main.py`（不帶參數） | 行為與改動前相同，`/health` 回報的是 macos-stt |
 | M3 | 斷線 | 執行中 kill xasr 伺服器 | 介面顯示 disconnected，伺服器重啟後自動恢復 |
-以下 W1～W5 都在**本機 Mac 上模擬 Windows**（X16），不是 Windows 實機：
+以下 W1～W5 是當時在**本機 Mac 上模擬 Windows**（X16）的紀錄，不是 Windows 實機；Windows 上的啟動、協定、Ctrl+C 收尾與重啟已於 2026-12-27 在 Windows 10 用假麥克風跑過：
 
 | # | 項目 | 操作 | 通過標準 |
 |---|---|---|---|
@@ -183,7 +183,7 @@ API 用量：目前累計 **2,000 units**（P0-1），你定的提醒線是 **8,
 | W4 | 模擬安裝環境的 bench（S4） | 在 W1 的 venv 執行 `python scripts/stt_bench.py run --corpus bench/human --mode client --label xasr-winsim --only A` | 能跑完，A 類意圖與 S1 一樣；W3 失敗的話這項標記「受 W3 阻擋」 |
 | W5 | Windows 安裝檔存在 | `uvx pip download --only-binary=:all: --platform win_amd64 --python-version 3.12 --no-deps -d <scratchpad> sherpa-onnx==2.0.2 sherpa-onnx-core==2.0.2 onnxruntime==1.31.1 sounddevice==0.5.6 numpy==2.5.4 websockets==17.4` | 每個套件都下載得到 `win_amd64`（或 `py3-none-any`）的 wheel |
 
-STT 語音實機沒有自動測試，M1～M3、W2 只能由你操作確認。Windows 上的 `main.py` 全流程不在範圍內（LLM 與執行器都不能跑）。
+STT 語音實機沒有自動測試，M1～M3、W2 與 Windows 的真人語音只能由你操作確認。
 
 ## 視覺驗收：以量化為準
 

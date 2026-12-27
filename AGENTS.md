@@ -57,7 +57,7 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 12. 外部指令一律設逾時；`command_worker` 是單執行緒，不加長時間阻塞；背景任務在 `task_runner` 的 `agent-N` 執行緒，資源鎖只在任務之間互斥，前景句子優先（`foreground()` 讓位）。（0039）效能主張要附實測數字。〔擋：`rule:subprocess-needs-timeout`、`rule:no-sleep-in-router`〕
 13. 桌面：依賴只能往下（`layers.test.js`）；匯流排只綁 127.0.0.1＋token＋不收 Origin；聊天室主動展開只用 `showInactive()`。ESLint 自訂規則擋 `.show()`、非 127.0.0.1 網址、`webPreferences` 缺安全設定、非常值的 IPC 頻道。（0012、0014）〔擋：`test:desktop/test/lint/layers.test.js`、`eslint:no-window-show`、`eslint:bus-loopback-only`、`eslint:secure-web-preferences`、`eslint:ipc-channel-literal`〕
 14. 擬人化的指標門檻在 `desktop/dev/motion-metrics.js`，不得為了過關放寬。（0015）〔擋：`test:desktop/test/motion/motion-metrics.test.js`〕
-15. 辨識引擎的切換點是 WS 協定：`xasr_server` 與 macos-stt 行為要一致，`SttClient`、端點偵測、`EP_*` 不為單一引擎改；CPU 門檻用整機百分比；Windows 只在 macOS 上模擬過，不可說成實機驗證。（0020）〔擋：`test:tests/runtime/stt/test_xasr_server.py`〕
+15. 辨識引擎的切換點是 WS 協定：`xasr_server` 與 macos-stt 行為要一致，`SttClient`、端點偵測、`EP_*` 不為單一引擎改；CPU 門檻用整機百分比；Windows 只用假麥克風與合成語音跑過，不可說成真人語音驗證。（0020）〔擋：`test:tests/runtime/stt/test_xasr_server.py`〕
 16. 後端依賴只能往下：`.importlinter` 的 C1～C5（分層、router 套件分層與 `local_tools`／`exec` 內部順序、熱路徑不碰 IO 與平台層、網路 client 不碰資料庫、平台層與子程序，函式內 import 也算）。作業系統操作的入口是 `router/osapi/`，實作放 `macos/`、`windows/`，兩者互不依賴。新模組先決定放哪個子套件（層），router 新的根目錄模組或子套件加進 C2；新增 `ignore_imports` 或放寬契約先問使用者，依賴消失就刪例外並同步 `module-deps.md`。（0026、0043）〔擋：`contract:C1`～`contract:C5`（C3 分成 C3a、C3b）〕
 17. 程式檔（含測試）不超過 800 行（`scripts/check_file_lines.py`）。超過時依職責拆到既有模組；需要新模組先向使用者提計畫，確認後再拆；不得調高上限或加排除。（0028）〔擋：`script:scripts/check_file_lines.py`〕
 18. 桌面角色的前端（`renderer/`、`domain/`、`dev/`）不寫死模型：模型裡的名稱只從解析後的 rig 拿，模型差異寫在 `desktop/rig/`（契約或 profile），不出現特定模型的名字。（0033、0034）〔擋：`eslint:model-agnostic`、`test:desktop/test/lint/model-agnostic.test.js`〕

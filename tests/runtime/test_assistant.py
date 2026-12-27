@@ -190,6 +190,32 @@ def test_voice_loop_end_to_end():
     assert not t.is_alive()
 
 
+def test_reconnect_does_not_run_the_last_command_again():
+    """定稿送到之後連線就斷：重連後繼續聽，上一句不會再執行一次"""
+    class DropsAfterFinal(FakeSttServer):
+        def _handler(self, ws):
+            if self.connections == 0:
+                self.connections += 1
+                ws.recv(timeout=5)
+                ws.send('{"type": "final", "text": "打開小算盤"}')
+                return
+            super()._handler(ws)
+
+    server = DropsAfterFinal(events=[{"type": "final", "text": "把音量調到 30"}])
+    executed, said, stop = [], [], threading.Event()
+    t = threading.Thread(target=run_voice_loop, args=(FakeAudio(), executed.append, stop),
+                         kwargs={"url": server.url, "say": said.append, "gate": WakeGate(enabled=False), "reconnect_min_s": 0.01}, daemon=True)
+    t.start()
+    try:
+        assert wait_until(lambda: len(executed) >= 2)
+        assert executed == ["打開小算盤", "把音量調到 30"] and server.connections == 2
+        assert sum("連線中斷" in m for m in said) == 1 and sum("已連上" in m for m in said) == 2
+    finally:
+        stop.set()
+        t.join(timeout=5)
+        server.stop()
+
+
 def test_disabled_gate_queues_every_sentence_and_prints_no_unwoken_notice(commands, said):
     r = CommandRouter(WakeGate(["露醬"], enabled=False), commands, said.append)
     r({"type": "final", "text": "打開小算盤"})

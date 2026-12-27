@@ -161,7 +161,8 @@ def run(args: argparse.Namespace) -> int:
         try:
             mic.start()
         except OSError as e:
-            print(f"❌ {e}（請確認終端機已授權麥克風）")
+            hint = "請到 設定 → 隱私權 → 麥克風，允許傳統型應用程式使用麥克風" if config.WINDOWS else "請確認終端機已授權麥克風"
+            print(f"❌ {e}（{hint}）")
             return 1
         if config.WAKE_WORD_ENABLED or args.ui:
             names = "、".join(LEXICON["wake_words"]["names"])
@@ -182,6 +183,16 @@ def run(args: argparse.Namespace) -> int:
         stop_all(started)
         if bus is not None:
             bus.stop()
+
+
+def enable_ansi() -> None:
+    """Windows 10 的主控台預設把清除整行、灰字的控制碼直接印出來，要自己打開；輸出不是主控台時不做事"""
+    import ctypes
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetStdHandle.restype = ctypes.c_void_p
+    handle, mode = ctypes.c_void_p(kernel32.GetStdHandle(-11)), ctypes.c_ulong()  # -11＝STD_OUTPUT_HANDLE
+    if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+        kernel32.SetConsoleMode(handle, mode.value | 4)  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -215,4 +226,5 @@ if __name__ == "__main__":
     if sys.platform == "win32":  # 輸出導到檔案或管線時 Windows 預設 cp950，印 emoji 會直接出錯
         for stream in (sys.stdout, sys.stderr):
             stream.reconfigure(encoding="utf-8", errors="replace")
+        enable_ansi()
     sys.exit(main())
