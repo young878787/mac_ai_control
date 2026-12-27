@@ -43,7 +43,7 @@ _MAX_SCAN = 20000  # 一次最多處理這麼多筆 mdfind 輸出（只比對類
 # ---------- 資料夾 ----------
 def _folder_path(key: str) -> Optional[str]:
     f = _FOLDERS.get(key)
-    return os.path.expanduser(f["path"]) if f else None
+    return os.path.normpath(os.path.expanduser(f["path"])) if f else None  # normpath：Windows 上避免斜線與反斜線混用
 
 
 def open_folder(path_key: str, ctx: Optional[ExecContext] = None) -> str:

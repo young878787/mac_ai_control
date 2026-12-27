@@ -5,6 +5,7 @@ import http.client
 import json
 import re
 import stat
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -16,6 +17,8 @@ from mac_ai.router.macos.context import SHORTCUTS
 from mac_ai.router.text.hant import hans_to_hant
 from mac_ai.router.text.normalize import to_traditional
 from mac_ai.router.llm.tools import TOOLS_SCHEMA
+
+_WINDOWS = sys.platform == "win32"
 
 
 # ---------- 提示詞（XML、第三人稱；逐字穩定，雲端的 prompt cache 也吃前綴。動態資訊放 user 訊息）----------
@@ -232,6 +235,8 @@ def settings() -> Optional[Tuple[str, str, str]]:
 
 
 def _check_env_mode() -> None:
+    if _WINDOWS:  # 沒有 Unix 權限位元：st_mode 永遠像「其他使用者可讀」，chmod 也沒有作用
+        return
     try:
         mode = config.ENV_PATH.stat().st_mode
     except OSError:

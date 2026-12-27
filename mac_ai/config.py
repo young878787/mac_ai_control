@@ -1,8 +1,9 @@
 """路徑、連線與逾時設定（單一來源）。"""
 import os
+import re
 import sys
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 ROOT = Path(__file__).parent.parent
 LEXICON_PATH = ROOT / "vocab" / "lexicon.json"
@@ -100,6 +101,21 @@ def reset_env_cache() -> None:
     _env_file, _env_path_loaded = None, None
 
 
+def hide_home(value: Any, home: Optional[str] = None) -> Any:
+    """寫紀錄前把字串（含巢狀的 dict、list）裡的家目錄換成 ~。要在 json.dumps 之前做：JSON 把 Windows 的反斜線寫成兩個，之後就比對不到。
+    Windows 路徑不分大小寫、兩種斜線都算，跳脫過的反斜線（例外訊息裡的 repr）也算"""
+    home = str(Path.home()) if home is None else home
+    if isinstance(value, str):
+        if "\\" not in home:
+            return value.replace(home, "~")
+        return re.sub(r"[\\/]+".join(re.escape(p) for p in home.split("\\")), "~", value, flags=re.IGNORECASE)
+    if isinstance(value, dict):
+        return {hide_home(k, home): hide_home(v, home) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [hide_home(v, home) for v in value]
+    return value
+
+
 WAKE_WORD_ENABLED = False  # False＝常啟動，每一句都當指令；True＝句首要有喚醒詞才執行
 WAKE_SESSION_S = 60.0  # 喚醒後的會話長度：這段時間內每一句都不用喚醒詞，且每句都會重新計時
 
@@ -187,6 +203,8 @@ STT_FLUSH_PRE_DELAY_S = 0.4  # server 模式（舊行為）：靜音斷句後、
 LATENCY_LOG = RUNTIME_LOG_DIR / "latency.jsonl"  # 每句話的收音→定稿計時
 STT_RECONNECT_MIN_S = 1.0  # 斷線重連的等待時間（每次加倍，最多 MAX）
 STT_RECONNECT_MAX_S = 10.0
+# 伺服器掛斷後最多等這麼久的 TCP 收尾，逾時就當斷線重連。Windows 偶爾收不到收尾通知，會等滿整個逾時（2026-12-27 實測，websockets 預設 10 秒）；macOS 維持預設
+STT_CLOSE_TIMEOUT_S = 1.0 if sys.platform == "win32" else 10.0
 STT_PID_FILE = "/tmp/macstt_pid"  # start.py 寫入的後端（.app 內）PID
 
 # --- 備用辨識引擎 X-ASR（mac_ai/stt/xasr_server.py，sherpa-onnx，離線、可跑 Windows）。與 macos-stt 說同一份 WS 協定，兩者不同時執行（共用 STT_PORT）

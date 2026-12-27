@@ -203,12 +203,10 @@ BOARD_PRIORITY, PROMISES_PRIORITY, MEMORY_PRIORITY = 10, 20, 30  # safety 0、na
 
 def board_hook(emit: Callable[[dict], None], log_path: Optional[Path] = None) -> Hook:
     """送 UI 的 task 事件，並寫 logs/runtime/tasks.jsonl（家目錄換成 ~）。origin=chat 排出步驟前不送 UI（不顯示）"""
-    home = str(Path.home())
-
     def hook(event: TaskEvent, task: Task) -> None:
         if log_path is not None:
             record = {"t": round(event.t, 3), "origin": task.origin, **{k: v for k, v in event.__dict__.items() if k != "t"}}
-            line = json.dumps(record, ensure_ascii=False).replace(home, "~")
+            line = json.dumps(config.hide_home(record), ensure_ascii=False)
             log_path.parent.mkdir(parents=True, exist_ok=True)
             with log_path.open("a", encoding="utf-8") as f:
                 f.write(line + "\n")

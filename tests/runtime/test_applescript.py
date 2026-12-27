@@ -88,6 +88,7 @@ def test_music_tab_scripts_compile(browser):
     assert p.returncode == 0, p.stderr
 
 
+@pytest.mark.real_os
 @pytest.mark.skipif(sys.platform != "darwin", reason="需要 osascript／CoreGraphics")
 def test_front_browser_window_script_runs_on_this_mac():
     """真的執行 JXA（唯讀）：語法與 CoreGraphics 呼叫要正確；有瀏覽器視窗時回傳數字編號，沒有就是 None"""

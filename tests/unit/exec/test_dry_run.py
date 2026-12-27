@@ -2,6 +2,8 @@
 import subprocess
 import sys
 
+import pytest
+
 import mac_ai.router as r
 from mac_ai import config
 from mac_ai.router.chat import memory
@@ -93,3 +95,45 @@ def test_restored_even_when_the_body_raises(monkeypatch):
     except RuntimeError:
         pass
     assert actions.control_mac_app is original
+
+
+# ---------- 作業系統防護（tests/support/native_guard.py；conftest 的 _guard_real_os 每個離線測試都套用）----------
+def _as_product(code):
+    """用產品模組的名義執行：防護只管 mac_ai 的呼叫"""
+    exec(code, {"__name__": "mac_ai.router.probe"})  # noqa: S102
+
+
+@pytest.mark.parametrize("code, label", [
+    ("import ctypes; ctypes.CDLL('user32.dll')", "CDLL user32.dll"),
+    ("import comtypes.client", "import comtypes"),
+    ("import winrt.windows.media.control", "import winrt"),
+    ("from PIL import ImageGrab", "import PIL"),
+])
+def test_guard_blocks_and_records_real_os_access(_guard_real_os, code, label):
+    with pytest.raises((OSError, ImportError)):
+        _as_product(code)
+    assert _guard_real_os == [label]
+    _guard_real_os.clear()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="WinDLL、os.startfile、winreg 只有 Windows 有")
+@pytest.mark.parametrize("code", ["import ctypes; ctypes.WinDLL('user32')", "import ctypes; ctypes.OleDLL('ole32')", "import os; os.startfile('x.txt')",
+                                  "import winreg; winreg.SetValueEx(None, 'x', 0, 1, 'x')"])
+def test_guard_blocks_windows_only_entry_points(_guard_real_os, code):
+    with pytest.raises(OSError):
+        _as_product(code)
+    assert len(_guard_real_os) == 1
+    _guard_real_os.clear()
+
+
+def test_guard_blocks_subprocesses_started_by_the_product(_guard_real_os):
+    assert proc._run(["open", "-a", "Safari"])[0] is False
+    assert _guard_real_os == ["subprocess open -a Safari"]
+    _guard_real_os.clear()
+
+
+def test_dry_run_reports_real_os_access(_guard_real_os):
+    with dry_run() as run:
+        with pytest.raises(OSError):
+            _as_product("import ctypes; ctypes.CDLL('user32.dll')")
+    assert "CDLL user32.dll" in run.blocked and _guard_real_os == []

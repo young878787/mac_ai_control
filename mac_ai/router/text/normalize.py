@@ -6,7 +6,7 @@ import unicodedata
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
-from mac_ai.config import NORMALIZE_LOG
+from mac_ai.config import NORMALIZE_LOG, hide_home
 from mac_ai.router.text.lexicon import APP_MISHEARD, S2T, TERM_MISHEARD, _LONG_VERB, _alt
 
 
@@ -116,13 +116,13 @@ def restore_misheard(normalized: str, query: str, replacements: List[Tuple[str, 
 
 def log_normalization(original: str, normalized: str) -> None:
     """把『STT 原文 → 正規化結果』附加寫入 NORMALIZE_LOG，用來回收真實誤聽；寫入失敗不影響流程。
-    只記錄詞庫替換造成的改動（簡轉繁、誤聽詞、中文數字、疊詞）；全形／空白這類機械性轉換沒有資訊量，不記"""
+    只記錄詞庫替換造成的改動（簡轉繁、誤聽詞、中文數字、疊詞）；全形／空白這類機械性轉換沒有資訊量，不記。家目錄換成 ~"""
     if normalized == _basic_normalize(original):
         return
     try:
         NORMALIZE_LOG.parent.mkdir(parents=True, exist_ok=True)
         with NORMALIZE_LOG.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": time.time(), "ts_iso": datetime.now().astimezone().isoformat(timespec="seconds"),
-                                "raw": original, "normalized": normalized}, ensure_ascii=False) + "\n")
+                                "raw": hide_home(original), "normalized": hide_home(normalized)}, ensure_ascii=False) + "\n")
     except OSError:
         pass

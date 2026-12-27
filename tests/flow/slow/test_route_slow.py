@@ -33,7 +33,7 @@ def test_chat_speaks_once_without_tools_then_one_quiet_task(cloud, sh, runner):
     assert script.bodies["agent"] == []  # 前景這一句不等 Agent
 
 
-def test_agent_gets_the_original_words_and_what_chat_just_said(cloud, runner):
+def test_agent_gets_the_original_words_and_what_chat_just_said(cloud, sh, runner):
     """U1：Agent 第一次規劃的 user 訊息＝原句開頭、最後是前景這次採用的回話"""
     cloud.reply = script = Script(chat=["哼，知道了"], agent=[[DIM]])
     r.process_voice_command("螢幕太亮了")

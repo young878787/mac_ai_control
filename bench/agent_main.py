@@ -44,7 +44,6 @@ WAIT_S = 90.0  # 單一觸發條件最多等這麼久
 POLL_S = 0.05
 MANUAL = "人工"
 FAKE_PID = 4242
-HOME = str(Path.home())
 LOCAL_PROPS = {t["function"]["name"]: set(t["function"]["parameters"].get("properties", {})) for t in TOOLS_SCHEMA}
 TOOL_NAMES = {t["function"]["name"] for t in cloud_client.agent_tools(True)} | {"site_search", "context_search"}
 CLAIM_SCENES = {"reply", "status", "progress", "slow", "failure", "unmet"}
@@ -401,7 +400,7 @@ def check_turn(c: Checks, run: Run, turn: Turn) -> None:
 
 # ---------- 輸出 ----------
 def _home(value) -> str:
-    return json.dumps(value, ensure_ascii=False, default=str).replace(HOME, "~")
+    return json.dumps(config.hide_home(json.loads(json.dumps(value, default=str))), ensure_ascii=False)
 
 
 def write(run: Run, checks: Checks, folder: Path) -> None:

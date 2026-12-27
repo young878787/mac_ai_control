@@ -16,6 +16,7 @@ from mac_ai.router.chat import emotion_va, memory
 from mac_ai.router.llm import cloud_client
 from mac_ai.router.macos import context, native
 from mac_ai.router.text import lexicon, normalize
+from support import native_guard
 from support.clock import Clock
 from support.fakes.cloud import KEY
 
@@ -46,6 +47,19 @@ def _isolate_router(request, monkeypatch, tmp_path):
     yield
     cloud_client.reset()
     config.reset_env_cache()
+
+
+@pytest.fixture(autouse=True)
+def _guard_real_os(request, monkeypatch):
+    """離線測試不得碰到真的作業系統：產品程式載入系統 DLL、comtypes／winrt／Pillow、經 proc 起子程序都會被擋下，而且這個測試判失敗。
+    需要這些操作的測試用 sh、find_env、native_calls 等模擬介面；真的硬體在 tests/real。回傳被擋下的操作（測防護本身時用 clear() 清掉）"""
+    if any(request.node.get_closest_marker(m) for m in ("app", "live", "cloud", "real_os")):
+        yield []
+        return
+    blocked: list = []
+    native_guard.install(monkeypatch.setattr, blocked)
+    yield blocked
+    assert blocked == [], f"測試繞過模擬介面，碰到真的作業系統：{blocked}"
 
 
 @pytest.fixture
@@ -272,6 +286,7 @@ def find_env(monkeypatch, tmp_path):
     home = tmp_path.resolve() / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # Windows 的 expanduser 看這個
     env = types.SimpleNamespace(home=home, calls=[], mdfind_paths=[], mdfind_error=None)
 
     def fake_run(cmd, **kw):

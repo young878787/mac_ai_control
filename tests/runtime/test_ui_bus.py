@@ -4,6 +4,7 @@ import json
 import queue
 import statistics
 import subprocess
+import sys
 import threading
 import time
 
@@ -248,6 +249,11 @@ def test_correct_token_without_origin_connects(bus):
 
 
 def test_listens_on_loopback_only(bus):
+    if sys.platform == "win32":  # 沒有 lsof；netstat -an 的欄位：協定、本機位址、外部位址（聆聽時埠是 0）、狀態
+        rows = [x.split() for x in subprocess.run(["netstat", "-an"], capture_output=True).stdout.decode("ascii", "ignore").splitlines()]
+        listening = [x[1] for x in rows if len(x) >= 3 and x[0] == "TCP" and x[1].endswith(f":{bus.port}") and x[2].endswith(":0")]
+        assert listening == [f"127.0.0.1:{bus.port}"]
+        return
     out = subprocess.run(["lsof", "-nP", f"-iTCP:{bus.port}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout
     assert f"127.0.0.1:{bus.port}" in out and "*:" not in out and "0.0.0.0" not in out, out
 

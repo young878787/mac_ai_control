@@ -5,8 +5,11 @@ import sys
 import threading
 from pathlib import Path
 
+import pytest
+
 from mac_ai import config
 from mac_ai.assistant import command_record, command_worker
+from mac_ai.router.text import normalize
 from mac_ai.stt.latency_log import RUN_ID, JsonlLog
 
 sys.path.insert(0, str(config.ROOT / "scripts"))
@@ -64,6 +67,29 @@ def test_command_record_has_steps_intent_ms_and_hides_home_dir_and_choices():
     assert st["intent"] == {"domain": "file", "verb": "find"} and st["ms"] == 8.0 and st["status"] == "ok"
     assert st["logs"] == ["✅ 已在 Finder 顯示 ~/Documents/報告.pdf"]
     assert "choices" not in st and "find_ms" not in st and home not in json.dumps(rec, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("home, text, expected", [
+    ("/Users/me", "已開啟 /Users/me/a.pdf", "已開啟 ~/a.pdf"),
+    ("/Users/me", "/users/ME/a.pdf", "/users/ME/a.pdf"),  # macOS 維持原本的逐字比對
+    (r"C:\Users\王 (小)", r"已開啟 C:\Users\王 (小)\a.pdf", r"已開啟 ~\a.pdf"),
+    (r"C:\Users\王 (小)", "c:/users/王 (小)/a.pdf", "~/a.pdf"),
+    (r"C:\Users\王 (小)", r"[WinError 2] 'C:\\Users\\王 (小)\\a.pdf'", r"[WinError 2] '~\\a.pdf'"),  # 例外訊息裡 repr 過的路徑
+    (r"C:\Users\王 (小)", r"D:\Users\王 (小)\a.pdf", r"D:\Users\王 (小)\a.pdf"),
+])
+def test_hide_home_covers_both_platforms(home, text, expected):
+    assert config.hide_home(text, home) == expected
+    assert config.hide_home({text: [text, 1, None, {"k": (text,)}]}, home) == {expected: [expected, 1, None, {"k": [expected]}]}
+
+
+def test_worker_failure_record_hides_home_dir():
+    path = str(Path.home() / "報告.pdf")
+
+    def boom(cmd):
+        raise FileNotFoundError(2, "找不到", path)  # 訊息裡的路徑是 repr，Windows 會有兩個反斜線
+
+    records = _run_worker(boom, f"打開 {path}")
+    assert Path.home().name not in json.dumps(records, ensure_ascii=False) and records[0]["ok"] is False
 
 
 def test_worker_writes_one_command_record_per_command_in_order():
@@ -234,3 +260,12 @@ def test_command_record_keeps_expand_only_when_present():
     outcome = {"stages": {}, "replies": [], "total_ms": 1.0, "steps": []}
     assert command_record({**base, "expand": "chat"}, outcome)["expand"] == "chat"
     assert "expand" not in command_record(base, outcome)
+
+
+def test_normalize_log_hides_home_dir(monkeypatch, tmp_path):
+    log = tmp_path / "normalize.jsonl"
+    monkeypatch.setattr(normalize, "NORMALIZE_LOG", log)
+    raw = f"打開 {Path.home() / '報告.pdf'}，把音量調到三十"
+    normalize.log_normalization(raw, normalize.normalize_utterance(raw))
+    text = log.read_text(encoding="utf-8")
+    assert "音量調到30" in text and Path.home().name not in text

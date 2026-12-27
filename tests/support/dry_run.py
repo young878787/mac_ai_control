@@ -2,7 +2,7 @@
 
 模型呼叫與路由是真的（Fast Path、前景 Chat、背景 Agent、validate_calls、工具名稱封鎖、記憶、run_tool → _dispatch）；
 只有工具函式換成記錄器：記下工具名稱與參數，回 `✅ [dry-run] 工具(參數)`
-底層的安全網（subprocess.run／Popen、proc._run、native 的對外函式）一律擋下並記錄，萬一有路徑繞過記錄器也不會動到 Mac；
+底層的安全網（subprocess.run／Popen、proc._run、native 的對外函式、系統 DLL 與 comtypes／winrt／Pillow）一律擋下並記錄，萬一有路徑繞過記錄器也不會動到這台電腦；
 讀前景也會被擋，這時對象退回預設。資料庫與紀錄檔指到暫存資料夾，離開時刪除並還原所有替換。
 
     with dry_run() as run:
@@ -28,6 +28,7 @@ from mac_ai.router.state import prefs_db
 from mac_ai.router.intent import catalog
 from mac_ai.router.macos import native, proc
 from mac_ai.router.text import normalize
+from support import native_guard
 from mac_ai.router import pipeline  # noqa: F401  先載入整條管線（含 local_actions 登錄 LOCAL_TOOLS、各工具模組的 _run），替換才蓋得到
 
 DISPATCH_NAMES = ("control_mac_app", "web_search_or_open_url", "browser_tab", "open_project", "read_screen")  # actions._dispatch 直接以同名引用呼叫的工具
@@ -98,6 +99,7 @@ def dry_run() -> Iterator[DryRun]:
                 patch(mod, "_run", _blocker(run, "proc._run", lambda *a, **kw: (False, "dry-run 擋下")))
         for name, ret in NATIVE_RETURNS.items():
             patch(native, name, _blocker(run, f"native.{name}", lambda *a, _ret=ret, **kw: _ret))
+        native_guard.install(patch, run.blocked, subprocesses=False)
         # 狀態與檔案：暫存、每次全新
         patch(prefs_db, "MUSIC_DB", music_db)
         patch(memory, "STORE", memory.MemoryStore())

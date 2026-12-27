@@ -102,7 +102,7 @@ copy .env.example .env            # Fast Path 以外的句子需要填 AI_API_KE
 
 啟動：`.venv\Scripts\python.exe main.py`
 
-已知限制：拼音矯正與簡轉繁依賴 macOS 的 ICU，在 Windows 不會作用；`pytest` 在 Windows 上還有失敗項目；語音辨識的實際準確度沒有用真人語音驗收過。
+拼音矯正與簡轉繁用 Windows 內建的 `icu.dll`（Windows 10 1903 起）。已知限制：語音辨識的實際準確度沒有用真人語音驗收過。
 
 ## 環境需求
 

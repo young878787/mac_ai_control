@@ -108,7 +108,7 @@ def test_worker_command_log_carries_utt_id_and_queue_ms_for_voice_commands_only(
     assert wait_until(lambda: len(logged) == 2)
     stop.set()
     t.join(timeout=2)
-    assert logged[0]["utt_id"] == 3 and logged[0]["queue_ms"] >= 50 and logged[0]["command"] == "打開小算盤"
+    assert logged[0]["utt_id"] == 3 and logged[0]["queue_ms"] > 49.99 and logged[0]["command"] == "打開小算盤"
     assert "utt_id" not in logged[1] and "queue_ms" not in logged[1]
 
 

@@ -1,4 +1,4 @@
-"""簡體字轉繁體：macOS 內建 ICU（CoreFoundation 的 CFStringTransform，ctypes，不需額外套件）。
+"""簡體字轉繁體：系統內建 ICU（macOS 用 CoreFoundation 的 CFStringTransform，Windows 用 icu.dll；ctypes，不需額外套件）。
 
 為什麼不整句轉換：ICU 的 Hans-Hant 會把繁體字也改掉（實測「退回路徑」→「退迴路徑」）。所以只替換兩類位置：
 1. Big5（cp950）編不出來的 CJK 字——臺灣正體文字都在 Big5 裡，編不出來的幾乎一定是簡體字；
@@ -7,8 +7,11 @@
 所有函式都不拋例外：載入失敗、轉換失敗、長度不符一律回傳原文。"""
 import ctypes
 import ctypes.util
+import sys
 from ctypes import c_bool, c_char_p, c_long, c_uint32, c_void_p
 from typing import List, Optional
+
+from mac_ai.router.text import pinyin
 
 _UTF8 = 0x08000100
 _lib: Optional[tuple] = None
@@ -57,6 +60,8 @@ def _load() -> Optional[tuple]:
 
 
 def _icu(text: str) -> Optional[str]:
+    if sys.platform == "win32":  # 沒有 CoreFoundation；同一套 ICU 規則
+        return pinyin.icu_transform("Hans-Hant", text)
     lib = _load()
     if lib is None:
         return None

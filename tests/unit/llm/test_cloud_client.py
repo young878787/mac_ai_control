@@ -1,5 +1,6 @@
 """cloud_client：.env 讀取與權限、回應快取開關、洩漏思考內容與簡體字的清理（假雲端）"""
 import os
+import sys
 
 import pytest
 
@@ -62,6 +63,7 @@ def test_http_url_disables_cloud_and_warns_once(cloud, monkeypatch, tmp_path, ca
     assert out.count("不是 https") == 1 and KEY not in out
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows 沒有 Unix 權限位元，chmod 設不出「其他人可讀」")
 def test_loose_env_permission_warns_once(cloud, capsys):
     config.ENV_PATH.chmod(0o644)
     assert cloud_client.settings() is not None and cloud_client.settings() is not None
@@ -71,6 +73,13 @@ def test_loose_env_permission_warns_once(cloud, capsys):
 def test_strict_env_permission_does_not_warn(cloud, capsys):
     assert cloud_client.settings() is not None
     assert "chmod" not in capsys.readouterr().out
+
+
+def test_windows_never_suggests_chmod(cloud, monkeypatch, capsys):
+    """Windows 的 st_mode 永遠像「其他使用者可讀」，chmod 也沒作用：不提醒"""
+    monkeypatch.setattr(cloud_client, "_WINDOWS", True)
+    config.ENV_PATH.chmod(0o644)
+    assert cloud_client.settings() is not None and "chmod" not in capsys.readouterr().out
 
 
 def test_cloud_enabled_false_means_local_only(cloud, monkeypatch):
@@ -332,8 +341,9 @@ def test_hant_fails_safe(monkeypatch):
 def test_hant_missing_library_returns_input(monkeypatch):
     monkeypatch.setattr(hant, "_lib", None)
     monkeypatch.setattr(hant, "_load_failed", False)
+    monkeypatch.setattr(hant.pinyin, "_icu", {})
     monkeypatch.setattr(hant.ctypes, "CDLL", lambda *a: (_ for _ in ()).throw(OSError("no lib")))
-    assert hant.hans_to_hant("远离") == "远离" and hant._load_failed is True
+    assert hant.hans_to_hant("远离") == "远离" and (hant._load_failed or hant.pinyin._icu == {"Hans-Hant": None})
 
 
 def test_hant_skips_icu_without_simplified_chars(monkeypatch):

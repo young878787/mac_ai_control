@@ -1,6 +1,8 @@
 """已安裝 App 清單（catalog）與檔案搜尋（mdfind 結果過濾、排序、安全規則）"""
 import json
+import os
 import subprocess
+import sys
 
 import pytest
 
@@ -11,6 +13,7 @@ from mac_ai.router.intent import catalog
 from mac_ai.router.exec.exec_context import ExecContext
 from support.clock import Clock
 
+DOCS = os.path.join("~", "docs")  # 顯示給使用者的資料夾，斜線依平台
 REAL_SCAN = catalog._scan_installed  # conftest 的 autouse fixture 會把它換成空清單，這裡要測真的解析邏輯
 
 
@@ -167,7 +170,7 @@ def test_single_result_is_revealed_not_opened(find_env):
     find_env.mdfind_paths = [path]
     out = la.find_file(name="驗收單一檔Z", ctx=ExecContext())
     assert find_env.opens() == [["open", "-R", str(path)]]
-    assert out == "✅ 已在 Finder 中顯示：驗收單一檔Z.pdf（~/docs）"
+    assert out == f"✅ 已在 Finder 中顯示：驗收單一檔Z.pdf（{DOCS}）"
 
 
 def test_single_result_with_open_opens_the_file(find_env):
@@ -193,7 +196,8 @@ def test_plain_file_without_extension_can_be_opened(find_env):
     path = find_env.touch("docs/README", mode=0o644)
     find_env.mdfind_paths = [path]
     la.find_file(name="README", action="open", ctx=ExecContext())
-    assert find_env.opens() == [["open", str(path)]]
+    unknown = sys.platform == "win32"  # Windows 沒有執行權限位元，分不出是不是執行檔：一律只顯示（Windows 計畫 W5）
+    assert find_env.opens() == [["open", "-R", str(path)] if unknown else ["open", str(path)]]
 
 
 def test_zero_results_with_local_evidence_says_not_on_this_mac(find_env):
@@ -231,11 +235,11 @@ def test_multiple_results_become_a_choice_list(find_env):
     ctx.step = {}
     out = la.find_file(name="驗收報告", ctx=ctx)
     assert find_env.opens() == []  # 多筆不執行任何動作
-    assert out.startswith("✅ 找到 3 筆「驗收報告」") and "1. 驗收報告A.pdf（~/docs）" in out and "3. 驗收報告C.pdf（~/docs）" in out
+    assert out.startswith("✅ 找到 3 筆「驗收報告」") and f"1. 驗收報告A.pdf（{DOCS}）" in out and f"3. 驗收報告C.pdf（{DOCS}）" in out
     payload = ctx.step["choices"]
     assert [i["name"] for i in payload["items"]] == ["驗收報告A.pdf", "驗收報告B.pdf", "驗收報告C.pdf"]
     assert payload["total"] == 3 and payload["default_action"] == "reveal" and payload["query"] == "驗收報告"
-    assert all(i["dir"] == "~/docs" and i["kind"] == "pdf" for i in payload["items"])
+    assert all(i["dir"] == DOCS and i["kind"] == "pdf" for i in payload["items"])
     assert str(find_env.home) not in json.dumps(payload, ensure_ascii=False)  # 完整路徑不送給 UI
     assert len(ctx.replies) == 1 and "找到 3 筆" in ctx.replies[0]
     assert choices.STORE.get().paths == [str(p) for p in paths]

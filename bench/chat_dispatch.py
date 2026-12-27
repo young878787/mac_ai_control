@@ -325,7 +325,7 @@ def main() -> int:
     rows, ok = {"l1": cmd_l1, "l2": cmd_l2, "l3": cmd_l3, "relay": cmd_relay}[args.item](args)
     out = config.LOG_DIR / "chat_dispatch" / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.item}.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("".join(json.dumps(r, ensure_ascii=False, default=str).replace(str(Path.home()), "~") + "\n" for r in rows), encoding="utf-8")
+    out.write_text("".join(json.dumps(config.hide_home(json.loads(json.dumps(r, default=str))), ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     print(f"紀錄：{out}")
     return 0 if ok else 1
 

@@ -126,7 +126,7 @@ def serve():
 
 @contextmanager
 def open_session(running, cfg=None):
-    with connect(running.url, open_timeout=5) as ws:
+    with connect(running.url, open_timeout=5, close_timeout=1) as ws:
         ws.send(json.dumps(CONFIG if cfg is None else cfg))
         yield ws
 
@@ -144,6 +144,21 @@ def recv_until(ws, kind, timeout=3.0):
             return event, seen
         seen.append(event)
     raise AssertionError(f"沒收到 {kind}：{seen}")
+
+
+def recv_close(ws, timeout=3.0):
+    """收事件直到伺服器的關閉訊框；回傳 (關閉碼, 之前收到的事件)。看訊框、不等連線結束：Windows 偶爾收不到 TCP 收尾（見 STT_CLOSE_TIMEOUT_S）"""
+    seen, deadline = [], time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            seen.append(recv_event(ws, 0.05))
+        except TimeoutError:
+            if ws.protocol.close_rcvd is not None:
+                break
+        except ConnectionClosed:
+            break
+    assert ws.protocol.close_rcvd is not None, f"沒收到關閉訊框：{seen}"
+    return ws.protocol.close_rcvd.code, seen
 
 
 def no_event(ws, wait=0.4):
@@ -243,9 +258,7 @@ def test_a1_close_message_ends_the_session_without_a_final(serve):
         ws.send(pcm(0.4))
         recv_until(ws, "partial")
         ws.send(json.dumps({"type": "close"}))
-        with pytest.raises(ConnectionClosed):
-            while True:
-                assert recv_event(ws)["type"] != "final"
+        assert all(event["type"] != "final" for event in recv_close(ws)[1])
     assert running.health()["sessions_active"] == 0
 
 
@@ -272,10 +285,7 @@ def test_a1_extra_hints_are_ignored_and_logged_known_ones_are_not(serve):
 def expect_error_then_close(ws, code, close_code):
     event = recv_event(ws)
     assert event["type"] == "error" and event["code"] == code and event["message"]
-    with pytest.raises(ConnectionClosed) as info:
-        while True:
-            ws.recv(timeout=3)
-    assert info.value.rcvd.code == close_code
+    assert recv_close(ws)[0] == close_code
 
 
 @pytest.mark.parametrize("cfg", [
@@ -287,7 +297,7 @@ def expect_error_then_close(ws, code, close_code):
 ])
 def test_a2_bad_config_is_protocol_error_1002(serve, cfg):
     running = serve()
-    with connect(running.url, open_timeout=5) as ws:
+    with connect(running.url, open_timeout=5, close_timeout=1) as ws:
         ws.send(json.dumps(cfg))
         expect_error_then_close(ws, "protocol", 1002)
     assert running.health()["sessions_active"] == 0
@@ -296,14 +306,14 @@ def test_a2_bad_config_is_protocol_error_1002(serve, cfg):
 def test_a2_first_message_not_json_or_binary_is_protocol_error(serve):
     running = serve()
     for first in ("{oops", b"\x00\x01"):
-        with connect(running.url, open_timeout=5) as ws:
+        with connect(running.url, open_timeout=5, close_timeout=1) as ws:
             ws.send(first)
             expect_error_then_close(ws, "protocol", 1002)
 
 
 def test_a2_config_must_arrive_in_time(serve):
     running = serve(config_timeout_s=0.3)  # 產品是 10 秒（macos-stt _WS_CONFIG_TIMEOUT）
-    with connect(running.url, open_timeout=5) as ws:
+    with connect(running.url, open_timeout=5, close_timeout=1) as ws:
         expect_error_then_close(ws, "protocol", 1002)
 
 
@@ -325,9 +335,7 @@ def test_a2_too_many_sessions_is_1013_and_slot_is_released_afterwards(serve):
         with open_session(running) as third:
             event = recv_event(third)
             assert event["type"] == "error" and event["code"] == "too_many_sessions"  # macos-stt：同樣的 code 與 1013
-            with pytest.raises(ConnectionClosed) as info:
-                third.recv(timeout=3)
-            assert info.value.rcvd.code == 1013
+            assert recv_close(third) == (1013, [])
         first.close()
         deadline = time.monotonic() + 3
         while running.health()["sessions_active"] != 1 and time.monotonic() < deadline:

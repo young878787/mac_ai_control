@@ -15,7 +15,6 @@ import sys
 import time
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 from typing import Dict, List, Tuple
 
 from chat_dispatch import REPEAT, Session, _brief, _checks  # 先載入：它把專案根目錄與 tests/ 放進 sys.path
@@ -120,7 +119,7 @@ def main() -> int:
     rows, ok = {"fast": cmd_fast, "agent": cmd_agent}[args.item](args)
     out = config.LOG_DIR / "tool_calls" / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.item}.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("".join(json.dumps(r, ensure_ascii=False, default=str).replace(str(Path.home()), "~") + "\n" for r in rows), encoding="utf-8")
+    out.write_text("".join(json.dumps(config.hide_home(json.loads(json.dumps(r, default=str))), ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     print(f"紀錄：{out}")
     return 0 if ok else 1
 

@@ -221,21 +221,26 @@ def test_database_error_does_not_break_the_answer(monkeypatch, sh, net, at_noon,
 
 def test_clock_is_taipei_time_even_if_machine_timezone_differs(monkeypatch, sh, net, with_key):
     """氣象署時段是台北時間：現在時間用 UTC+8 換算，不依賴這台電腦的時區（洛杉磯此刻還是 11-22 18:00）"""
+    import ctypes
     import os
+    import sys
     import time
+    windows = sys.platform == "win32"  # 沒有 time.tzset，用 C 執行階段的 _tzset；時區名稱只收 POSIX 格式
+    tzset = ctypes.CDLL("ucrtbase")._tzset if windows else time.tzset
     forbid_cloud(monkeypatch)
     monkeypatch.setattr(prefs_db, "_now", lambda: NOW_EPOCH)
     old = os.environ.get("TZ")
-    os.environ["TZ"] = "America/Los_Angeles"
-    time.tzset()
+    os.environ["TZ"] = "PST8PDT" if windows else "America/Los_Angeles"
+    tzset()
     try:
+        assert time.localtime(NOW_EPOCH)[2:4] == (22, 18)  # 真的換到洛杉磯了
         assert say("台北天氣")["replies"] == [CWA_TODAY]
     finally:
         if old is None:
             os.environ.pop("TZ", None)
         else:
             os.environ["TZ"] = old
-        time.tzset()
+        tzset()
 
 
 # ---------- 超過 36 小時、slow 段不受影響 ----------
