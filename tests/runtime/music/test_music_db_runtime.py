@@ -55,6 +55,12 @@ def test_d6_fake_play_media_does_not_load_alembic(tmp_path):
         "    return R((FIX / f'{kind}_qingtian.json').read_bytes())\n"
         "urllib.request.urlopen = fake_urlopen\n"
         "subprocess.run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, '', '')\n"
+        # 子程序不受 conftest 保護：自己裝防護、固定用 macOS 實作，不然在 Windows 上會真的暫停音樂並開瀏覽器播歌
+        f"sys.path.insert(0, {str(ROOT / 'tests')!r})\n"
+        "from mac_ai import config\n"
+        "from support import native_guard\n"
+        "config.WINDOWS, touched = False, []\n"
+        "native_guard.install(setattr, touched, subprocesses=False)\n"
         "import mac_ai.router.intent.fast_path\n"
         "from mac_ai import db\n"
         "from mac_ai.router.local_tools import music_tools as la\n"
@@ -64,12 +70,12 @@ def test_d6_fake_play_media_does_not_load_alembic(tmp_path):
         "out = la.play_media('晴天')\n"
         "n = prefs_db.MUSIC_DB.conn().execute(\"SELECT COUNT(*) FROM events WHERE kind='play'\").fetchone()[0]\n"
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in ('alembic', 'sqlalchemy'))\n"
-        "print(json.dumps({'out': out, 'events': n, 'bad': bad}, ensure_ascii=False))\n"
+        "print(json.dumps({'out': out, 'events': n, 'bad': bad, 'touched': touched}, ensure_ascii=False))\n"
     )
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     got = json.loads(out.stdout.strip().splitlines()[-1])
-    assert got["out"].startswith("✅ 播放：") and got["events"] == 1 and got["bad"] == []
+    assert got["out"].startswith("✅ 播放：") and got["events"] == 1 and got["bad"] == [] and got["touched"] == []
 
 
 def test_d6_ensure_schema_is_the_only_place_that_loads_alembic(tmp_path):

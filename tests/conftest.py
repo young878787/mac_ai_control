@@ -21,6 +21,8 @@ from support import native_guard
 from support.clock import Clock
 from support.fakes.cloud import KEY
 
+native_guard.block_audio()  # 收集測試時就會 import main，fixture 來不及擋
+
 
 @pytest.fixture(autouse=True)
 def _isolate_router(request, monkeypatch, tmp_path):

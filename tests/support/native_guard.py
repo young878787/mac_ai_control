@@ -5,6 +5,7 @@ import builtins
 import ctypes
 import subprocess
 import sys
+import types
 from typing import Callable, List
 
 if sys.platform == "win32":
@@ -30,6 +31,20 @@ def _refuse(blocked: List[str], label: str) -> Callable:
         blocked.append(label)
         raise RealOsBlocked(f"測試防護：不執行 {label}")
     return refuse
+
+
+def block_audio() -> None:
+    """換成假的 sounddevice：真的一載入就會掃描並初始化這台電腦的音訊裝置，使用者正在聽的音樂可能受影響。
+    要在 import main／mac_ai.stt.mic 之前呼叫；開麥克風一律失敗"""
+    fake = types.ModuleType("sounddevice")
+
+    class PortAudioError(Exception):
+        pass
+
+    def refuse(*a, **kw):
+        raise PortAudioError("測試防護：不使用真的音訊裝置")
+    fake.PortAudioError, fake.InputStream = PortAudioError, refuse
+    sys.modules["sounddevice"] = fake
 
 
 class _ImportBlocker:

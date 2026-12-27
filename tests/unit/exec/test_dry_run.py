@@ -127,6 +127,14 @@ def test_guard_blocks_windows_only_entry_points(_guard_real_os, code):
     _guard_real_os.clear()
 
 
+def test_tests_never_touch_the_real_audio_device():
+    """真的 sounddevice 一載入就初始化音訊裝置，會影響使用者正在聽的音樂"""
+    from mac_ai.stt import mic
+    assert getattr(mic.sd, "__file__", None) is None and "_sounddevice" not in sys.modules
+    with pytest.raises(OSError, match="不使用真的音訊裝置"):
+        mic.MicSource().start()
+
+
 def test_guard_blocks_subprocesses_started_by_the_product(_guard_real_os):
     assert proc._run(["open", "-a", "Safari"])[0] is False
     assert _guard_real_os == ["subprocess open -a Safari"]
