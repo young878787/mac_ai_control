@@ -2,7 +2,7 @@
 
 - 狀態：採用（修改 [0005](0005-local-first-find.md) 第 3 點：搜尋方式、排除的資料夾與能不能開檔，Windows 用這裡的規則）
 - 日期：2026-12-27
-- 來源：[Windows 計畫](../plans/active/2026-12-27-windows-port.md) W5、§4.2；使用者 2026-12-27 的決定
+- 來源：[Windows 計畫](../plans/completed/2026-12-27-windows-port.md) W5、§4.2；使用者 2026-12-27 的決定
 
 ## 背景
 

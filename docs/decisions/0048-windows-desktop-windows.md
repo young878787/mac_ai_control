@@ -2,7 +2,7 @@
 
 - 狀態：採用
 - 日期：2026-12-27
-- 來源：[Windows 計畫](../plans/active/2026-12-27-windows-port.md) §3.5 第 8 點、§4.5
+- 來源：[Windows 計畫](../plans/completed/2026-12-27-windows-port.md) §3.5 第 8 點、§4.5
 
 ## 背景
 

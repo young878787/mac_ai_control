@@ -2,7 +2,7 @@
 
 - 狀態：採用（修改 [0006](0006-front-window-target.md)（前景的讀法依平台不同，對象順序不變）、[0026](0026-import-linter.md) 的 C4、C5（禁止碰平台層，刪掉 catalog 例外）、[0041](0041-dir-file-limit.md)（router 子套件由 10 個變 12 個））
 - 日期：2026-12-27
-- 來源：[Windows 計畫](../plans/active/2026-12-27-windows-port.md) W1、W11、§4.1、§4.2；使用者 2026-12-27 的決定
+- 來源：[Windows 計畫](../plans/completed/2026-12-27-windows-port.md) W1、W11、§4.1、§4.2；使用者 2026-12-27 的決定
 
 ## 背景
 

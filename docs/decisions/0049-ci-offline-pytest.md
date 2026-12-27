@@ -2,7 +2,7 @@
 
 - 狀態：採用（修改 [0025](0025-static-checks.md)「CI 不跑 pytest」）
 - 日期：2026-12-27
-- 來源：[Windows 計畫](../plans/active/2026-12-27-windows-port.md) §4.6
+- 來源：[Windows 計畫](../plans/completed/2026-12-27-windows-port.md) §4.6
 
 ## 背景
 
@@ -17,4 +17,4 @@
 ## 影響
 
 - 綠燈不代表實機可用：代管的機器是 Windows Server 與虛擬機，也不跑 live／cloud／app。
-- 還沒有在 GitHub 上跑過，只在本機用沒有模型檔的乾淨環境確認過 Windows 這一份；macOS 那一份要等第一次推送才知道結果。
+- 寫這份 ADR 時還沒有推送，只在本機用沒有模型檔的乾淨環境確認過 Windows 這一份；macOS 那一份從第一次推送開始，以 GitHub 的檢查結果為準。
