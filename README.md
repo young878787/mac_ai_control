@@ -327,7 +327,7 @@ ls node_modules/electron/dist >/dev/null 2>&1 || node node_modules/electron/inst
 | 操作 | 效果 |
 |---|---|
 | 說喚醒詞 | 角色出場、頭上出現會話光環（倒數環）；60 秒內每句免喚醒詞、每句重新計時 |
-| `⌥Space`（可在 Electron 的 `userData/settings.json` 的 `shortcut` 改） | 叫出／關閉輸入框，Enter 送出（不用喚醒詞）、Esc 關閉；收音時 partial 以灰字顯示在輸入框裡 |
+| `⌥Space`，Windows 是 `Ctrl+Alt+Space`（可在 Electron 的 `userData/settings.json` 的 `shortcut` 改） | 叫出／關閉輸入框，Enter 送出（不用喚醒詞）、Esc 關閉；收音時 partial 以灰字顯示在輸入框裡 |
 | 點頭部 | 出場並開啟會話，並彈出快捷泡泡「💬 聊天室」；點身體：開心動作（同樣彈出快捷泡泡）。再點一下角色、5 秒沒操作會收起 |
 | 點「💬 聊天室」／右鍵「聊天室」 | 開關聊天室視窗（手動開啟不會自動收）；視窗內可看完整對話、展開每一步的狀態／路線／耗時，多行輸入框 Enter 送出、Shift+Enter 換行 |
 | 拖曳 | 只能沿螢幕下緣左右移動，位置會記住 |

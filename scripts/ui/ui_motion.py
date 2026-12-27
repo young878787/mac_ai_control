@@ -33,7 +33,7 @@ def analyze(kind: str, trace_file: Path) -> dict:
     node = shutil.which("node")
     if node is None:
         raise ServiceError("找不到 node（指標計算需要，和 cd desktop && node --test 相同）")
-    out = subprocess.run([node, str(config.UI_DIR / "dev" / "motion-metrics.js"), kind, str(trace_file)], capture_output=True, text=True, timeout=120)
+    out = subprocess.run([node, str(config.UI_DIR / "dev" / "motion-metrics.js"), kind, str(trace_file)], capture_output=True, text=True, encoding="utf-8", timeout=120)
     if out.returncode != 0:
         raise ServiceError(f"指標計算失敗：{out.stderr.strip()}")
     return json.loads(out.stdout)
@@ -70,7 +70,7 @@ def main() -> int:
             if path.exists():
                 time.sleep(0.5)  # 等檔案寫完
                 try:
-                    if json.loads(path.read_text()) is not None:
+                    if json.loads(path.read_text(encoding="utf-8")) is not None:
                         return path
                 except json.JSONDecodeError:
                     pass

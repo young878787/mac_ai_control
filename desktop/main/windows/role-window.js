@@ -2,6 +2,7 @@
 import { BrowserWindow, screen } from 'electron';
 import path from 'node:path';
 import { forwardConsole } from '../console.js';
+import { windowProfile } from '../platform.js';
 import { loadSettings, saveSettings } from '../settings.js';
 
 export const WIN_W = 360, WIN_H = 560;
@@ -13,7 +14,7 @@ export function createRoleWindow({ root }) {
   /** @type {BrowserWindow | null} */
   let win = null;
   let ignoring = true;               // 目前是否讓滑鼠穿透
-  let dragStartX = 0;
+  let dragStart = { x: 0, y: 0 };
   let gazeOn = false;                // 畫面要求傳游標位置（出場時）
 
   const alive = () => !!win && !win.isDestroyed();
@@ -32,7 +33,7 @@ export function createRoleWindow({ root }) {
     create() {
       win = new BrowserWindow({
         width: WIN_W, height: WIN_H, show: false, transparent: true, frame: false, hasShadow: false, resizable: false,
-        skipTaskbar: true, type: 'panel', backgroundColor: '#00000000', enableLargerThanScreen: true,
+        skipTaskbar: true, type: windowProfile().type, backgroundColor: '#00000000', enableLargerThanScreen: true,
         webPreferences: { preload: path.join(root, 'preload', 'role.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true,
           backgroundThrottling: false },
       });
@@ -57,10 +58,11 @@ export function createRoleWindow({ root }) {
       if (!win) return;
       if (on) win.focus(); else win.blur();
     },
-    dragStart() { dragStartX = win.getBounds().x; },
+    dragStart() { dragStart = win.getBounds(); },
     dragMove(dx) {
       const b = screen.getPrimaryDisplay().bounds;
-      win.setPosition(clampX(dragStartX + dx, b), win.getBounds().y);
+      // 連大小一起設：Windows 的縮放比例不是整數時，每次 setPosition 都會讓視窗多出 1 px
+      win.setBounds({ x: clampX(dragStart.x + dx, b), y: dragStart.y, width: WIN_W, height: WIN_H });
     },
     dragEnd() { saveSettings({ x: win.getBounds().x }); },
     /** 開始背景工作：出場時固定間隔把游標位置（相對視窗）傳給畫面；螢幕設定改變時重新擺位 */

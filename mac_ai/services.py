@@ -212,7 +212,7 @@ def find_electron() -> Optional[Path]:
 def check_ui_ready(model: Optional[Path] = None) -> Optional[str]:
     """--ui 需要的檔案都在就回傳 None，否則回傳缺什麼與怎麼補；model 沒給就用 config.UI_MODEL_PATH"""
     if find_electron() is None:
-        return f"找不到 Electron，請先安裝：cd {config.UI_DIR} && npm install"
+        return f"找不到 Electron，請先安裝：在 {config.UI_DIR} 執行 npm install，還是沒有就再執行 node node_modules/electron/install.js"
     core = config.UI_DIR / "vendor" / "live2dcubismcore.min.js"
     if not core.is_file():
         return f"找不到 Live2D Cubism Core：{core}（到 Live2D 官網下載 Cubism SDK for Web，把 Core/live2dcubismcore.min.js 放到這裡）"

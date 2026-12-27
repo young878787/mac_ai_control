@@ -146,7 +146,7 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 | `renderer/engine/` | 渲染 | `stage`（Cubism Core 就緒、PIXI 應用程式、讀像素）、`load-model`（載模型並依固定順序裝修補、讀動作表情檔）、`loop`（rAF／停格計時器、逐幀統計）、PIXI／pixi-live2d-display 的修補（`compat/`，含 `render-orders`）、物理時鐘、頂點內插 | `rig/` |
 | `renderer/animation/` | 動畫 | 程序層（擬人化）：`mixer`（彈簧、角度上限）、`ambient`（頭身曲線、掃視、漂移）、`face`（眨眼、眼皮與眉毛事件）、`procedural`（依參數所有權寫參數陣列）、`animator`（語意名稱→動作／表情／手勢三個佇列、進退場、每個計算幀的參數疊加到物理與 pose3 部件切換）；時間、亂數與語意名稱由外部注入，不 import `domain/`（導演的計畫與 `idle`／`none` 名稱由 `app.js` 轉交） | `engine/`、`rig/` |
 | `renderer/role/`、`renderer/chat/` | 畫面 | DOM 與事件接線，唯一能碰 `document` 的層。`role/app.js` 只做組裝（`applyEffects`、每幀順序、後端事件）；`pointer`（點擊穿透、拖曳）、`probe`（`window.__ui` 與動作軌跡）、`widgets` | 以上全部 |
-| `main/` | main 行程 | 視窗、匯流排連線（唯一持有 token）、IPC、`ui.jsonl`、除錯鉤子 | `domain/`、`shared/` |
+| `main/` | main 行程 | 視窗、平台差異（`platform.js`）、匯流排連線（唯一持有 token）、IPC、`ui.jsonl`、除錯鉤子 | `domain/`、`shared/` |
 | `preload/` | sandbox | 只做 contextBridge；sandbox 不能共用常數檔，頻道名稱靠測試比對 | 無 |
 | `dev/` | 量測 | 軌跡指標，正式執行不載入 | `domain/`、`shared/`、`rig/` |
 

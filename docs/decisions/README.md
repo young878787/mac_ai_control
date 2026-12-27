@@ -54,3 +54,4 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0045](0045-windows-browser-and-music.md) | Windows 的瀏覽器分頁與音樂：只動最前面的瀏覽器，音樂走系統播放控制 | 採用 | 點歌 | — | `test:tests/unit/windows/test_windows_media.py` |
 | [0046](0046-windows-file-search.md) | Windows 的檔案搜尋與開檔：索引加直接掃描，只開白名單類型 | 採用 | 找檔案 | — | `test:tests/unit/windows/test_windows_find.py` |
 | [0047](0047-windows-prompts-and-capture.md) | 提示詞每個平台一份；Windows 截圖失敗不改傳整個桌面 | 採用 | 路由 | — | `rule:prompt-prefix-immutable`、`test:tests/unit/llm/test_windows_prompts.py`、`test:tests/unit/windows/test_windows_capture.py`、`test:tests/flow/slow/test_route_windows.py` |
+| [0048](0048-windows-desktop-windows.md) | Windows 的桌面角色：工具視窗、不搶 Alt+Space，移動時固定大小 | 採用 | 桌面 | — | `test:desktop/test/app/platform.test.js` |

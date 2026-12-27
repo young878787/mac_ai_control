@@ -12,7 +12,6 @@
 import argparse
 import json
 import secrets
-import subprocess
 import sys
 import tempfile
 import time
@@ -23,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from mac_ai import config  # noqa: E402
 from mac_ai.services import ServiceError, check_ui_ready, stop_all, ui_service  # noqa: E402
 from mac_ai.ui_bus import UiBus  # noqa: E402
+from desktop_os import electron_processes, frontmost_app  # noqa: E402
 
 AUTO_CLOSE_S = 20.0  # 要和 desktop/domain/chat-log.js 的 AUTO_CLOSE_MS 一致
 EXPAND_NOTICE = "詳細內容在對話視窗"  # 要和 desktop/domain/character.js 的 EXPAND_NOTICE 一致
@@ -116,14 +116,14 @@ def check_capture(capture_dir: Path) -> bool:
     """逐張比對 EXPECTED（R2）與 ATTENTION（擬人化 R1）；None 表示那一欄不檢查"""
     ok = True
     for name, want in ATTENTION.items():
-        got = json.loads((capture_dir / f"{name}.json").read_text())["state"].get("attention")
+        got = json.loads((capture_dir / f"{name}.json").read_text(encoding="utf-8"))["state"].get("attention")
         if got is None:  # 程序層關閉（app.js 的 PROCEDURAL = false）沒有導演，略過情境比對
             print(f"SKIP  {name}：沒有情境（程序層關閉）")
             continue
         ok &= got == want
         print(f"{'PASS' if got == want else 'FAIL'}  {name}：情境 {got}" + ("" if got == want else f"（應為 {want}）"))
     for name, (motion, expression, gesture, out) in EXPECTED.items():
-        s = json.loads((capture_dir / f"{name}.json").read_text())["state"]
+        s = json.loads((capture_dir / f"{name}.json").read_text(encoding="utf-8"))["state"]
         got = (s["motion"], s["snap"]["expression"], s["gesture"], s["poseT"] > 0.5)
         want = (motion, expression, gesture, out)
         passed = all(w is None or g == w for g, w in zip(got, want)) and s["snap"]["gesture"] == s["gesture"]
@@ -131,12 +131,6 @@ def check_capture(capture_dir: Path) -> bool:
         print(f"{'PASS' if passed else 'FAIL'}  {name}：動作 {got[0]}、表情 {got[1]}、手勢 {got[2]}、出場 {got[3]}"
               + ("" if passed else f"（應為 {want}）"))
     return ok
-
-
-def frontmost_app() -> str:
-    out = subprocess.run(["osascript", "-e", 'tell application "System Events" to get name of first process whose frontmost is true'],
-                         capture_output=True, text=True, timeout=10)
-    return out.stdout.strip()
 
 
 def focus_test(bus: UiBus, rounds: int, capture_dir: Path) -> bool:
@@ -150,7 +144,7 @@ def focus_test(bus: UiBus, rounds: int, capture_dir: Path) -> bool:
         time.sleep(0.6)
         bus.publish({"type": "debug_capture", "name": f"focus-open-{i}"})
         time.sleep(0.5)
-        info = json.loads((capture_dir / f"focus-open-{i}.json").read_text())
+        info = json.loads((capture_dir / f"focus-open-{i}.json").read_text(encoding="utf-8"))
         opened += bool(info["state"] and info["state"]["input"] and info["state"]["inputFocused"])
         kept_open += frontmost_app() == before
         bus.publish({"type": "debug_toggle_input"})
@@ -167,7 +161,7 @@ def interact_test(bus: UiBus, received: list, capture_dir: Path) -> bool:
     def state(name: str) -> dict:
         bus.publish({"type": "debug_capture", "name": name})
         time.sleep(0.6)
-        return json.loads((capture_dir / f"{name}.json").read_text())["state"]
+        return json.loads((capture_dir / f"{name}.json").read_text(encoding="utf-8"))["state"]
 
     def check(label: str, ok: bool) -> None:
         print(f"{'PASS' if ok else 'FAIL'}  {label}")
@@ -218,7 +212,7 @@ def choices_test(bus: UiBus, received: list, capture_dir: Path) -> bool:
     def state(name: str) -> dict:
         bus.publish({"type": "debug_capture", "name": name})
         time.sleep(0.7)
-        return json.loads((capture_dir / f"{name}.json").read_text())["state"]
+        return json.loads((capture_dir / f"{name}.json").read_text(encoding="utf-8"))["state"]
 
     def check(label: str, ok: bool) -> None:
         print(f"{'PASS' if ok else 'FAIL'}  {label}")
@@ -262,9 +256,8 @@ EXPAND_RESULTS = [
 
 
 def rss_mb() -> float:
-    """桌面角色相關程序（命令列含 desktop 目錄）的 RSS 加總，MB"""
-    out = subprocess.run(["ps", "-axo", "rss=,command="], capture_output=True, text=True, timeout=10).stdout
-    return sum(int(line.split(None, 1)[0]) for line in out.splitlines() if str(config.UI_DIR) in line) / 1024
+    """桌面角色全部程序的 RSS 加總，MB"""
+    return sum(rss for _, rss, _ in electron_processes()) / 1024
 
 
 def chat_test(bus: UiBus, received: list, capture_dir: Path, rounds: int) -> bool:
@@ -274,7 +267,7 @@ def chat_test(bus: UiBus, received: list, capture_dir: Path, rounds: int) -> boo
     def info(name: str, kind: str = "chat") -> dict:
         bus.publish({"type": "debug_chat_capture" if kind == "chat" else "debug_capture", "name": name})
         time.sleep(0.8)
-        return json.loads((capture_dir / f"{name}.json").read_text())
+        return json.loads((capture_dir / f"{name}.json").read_text(encoding="utf-8"))
 
     def check(label: str, ok: bool) -> None:
         print(f"{'PASS' if ok else 'FAIL'}  {label}")
