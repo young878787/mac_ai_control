@@ -63,8 +63,8 @@ flowchart TD
 | `state` | 偏好資料庫與跨語句暫存 |
 | `intent` | 句子 → 意圖 → 工具呼叫，只判斷不執行（`fast_path` 回傳的 `Match` 只有資料，由 `pipeline` 呼叫工具） |
 | `osapi` | 作業系統操作的統一入口：依 `config.WINDOWS` 選 `macos` 或 `windows` 的實作（函式內 import），兩邊對上是同一組函式 |
-| `macos` | macOS 底層：子資料夾 `base/`（子程序 `proc`、AX `native`）、常用功能 `uia`、前景讀取 `front`、App 清單與開關 `apps`、音量 `audio`、亮度與深色模式 `display`、睡眠與鎖定 `power`、系統資料夾與檔案搜尋 `files`、音樂 `media` |
-| `windows` | Windows 底層：前景與視窗 `front`、開始功能表的 App 與開關 `apps`、`audio`、`display`、`power`、系統資料夾與檔案搜尋 `files`、分頁與常用功能的白名單按鍵 `uia`、音樂 `media`；直接呼叫系統 API，不走 PowerShell |
+| `macos` | macOS 底層：子資料夾 `base/`（子程序 `proc`、AX `native`）、常用功能 `uia`、前景讀取 `front`、App 清單與開關 `apps`、音量 `audio`、亮度與深色模式 `display`、睡眠與鎖定 `power`、系統資料夾與檔案搜尋 `files`、音樂 `media`、截圖 `capture` |
+| `windows` | Windows 底層：前景與視窗 `front`、開始功能表的 App 與開關 `apps`、`audio`、`display`、`power`、系統資料夾與檔案搜尋 `files`、分頁與常用功能的白名單按鍵 `uia`、音樂 `media`、截圖 `capture`；直接呼叫系統 API，不走 PowerShell |
 | `text` | 文字處理：詞庫、正規化、簡轉繁、拼音；前景資料與網站、常用功能的查表 `context`（不讀前景） |
 
 C3 保留兩個子套件裡的順序（C3a、C3b）：
@@ -120,7 +120,7 @@ flowchart TD
 | `exec` | `actions` | `browser_tools`、`exec_context`、`screen_tools`、`system_tools`、`lexicon` |
 | `exec` | `browser_tools` | `osapi.apps`、`osapi.uia` |
 | `exec` | `exec_context` | `osapi.front`、`context` |
-| `exec` | `screen_tools` | `exec_context`、`cloud_client`、`macos.front`、`proc` |
+| `exec` | `screen_tools` | `exec_context`、`cloud_client`、`osapi.capture`、`lexicon` |
 | `exec` | `system_tools` | `osapi.apps`、`osapi.audio`、`osapi.display`、`osapi.power`、`lexicon` |
 | `background` | `agent` | `tasks`、`cloud_client`、`context` |
 | `background` | `narrator` | `tasks` |
@@ -128,8 +128,9 @@ flowchart TD
 | `chat` | `companion` | — |
 | `chat` | `emotion_va` | — |
 | `chat` | `memory` | `tools` |
-| `llm` | `cloud_client` | `tools`、`context`、`hant`、`normalize` |
+| `llm` | `cloud_client` | `tools`、`windows_prompts`、`context`、`hant`、`normalize` |
 | `llm` | `tools` | `catalog`、`lexicon` |
+| `llm` | `windows_prompts` | `tools` |
 | `web` | `search_client` | — |
 | `web` | `weather_client` | `lexicon` |
 | `web` | `youtube_client` | `pinyin` |
@@ -148,12 +149,14 @@ flowchart TD
 | `intent` | `query_intent` | `domain`、`lexicon` |
 | `osapi` | `apps` | `macos.apps`、`windows.apps` |
 | `osapi` | `audio`、`display`、`power` | `macos` 與 `windows` 的同名模組 |
+| `osapi` | `capture` | `macos.capture`、`windows.capture`、`context` |
 | `osapi` | `files` | `macos.files`、`windows.files`、`context` |
 | `osapi` | `uia` | `macos.uia`、`windows.uia`、`context` |
 | `osapi` | `media` | `macos.media`、`windows.media`、`context` |
 | `osapi` | `front` | `macos.front`、`windows.front`、`context` |
 | `macos` | `apps` | `proc`、`lexicon` |
 | `macos` | `audio`、`display`、`power` | `proc` |
+| `macos` | `capture` | `macos.front`、`proc`、`context` |
 | `macos` | `files` | `proc`、`context`、`lexicon` |
 | `macos` | `uia` | `macos.front`、`native`、`proc`、`context` |
 | `macos` | `media` | `macos.front`、`native`、`proc`、`context` |
@@ -162,6 +165,7 @@ flowchart TD
 | `macos` | `proc` | — |
 | `windows` | `apps` | `windows.front`、`lexicon` |
 | `windows` | `audio`、`display` | `windows.front` |
+| `windows` | `capture` | `windows.front`、`context` |
 | `windows` | `files` | `windows.apps`、`windows.front`、`context`、`lexicon` |
 | `windows` | `uia` | `windows.front`、`context` |
 | `windows` | `media` | `windows.apps`、`windows.front`、`context` |

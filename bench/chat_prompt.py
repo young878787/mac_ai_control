@@ -61,7 +61,7 @@ def ask(user: str) -> Tuple[dict, str]:
     meta: dict = {}
     text = ""
     try:
-        message = cloud_client.chat([{"role": "system", "content": cloud_client.CHAT_SYSTEM_PROMPT}, {"role": "user", "content": user}],
+        message = cloud_client.chat([{"role": "system", "content": cloud_client.chat_prompt()}, {"role": "user", "content": user}],
                                     max_tokens=config.CHAT_MAX_TOKENS, sampling=config.CHAT_SAMPLING, no_cache=True, meta=meta)
         text = (message.get("content") or "").strip()
     except cloud_client.CloudError as e:

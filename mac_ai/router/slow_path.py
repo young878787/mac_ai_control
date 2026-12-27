@@ -302,7 +302,7 @@ def _chat_text(user: str, step: dict) -> Optional[str]:
     text = ""
     t0 = time.perf_counter()
     try:
-        message = cloud_client.chat([{"role": "system", "content": cloud_client.CHAT_SYSTEM_PROMPT}, {"role": "user", "content": user}],
+        message = cloud_client.chat([{"role": "system", "content": cloud_client.chat_prompt()}, {"role": "user", "content": user}],
                                     max_tokens=CHAT_MAX_TOKENS, sampling=CHAT_SAMPLING, no_cache=True, meta=meta)
         text = (message.get("content") or "").strip()
     except CloudError as e:
@@ -408,7 +408,7 @@ def agent_user_message(info: dict) -> str:
 
 def agent_plan(info: dict, replan: Optional[agent.Replan]) -> agent.Plan:
     """PLANNING／REPLANNING 的雲端呼叫（high、4096 token、不帶取樣鍵）；重新規劃附上原計畫與每步一則 role: tool。CloudError 往上拋"""
-    messages = [{"role": "system", "content": cloud_client.AGENT_SYSTEM_PROMPT}, {"role": "user", "content": agent_user_message(info)}]
+    messages = [{"role": "system", "content": cloud_client.agent_prompt()}, {"role": "user", "content": agent_user_message(info)}]
     if replan is not None:
         ids = [f"call_{i}" for i in range(len(replan.calls))]
         messages.append({"role": "assistant", "content": None, "tool_calls": [

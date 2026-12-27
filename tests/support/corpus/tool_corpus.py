@@ -164,6 +164,34 @@ AGENT: List[AgentCase] = [
     AgentCase("做不到", "我要去睡了，電腦也讓它休息吧", []),
     AgentCase("做不到", "把它關掉", []),
 ]
+# bench/tool_calls.py compare 用的句子（只量 Agent 第一次選的工具，一句一次呼叫）：兩個平台說明有差的工具都要有，
+# 能用一句驗兩個工具就用多步驟的句子；另外放說明相同的對照與不該做的
+COMPARE = [next(i for i, c in enumerate(AGENT) if c.text == text) for text in (
+    "我想算一下帳，開個計算機之類的", "Safari 占太多記憶體了，幫我結束它", "我要寫筆記了，幫我開個能寫的 App 順便把聲音關到十",
+    "幫我把聲音關小到二十左右再開個放音樂的程式", "螢幕太亮了眼睛好痛", "打開小算盤，然後眼睛好累幫我弄成黑色的介面",
+    "這個視窗先縮到 Dock 去好了", "影片幫我放到整個螢幕", "我要繼續寫 mac_ai_control 專案了，幫我開一下", "幫我看看這個網頁在寫什麼",
+    "把桌面上的檔案都刪掉", "把它關掉")]
+_WINDOWS_WORDS = {"關掉 Safari": "關掉 Edge", "Safari 占太多": "Edge 占太多", "縮到 Dock 去": "縮到工作列去"}  # 說法裡的平台用語
+
+
+def _windows(x: Any) -> Any:
+    """語料換成 Windows 的說法：Safari → Microsoft Edge，其他參數與期望值不變"""
+    if isinstance(x, str):
+        for mac, win in _WINDOWS_WORDS.items():
+            x = x.replace(mac, win)
+        return "Microsoft Edge" if x == SAFARI else x
+    if isinstance(x, AgentCase):
+        return AgentCase(*(_windows(v) for v in x))
+    if isinstance(x, dict):
+        return {k: _windows(v) for k, v in x.items()}
+    return type(x)(_windows(v) for v in x) if isinstance(x, (list, tuple, set)) else x
+
+
+def on_platform(windows: bool) -> Tuple[list, list, List[AgentCase]]:
+    """(FAST, STATEFUL, AGENT)"""
+    return (_windows(FAST), _windows(STATEFUL), _windows(AGENT)) if windows else (FAST, STATEFUL, AGENT)
+
+
 READ_ONLY = {"web_answer", "read_screen", "get_weather"}
 
 

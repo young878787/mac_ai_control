@@ -53,9 +53,9 @@ def _assert_guard_is_active(blocked):
 @pytest.mark.skipif(sys.platform != "win32", reason="ctypes.WinDLL、winreg 只有 Windows 有")
 def test_unmocked_windows_calls_are_blocked(windows, monkeypatch, tmp_path, _guard_real_os):
     """每個平台入口都要有一條：直接呼叫、不換假的，必須被防護擋下並記錄"""
-    from mac_ai.router.windows import apps, audio, display, files, front, media, power, uia
+    from mac_ai.router.windows import apps, audio, capture, display, files, front, media, power, uia
     _assert_guard_is_active(_guard_real_os)
-    for module in (apps, audio, display, files, front, media, power, uia):  # 清掉快取的 DLL：先前若載入過真的，防護就攔不到
+    for module in (apps, audio, capture, display, files, front, media, power, uia):  # 清掉快取的 DLL：先前若載入過真的，防護就攔不到
         for f in vars(module).values():
             if hasattr(f, "cache_clear"):
                 f.cache_clear()
@@ -74,10 +74,12 @@ def test_unmocked_windows_calls_are_blocked(windows, monkeypatch, tmp_path, _gua
         "browser_tab": lambda: uia.browser_tab("new", None)[0] == "ok", "open_url": lambda: apps.open_url("https://x.test", None),
         "read_host": lambda: front.read_host("Google Chrome"), "now_playing": media.now_playing, "control": lambda: media.control({}, "pause", None)[0] in ("ok", "already"),
         "play_url": lambda: media.play_url("https://x.test"), "open_page": lambda: media.open_page("https://x.test"),
+        "pick": lambda: capture.pick("page", None), "take": lambda: capture.take(None, tmp_path / "x"),
+        "shrink": lambda: capture.shrink(tmp_path / "x", tmp_path / "y", 10), "to_jpeg": lambda: capture.to_jpeg(tmp_path / "x", tmp_path / "y", 80),
         "sleep": power.sleep, "lock": power.lock, "start_awake": lambda: power.start_awake(1),
     }
-    # stop_awake 沒有清醒要求時不碰系統；can_open 只看檔名與路徑；wording 是固定文字
-    assert set(entry_calls) == {f for funcs in ENTRY.values() for f in funcs} - {"stop_awake", "can_open", "wording"}
+    # stop_awake 沒有清醒要求時不碰系統；can_open 只看檔名與路徑；wording、loading_probe 是固定的回答
+    assert set(entry_calls) == {f for funcs in ENTRY.values() for f in funcs} - {"stop_awake", "can_open", "wording", "loading_probe"}
     for name, call in entry_calls.items():
         _guard_real_os.clear()
         result = call()  # 照產品的失敗處理走，不拋例外

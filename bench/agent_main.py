@@ -97,7 +97,7 @@ def _scene(body: dict) -> Optional[str]:
 
 def _cloud_kind(body: dict) -> str:
     system = body["messages"][0]["content"]
-    return "agent" if system == cloud_client.AGENT_SYSTEM_PROMPT else "chat" if system == cloud_client.CHAT_SYSTEM_PROMPT else "answer"
+    return "agent" if system == cloud_client.agent_prompt() else "chat" if system == cloud_client.chat_prompt() else "answer"
 
 
 # ---------- 一次執行（一個案例） ----------

@@ -9,7 +9,7 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | 編號 | 標題 | 狀態 | 領域 | 被修改／取代 | 強制方式 |
 |---|---|---|---|---|---|
 | [0001](0001-fast-path-first.md) | 能用規則就不問 LLM（Fast Path 優先） | 採用 | 路由 | — | `rule:hot-path-no-io`、`contract:C4`、`test:tests/flow/fast/test_typo.py` |
-| [0002](0002-stable-prompt-prefix.md) | 本機 LLM 的提示詞前綴逐字穩定（prefix cache） | 採用 | 路由 | 0042 | `rule:prompt-prefix-immutable`、`rule:urlopen-only-in-clients`、`test:tests/unit/llm/test_tools.py` |
+| [0002](0002-stable-prompt-prefix.md) | 本機 LLM 的提示詞前綴逐字穩定（prefix cache） | 採用 | 路由 | 0042、0047 | `rule:prompt-prefix-immutable`、`rule:urlopen-only-in-clients`、`test:tests/unit/llm/test_tools.py` |
 | [0003](0003-client-endpoint-detection.md) | 端點偵測在本端做（Silero VAD＋句子完整度） | 採用 | 語音 | 0035 | `test:tests/unit/stt/test_completeness.py`、`test:tests/unit/stt/test_endpoint.py` |
 | [0004](0004-wake-session.md) | 喚醒詞與 60 秒滑動會話；桌面角色用 Electron | 採用 | 語音 | — | `test:tests/unit/stt/test_wake.py` |
 | [0005](0005-local-first-find.md) | 找東西本機優先，找不到才轉交模型 | 採用 | 找檔案 | 0023、0046 | `test:tests/unit/exec/test_find.py`、`test:tests/flow/answer/test_route_find.py` |
@@ -48,8 +48,9 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0038](0038-negation-scope.md) | 否定守門看範圍：否定詞要管到動作才擋；用時間詞指稱對象的請求交給 Agent | 採用 | 路由 | 0042 | `test:tests/flow/fast/test_route_negation.py` |
 | [0039](0039-chat-agent-dual-track.md) | 雙發：前景 Chat＋背景 Agent，Hook 閉環與旁白 | 採用 | 路由 | 0042 | `test:tests/flow/slow/test_route_lanes.py`、`test:tests/flow/agent/test_route_tasks.py`、`test:tests/flow/agent/test_agent_main.py`、`test:tests/unit/state/test_memory.py` |
 | [0041](0041-dir-file-limit.md) | 單一資料夾程式檔上限 9；router 依用途分成子套件、契約改成套件分層 | 採用 | 工具鏈 | 0043 | `script:scripts/check_file_lines.py`、`test:tests/unit/repo/test_check_file_lines.py`、`contract:C2`、`test:tests/unit/repo/test_docs_flows.py` |
-| [0042](0042-single-route-chat-agent.md) | 移除本機 LLM：Fast Path → Chat → Agent 單一路線 | 採用 | 路由 | — | `test:tests/flow/slow/test_route_slow.py`、`test:tests/flow/slow/test_route_cloud.py`、`test:tests/flow/fast/test_route_guard.py`、`test:tests/flow/front/test_route_screen.py`、`test:tests/runtime/test_import_footprint.py` |
+| [0042](0042-single-route-chat-agent.md) | 移除本機 LLM：Fast Path → Chat → Agent 單一路線 | 採用 | 路由 | 0047 | `test:tests/flow/slow/test_route_slow.py`、`test:tests/flow/slow/test_route_cloud.py`、`test:tests/flow/fast/test_route_guard.py`、`test:tests/flow/front/test_route_screen.py`、`test:tests/runtime/test_import_footprint.py` |
 | [0043](0043-osapi-platform-layer.md) | 作業系統操作經 osapi 選平台實作；App 清單改背景更新 | 採用 | 工具鏈 | — | `contract:C2`、`contract:C4`、`contract:C5`、`test:tests/unit/windows/test_osapi.py`、`test:tests/runtime/test_import_footprint.py`、`test:tests/unit/exec/test_find.py` |
 | [0044](0044-windows-front-action.md) | Windows 的常用功能：白名單按鍵，送出前逐項確認 | 採用 | 前景 | — | `test:tests/unit/windows/test_windows_uia.py` |
 | [0045](0045-windows-browser-and-music.md) | Windows 的瀏覽器分頁與音樂：只動最前面的瀏覽器，音樂走系統播放控制 | 採用 | 點歌 | — | `test:tests/unit/windows/test_windows_media.py` |
 | [0046](0046-windows-file-search.md) | Windows 的檔案搜尋與開檔：索引加直接掃描，只開白名單類型 | 採用 | 找檔案 | — | `test:tests/unit/windows/test_windows_find.py` |
+| [0047](0047-windows-prompts-and-capture.md) | 提示詞每個平台一份；Windows 截圖失敗不改傳整個桌面 | 採用 | 路由 | — | `rule:prompt-prefix-immutable`、`test:tests/unit/llm/test_windows_prompts.py`、`test:tests/unit/windows/test_windows_capture.py`、`test:tests/flow/slow/test_route_windows.py` |

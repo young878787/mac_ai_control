@@ -82,7 +82,7 @@ def run_one(case: tuple, effort: str, web: bool) -> dict:
     meta: dict = {}
     rec = {"id": cid, "group": group, "text": text, "origin": origin, "effort": effort, "expect": expect}
     try:
-        msg = cloud_client.chat([{"role": "system", "content": cloud_client.AGENT_SYSTEM_PROMPT},
+        msg = cloud_client.chat([{"role": "system", "content": cloud_client.agent_prompt()},
                                  {"role": "user", "content": user_message(text, front, web)}],
                                 tools=cloud_client.agent_tools(web, origin), max_tokens=config.AGENT_MAX_TOKENS,
                                 sampling={"reasoning_effort": effort}, meta=meta)

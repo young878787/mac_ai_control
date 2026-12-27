@@ -139,6 +139,11 @@ def app_label(name: str) -> str:
     return ((WINDOWS_APPS.get(name) or {}).get("label") or name) if config.WINDOWS else name
 
 
+def windows_app_names() -> Dict[str, str]:
+    """Windows 的 App 名稱（compact；中英文，例如 notepad、記事本）→ 標準名稱（Notes）：開始功能表的項目與雲端填的名稱都用它對應"""
+    return {_compact(s): name for name, w in WINDOWS_APPS.items() if w is not None for s in w.get("start", [name])}
+
+
 def _alias_index() -> Dict[str, str]:
     return {_compact(k): v for k, v in MAC_APP_ALIASES.items()}
 

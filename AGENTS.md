@@ -44,7 +44,7 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 ## 紅線（細節見 coding-style.md，理由見 ADR；〔擋：…〕是違反時會擋下的檢查）
 
 1. 常見指令先加 Fast Path 規則（`fast_path.py` 的 `_r_*`），不加 LLM 工具。Fast Path、`match()`、`classify_query`、`completeness` 不碰網路、LLM、子程序，也不讀前景。（0001、0003）〔擋：`rule:hot-path-no-io`、`contract:C4`〕
-2. `CHAT_SYSTEM_PROMPT`、`AGENT_SYSTEM_PROMPT` 與 `TOOLS_SCHEMA` 逐字穩定、不增大；動態資訊只放 user 訊息；模型呼叫只走 `cloud_client.chat`。（0002、0042）〔擋：`rule:prompt-prefix-immutable`、`rule:urlopen-only-in-clients`、`test:tests/unit/llm/test_tools.py`〕
+2. `CHAT_SYSTEM_PROMPT`、`AGENT_SYSTEM_PROMPT` 與 `TOOLS_SCHEMA` 逐字穩定、不增大；每個平台一份（Windows 版在 `llm/windows_prompts.py`，只差 prompt-spec §1.1 的平台用語，兩份一起改）；動態資訊只放 user 訊息；模型呼叫只走 `cloud_client.chat`。（0002、0042、0047）〔擋：`rule:prompt-prefix-immutable`、`rule:urlopen-only-in-clients`、`test:tests/unit/llm/test_tools.py`、`test:tests/unit/llm/test_windows_prompts.py`〕
 3. 改 Fast Path 規則會連動端點偵測：要跑 `test_completeness.py`、`test_endpoint.py`。（0003）
 4. 否定、敘述、提問不走 Fast Path：由規則看範圍判斷（`negation_blocked`：假觸發詞、「了＋請求詞」結束範圍），不交給模型；放寬守門前先列誤觸發案例。守門只限制 Fast Path：沒命中的句子有雲端時由前景 Chat 回話（不帶工具，`claims_done` 擋完成宣稱），要不要動手由背景 Agent 判斷（提示詞規則 8）；沒有雲端時不執行，回固定句。（0007、0038、0042；天氣、會變的事實、查／找＋問句只豁免提問這一關，見 0021、0023；「可以／能不能／可不可以／能＋幫我／把…＋嗎」去掉頭尾後整句命中其他規則才算，見 0036）〔擋：`test:tests/flow/fast/test_route_guard.py`、`test:tests/flow/fast/test_route_fast_coverage.py`、`test:tests/flow/fast/test_route_negation.py`〕
 5. `validate_tool_call` 是唯一的信任邊界；LLM 編出來的名稱不能直接 `open -a`。本機工具對 LLM 保持看不到（雲端只有 `front_action`、`site_search` 兩個例外，有 `BRAVE_API_KEY` 時多 `web_answer`）。（0011、0022）〔擋：`test:tests/unit/llm/test_tools.py`〕

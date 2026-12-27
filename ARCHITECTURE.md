@@ -50,7 +50,7 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 | `mac_ai/router/exec/actions.py` | 工具的分派：`AVAILABLE_FUNCTIONS`（`TOOLS_SCHEMA` 的工具）、`LOCAL_TOOLS`、`_dispatch`（記住剛開的瀏覽器／編輯器與網頁、前置失敗就略過）、`run_tool` |
 | `mac_ai/router/exec/exec_context.py` | 執行基礎：`ExecContext`、前景的讀取（`front_context`／`front_app`／`front_site`，用到才讀、同句快取）、`mark_page`、外部指令逾時 `EXTERNAL_TIMEOUT_S`／`POLL_TIMEOUT_S`；不引用任何工具 |
 | `mac_ai/router/exec/system_tools.py`、`browser_tools.py` | `TOOLS_SCHEMA` 的系統工具（開關 App、音量、亮度、深色模式／睡眠／鎖定、開專案；另有本機工具 `volume_step`：相對調整音量，與 `keep_awake`：背景 `caffeinate` 防止睡眠（預設 60 分鐘、上限 8 小時，助手結束時一起結束），都只有 Fast Path 呼叫）與瀏覽器工具（開網址或搜尋、分頁操作）；實際操作在 `osapi` |
-| `mac_ai/router/exec/screen_tools.py` | 讀畫面 `read_screen`（等網頁載入、`screencapture`、縮圖、雲端看圖）；只有背景 Agent 會呼叫（[0042](docs/decisions/0042-single-route-chat-agent.md)） |
+| `mac_ai/router/exec/screen_tools.py` | 讀畫面 `read_screen`（等網頁載入、截圖與縮圖 `osapi.capture`、雲端看圖）；只有背景 Agent 會呼叫（[0042](docs/decisions/0042-single-route-chat-agent.md)） |
 | **`router/background/`：背景 Agent 的機制**（不碰執行緒） | |
 | `mac_ai/router/background/agent.py` | 背景 Agent：`AGENT_TOOL_SPECS`（資源、事實句模板、`yield_to_replan`）、`describe`、`visible_tools`（規劃／執行／終態遮罩，origin=chat 不含電源工具）、`Breaker`（`length`、token 預算、同一動作連續 3 次）、`safety_veto`（目前這一步、看得到、沒被封鎖）、`ThinAgentFSM.tick()`（注入 plan／preflight／execute；最多 6 步、重新規劃最多 1 次，計畫停在 `read_screen`／`web_answer` 時帶著結果重新規劃） |
 | `mac_ai/router/background/narrator.py` | 旁白導演（純邏輯、時鐘注入，Chat 呼叫與送出由上層注入）：門檻（progress salience ≥ 0.5、每個任務 progress／slow／終態各一則）、節流 `NARRATE_TASK_GAP_S`（含前景開場）、合併 `NARRATE_MERGE_S`、`TalkerGate` 讓位與 `NARRATE_TTL_S`（只丟 progress）；`read_screen`／`web_answer` 是任務最後一步時，結果當成事實交給 Chat 轉述（失敗送原文）、「找不到」直接送；Chat 失敗時終態送固定文字 |
@@ -60,7 +60,8 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 | `mac_ai/router/chat/companion.py` | 前景 Chat 的 user 訊息：純敘事、第三人稱（兩條記憶軌道、看板、場景句 `SCENES`、`COMPANION_MOOD` 投影、V／A 白話直覺、開場別重複）；純函式，嵌進去的文字去掉網址、路徑、標記與狀態符號 |
 | `mac_ai/router/chat/emotion_va.py` | 使用者句子的 valence／arousal（BERT ONNX INT8，`EMOTION_MODEL_DIR`）：同一句只推論一次，缺檔或失敗回 None、只警告一次；數值不送雲端、不進路由，C4 禁止熱路徑引用 |
 | **`router/llm/`：和模型打交道**（呼叫、工具定義與驗證） | |
-| `mac_ai/router/llm/cloud_client.py` | 雲端 `/v1/chat/completions`（`urllib`）、`.env` 設定判斷、錯誤分類、獨立熔斷（保險逾時 `CLOUD_SAFETY_TIMEOUT_S`，逾時一律不熔斷，meta 記 `breaker`）、提示詞：背景規劃 `AGENT_SYSTEM_PROMPT`＋`agent_tools`／`agent_schemas`（由 `CLOUD_TOOLS`＝`TOOLS_SCHEMA`＋`CLOUD_ONLY_TOOLS` 衍生，有搜尋金鑰時加 `WEB_ANSWER_TOOL`）、前景 Chat 與旁白 `CHAT_SYSTEM_PROMPT`、長尾回答依摘錄回答那次的 `CLOUD_SYSTEM_PROMPT`（`web_answer_messages`）、雲端看圖 `CLOUD_VISION_SYSTEM_PROMPT`；**`AI_API_KEY` 只在這裡讀** |
+| `mac_ai/router/llm/cloud_client.py` | 雲端 `/v1/chat/completions`（`urllib`）、`.env` 設定判斷、錯誤分類、獨立熔斷（保險逾時 `CLOUD_SAFETY_TIMEOUT_S`，逾時一律不熔斷，meta 記 `breaker`）、提示詞：背景規劃 `AGENT_SYSTEM_PROMPT`＋`agent_tools`／`agent_schemas`（由 `CLOUD_TOOLS`＝`TOOLS_SCHEMA`＋`CLOUD_ONLY_TOOLS` 衍生，有搜尋金鑰時加 `WEB_ANSWER_TOOL`）、前景 Chat 與旁白 `CHAT_SYSTEM_PROMPT`、長尾回答依摘錄回答那次的 `CLOUD_SYSTEM_PROMPT`（`web_answer_messages`）、雲端看圖 `CLOUD_VISION_SYSTEM_PROMPT`；`agent_prompt`、`chat_prompt`、`answer_prompt`、`vision_prompt` 依平台取用；**`AI_API_KEY` 只在這裡讀** |
+| `mac_ai/router/llm/windows_prompts.py` | Windows 版的提示詞與工具描述：獨立的字面常數，只差平台用語（[0047](docs/decisions/0047-windows-prompts-and-capture.md)） |
 | `mac_ai/router/llm/tools.py` | `TOOLS_SCHEMA`（LLM 看得到的工具）與 `validate_tool_call`（唯一信任邊界） |
 | **`router/web/`：外部網路服務** | |
 | `mac_ai/router/web/youtube_client.py` | 點歌搜尋：InnerTube 一般搜尋＋YouTube Music 搜尋並行（`urllib`、共用截止時間）、YouTube Music 接受規則與挑 MV（只說歌手播歌手卡片第一首）、`clientVersion` 讀取、`valid_video_id`；**只做網路與解析，不碰資料庫與子程序；不用金鑰**（[0019](docs/decisions/0019-music-play.md)） |
@@ -82,7 +83,7 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 | `mac_ai/router/intent/action_plan.py` | 範圍判斷結果（`Intent`）→ 工具呼叫的對應表 `ACTION_TABLE`／`plan_actions`；純資料轉換，比對階段使用 |
 | `mac_ai/router/intent/catalog.py` | 詞庫 App＋已安裝 App 清單（快取）。掃描函式由 `pipeline` 注入；每指令開始檢查是否逾 60 秒，過期在背景更新，更新中與更新失敗都沿用舊清單 |
 | **`router/osapi/`：作業系統操作的統一入口**（依 `config.WINDOWS` 選實作，[0043](docs/decisions/0043-osapi-platform-layer.md)） | |
-| `mac_ai/router/osapi/front.py`、`apps.py`、`audio.py`、`display.py`、`power.py`、`files.py`、`uia.py`、`media.py` | 讀最前面的 App 與瀏覽器 host；App 清單、開、關；音量；亮度與深色模式；睡眠、鎖定、防止睡眠；系統資料夾；常用功能與分頁；音樂。**只在執行階段呼叫**，動作回（成功?, 說明） |
+| `mac_ai/router/osapi/front.py`、`apps.py`、`audio.py`、`display.py`、`power.py`、`files.py`、`uia.py`、`media.py`、`capture.py` | 讀最前面的 App 與瀏覽器 host；App 清單、開、關；音量；亮度與深色模式；睡眠、鎖定、防止睡眠；系統資料夾；常用功能與分頁；音樂；截圖與縮圖。**只在執行階段呼叫**，動作回（成功?, 說明） |
 | **`router/macos/`：macOS 底層**（子程序、AX、前景讀取） | |
 | `mac_ai/router/macos/front.py` | `lsappinfo` 讀最前面的 App（含 pid）、`osascript` 讀瀏覽器 host |
 | `mac_ai/router/macos/base/native.py` | 常用功能的底層執行：ctypes 直接呼叫輔助使用 API（視窗操作、按選單項目、按視窗裡的按鈕）與 CGEvent 送鍵（含媒體鍵，只允許 play／next／previous）；不經 osascript、不需額外套件、不拋例外 |
@@ -91,6 +92,7 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 | `mac_ai/router/macos/media.py` | 音樂：一支 osascript 找含 `list=RD` 的分頁並改網址（沒有才 `open -a` 開新分頁）、Safari 背景音樂的按鈕與媒體鍵、讀分頁網址 |
 | `mac_ai/router/macos/uia.py` | 瀏覽器分頁；常用功能依詞庫綁定選做法（視窗、選單、按鈕、App 指令，最後才送按鍵），底層是 `native.py` |
 | `mac_ai/router/macos/files.py` | 系統資料夾；檔案搜尋（`mdfind`、範圍過濾）；在 Finder 中顯示與開檔（危險檔不開） |
+| `mac_ai/router/macos/capture.py` | 截圖：`screencapture`（瀏覽器視窗截不到時退回整個主螢幕）、`sips` 縮圖與轉 JPEG、查 Chrome 載入狀態 |
 | `mac_ai/router/macos/base/proc.py` | 外部指令的共用呼叫 `_run`（逾時、結束碼、錯誤訊息）；只依賴標準庫 |
 | **`router/windows/`：Windows 底層**（ctypes、comtypes、winrt，不走 PowerShell） | |
 | `mac_ai/router/windows/front.py` | 前景視窗、視窗列舉、執行檔 → 標準名稱、COM 初始化；桌面、工作列與本專案自己的視窗當成沒有前景。瀏覽器 host 用 UI Automation 讀網址列 |
@@ -100,6 +102,7 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 | `mac_ai/router/windows/media.py` | 音樂：系統播放控制 GSMTC（分別送播放、暫停，來源不明不動作）、先暫停再開播放頁、讀歌名與歌手（[0045](docs/decisions/0045-windows-browser-and-music.md)） |
 | `mac_ai/router/windows/uia.py` | 瀏覽器分頁與常用功能：關閉、最小化對視窗編號下指令；快捷鍵用 `SendInput`，只送白名單裡的鍵，送前確認前景、權限、修飾鍵與輸入法（[0044](docs/decisions/0044-windows-front-action.md)） |
 | `mac_ai/router/windows/files.py` | 系統資料夾用 `SHGetKnownFolderPath` 查實際位置（可能被搬到 OneDrive），移到家目錄外就不開；「應用程式」開 `shell:AppsFolder`。檔案搜尋先問 Windows Search 再掃描不在索引內的資料夾，只開白名單類型（[0046](docs/decisions/0046-windows-file-search.md)） |
+| `mac_ai/router/windows/capture.py` | 截圖：單一視窗用 `PrintWindow`（被擋住也截得到）、整個主螢幕用 Pillow；指定的視窗截不到就失敗，不退回整個螢幕（[0047](docs/decisions/0047-windows-prompts-and-capture.md)） |
 | `mac_ai/router/windows/power.py` | 睡眠、鎖定；防止睡眠由專屬執行緒持有 `SetThreadExecutionState` |
 | **`router/text/`：文字處理**（熱路徑會載入） | |
 | `mac_ai/router/text/lexicon.py` | 詞庫 `LEXICON`（讀 `vocab/lexicon.json`）與名稱解析：`resolve_app`、`resolve_project`（拉丁字母名稱的模糊比對與歧義判斷）、給模型的名稱對照 `build_hint_lines` |

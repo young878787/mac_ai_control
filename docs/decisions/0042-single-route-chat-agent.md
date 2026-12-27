@@ -1,6 +1,6 @@
 # 0042 移除本機 LLM：Fast Path → Chat → Agent 單一路線
 
-- 狀態：採用（取代 [0037](0037-three-tier-routing.md) 第 1～5 條；修改 [0002](0002-stable-prompt-prefix.md)、[0007](0007-no-model-for-negation.md) 第 1、3、4 條、[0009](0009-cloud-optional.md) 第 1 條、[0038](0038-negation-scope.md) 的時間詞請求與 G1、[0039](0039-chat-agent-dual-track.md) 第 1、2、5、6、7 條）
+- 狀態：採用（取代 [0037](0037-three-tier-routing.md) 第 1～5 條；修改 [0002](0002-stable-prompt-prefix.md)、[0007](0007-no-model-for-negation.md) 第 1、3、4 條、[0009](0009-cloud-optional.md) 第 1 條、[0038](0038-negation-scope.md) 的時間詞請求與 G1、[0039](0039-chat-agent-dual-track.md) 第 1、2、5、6、7 條；被 [0047](0047-windows-prompts-and-capture.md) 修改：提示詞每個平台一份）
 - 日期：2026-12-26
 - 來源：[單一路線計畫](../plans/active/2026-12-17-chat-dispatch.md) §1～§4、§6、§10；使用者 2026-12-17、2026-12-26 的決定（Q1～Q9、C1～C4）
 

@@ -1,8 +1,9 @@
 """LLM 工具定義（OpenAI function calling schema）與呼叫參數驗證。"""
 from typing import Any, Dict, Optional, Tuple
 
+from mac_ai import config
 from mac_ai.router.intent import catalog
-from mac_ai.router.text.lexicon import APP_KIND, MAC_APP_ALIASES, resolve_app, resolve_project
+from mac_ai.router.text.lexicon import APP_KIND, MAC_APP_ALIASES, _compact, resolve_app, resolve_project, windows_app_names
 
 
 def _fn(name: str, description: str, properties: dict, required: tuple = ()) -> dict:
@@ -121,6 +122,8 @@ def validate_tool_call(name: str, args: Any, schemas: Optional[Dict[str, dict]] 
         clean.pop("level", None)
     # App 名稱必須是詞庫或已安裝的 App，LLM 編出來的名稱不會被拿去 open -a
     if name == "control_mac_app":
+        if config.WINDOWS:  # 中文版 Windows 的開始功能表是「記事本」，模型填的是 Notepad
+            clean["app_name"] = windows_app_names().get(_compact(clean["app_name"]), clean["app_name"])
         hit = catalog.DEFAULT.resolve_app(clean["app_name"])
         if hit is not None:
             clean["app_name"] = hit[0]

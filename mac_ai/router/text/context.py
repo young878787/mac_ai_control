@@ -34,6 +34,14 @@ class FileWords:
 
 
 @dataclass(frozen=True)
+class ShotWindow:
+    """要截圖的視窗；id 只給平台層用（macOS 的 CGWindowNumber、Windows 的 HWND）"""
+    id: int
+    app: str
+    title: str = ""
+
+
+@dataclass(frozen=True)
 class NowPlaying:
     """正在播放的歌：macOS 讀得到分頁網址，Windows 只讀得到歌名與歌手"""
     current: str = ""  # 最近使用的視窗目前分頁的網址

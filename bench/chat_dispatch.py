@@ -13,7 +13,6 @@ import argparse
 import json
 import re
 import statistics
-import subprocess
 import sys
 import tempfile
 import time
@@ -27,11 +26,19 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from mac_ai import config  # noqa: E402
+
+_platform = argparse.ArgumentParser(add_help=False)
+_platform.add_argument("--platform", choices=["macos", "windows"], default="windows" if config.WINDOWS else "macos", help="用哪個平台的提示詞、工具描述與詞庫（預設照這台電腦）")
+# 要在載入 router 之前定下來：詞庫在 import 時就依平台讀好。子程序也會重跑到這裡（參數和主程序相同）
+config.WINDOWS = _platform.parse_known_args()[0].platform == "windows"
+
 from mac_ai.router import pipeline, slow_path, task_runner  # noqa: E402
 from mac_ai.router.background import tasks  # noqa: E402
 from mac_ai.router.chat import memory  # noqa: E402
-from mac_ai.router.exec import actions, screen_tools  # noqa: E402
+from mac_ai.router.exec import actions  # noqa: E402
+from mac_ai.router.intent import catalog  # noqa: E402
 from mac_ai.router.llm import cloud_client  # noqa: E402
+from mac_ai.router.osapi import capture  # noqa: E402
 from mac_ai.router.osapi import front as os_front  # noqa: E402
 from mac_ai.router.text import context  # noqa: E402
 from mac_ai.router.web import search_client  # noqa: E402
@@ -105,15 +112,25 @@ RELAY_FACTS = [  # (原句, 工具, 看到或查到的內容, 轉述至少要講
 ]
 
 
-class Session:
-    """一個程序的測試環境：dry-run＋真的 TaskRunner＋記錄雲端呼叫；say() 跑一句並等背景做完"""
+CANNED_REPLY = "知道了，我看看。"  # plan_budget 模式的前景回話與旁白：沒有承諾、也沒有說做好了
 
-    def __init__(self, vision: bool = False, chat_tokens: int = config.CHAT_MAX_TOKENS):
+
+def _canned(text: str) -> dict:
+    return {"choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]}
+
+
+class Session:
+    """一個程序的測試環境：dry-run＋真的 TaskRunner＋記錄雲端呼叫；say() 跑一句並等背景做完。
+    plan_budget 有值＝只量 Agent 的第一次規劃：每句最多一次真的呼叫，整個 Session 最多 plan_budget 次；前景回話、旁白、重新規劃都用固定內容"""
+
+    def __init__(self, vision: bool = False, chat_tokens: int = config.CHAT_MAX_TOKENS, plan_budget: Optional[int] = None):
+        self.plan_budget = plan_budget
+        self.plan: Optional[dict] = None  # 這一句的第一次規劃：模型原本選的工具與 token 數
         self.chat_tokens = chat_tokens
         self.cloud: List[dict] = []
         self.events: List[tuple] = []
         self.vision = vision
-        self.front = context.FrontContext("Safari", "browser", 4242)  # 前景 App；say() 之前可以換
+        self.front = context.FrontContext("Microsoft Edge" if config.WINDOWS else "Safari", "browser", 4242)  # 前景 App；say() 之前可以換
 
     def __enter__(self) -> "Session":
         config.CLOUD_NO_CACHE = True  # 每次都是獨立樣本
@@ -126,10 +143,20 @@ class Session:
 
         def post(url, key, body, timeout):
             system = body["messages"][0]["content"]
-            row = {"kind": {cloud_client.AGENT_SYSTEM_PROMPT: "agent", cloud_client.CHAT_SYSTEM_PROMPT: "chat"}.get(system, "other"), "t": time.monotonic()}
+            kind = {cloud_client.agent_prompt(): "agent", cloud_client.chat_prompt(): "chat"}.get(system, "other")
+            if self.plan_budget is not None:
+                if kind != "agent" or self.plan is not None:
+                    return _canned("" if kind == "agent" else CANNED_REPLY)
+                if len(self.cloud) >= self.plan_budget:
+                    raise RuntimeError(f"超過這次的呼叫上限 {self.plan_budget} 次")
+                self.plan = {}
+            row = {"kind": kind, "t": time.monotonic()}
             self.cloud.append(row)
             try:
-                return real_post(url, key, body, timeout)
+                data = real_post(url, key, body, timeout)
+                if self.plan_budget is not None:
+                    self.plan = {"calls": [c.get("function") for c in data["choices"][0]["message"].get("tool_calls") or []], "usage": data.get("usage")}
+                return data
             except Exception as e:
                 row["error"] = type(e).__name__
                 raise
@@ -140,14 +167,14 @@ class Session:
                         mock.patch.object(cloud_client, "_post", post), mock.patch.object(task_runner, "RUNNER", self.runner),
                         mock.patch.object(os_front, "read_front", lambda: self.front),
                         mock.patch.object(os_front, "read_host", lambda name: ""),
+                        mock.patch.object(catalog, "_scan_installed", lambda: {}),  # 不查這台電腦裝了什麼：只認詞庫的 App
                         mock.patch.object(search_client, "available", lambda: True)]  # web_answer 看得到；記錄器接走，不真的搜尋
         if fake_screen is not None:  # 看畫面用合成的圖：截圖與縮圖換成現成檔案，看圖是真的雲端
-            def fake_run(cmd, timeout):
-                if cmd[0] in ("screencapture", "sips"):
-                    Path(cmd[-1]).write_bytes(fake_screen["jpg" if cmd[-1].endswith(".jpg") else "png"])
-                    return True, ""
-                return False, "bench 擋下"
-            self.patches += [mock.patch.object(actions, "read_screen", real_read), mock.patch.object(screen_tools, "_run", fake_run)]
+            def put(kind, ret):
+                return lambda source, target, *a: (target.write_bytes(fake_screen[kind]), ret)[1]
+            self.patches += [mock.patch.object(actions, "read_screen", real_read), mock.patch.object(capture, "pick", lambda scope, browser: (None, "")),
+                             mock.patch.object(capture, "take", put("png", (True, "", None))),
+                             mock.patch.object(capture, "shrink", put("png", (True, ""))), mock.patch.object(capture, "to_jpeg", put("jpg", True))]
         for p in self.patches:
             p.start()
         return self
@@ -161,6 +188,7 @@ class Session:
     def say(self, group: str, text: str) -> dict:
         memory.STORE.clear()
         cloud_client.reset()  # 每句獨立：前一句的熔斷不連帶影響
+        self.plan = None
         calls, cloud, events, t0 = len(self.dry.calls), len(self.cloud), len(self.events), time.monotonic()
         out = pipeline.process_voice_command(text)
         front_calls, front_ms = len(self.dry.calls), (time.monotonic() - t0) * 1000
@@ -168,13 +196,16 @@ class Session:
         rows, said = self.cloud[cloud:], [(t, e) for t, e in self.events[events:] if e.get("type") == "narration"]
         ids = [s["task_id"] for s in out["steps"] if s.get("task_id")]
         done = [t for t in (self.runner.tm._tasks.get(i) for i in ids) if t is not None]
-        return {"group": group, "text": text, "kinds": [s["kind"] for s in out["steps"]], "reply": out["replies"],
+        if not drained:  # 晚回來的規劃不能算到下一句
+            for t in done:
+                self.runner.tm.cancel(t.id)
+        return {**({"plan": self.plan} if self.plan_budget is not None else {}), "group": group, "text": text, "kinds": [s["kind"] for s in out["steps"]], "reply": out["replies"],
                 "fast_calls": self.dry.calls[calls:front_calls] if "slow" not in [s["kind"] for s in out["steps"]] else [],
                 "calls": list(self.dry.calls[calls:]), "tasks": [{"state": t.state, "kind": t.kind, "reason": t.extra.get("fail_detail")} for t in done],
                 "narrations": [e["text"] for _, e in said], "front_ms": round(front_ms, 1), "cloud_calls": len(rows), "drained": drained and all(t.state in tasks.TERMINAL for t in done),
-                "chat_ms": [round(r["ms"]) for r in rows if r["kind"] == "chat"], "agent_ms": [round(r["ms"]) for r in rows if r["kind"] == "agent"],
+                "chat_ms": [round(r["ms"]) for r in rows if r["kind"] == "chat" and "ms" in r], "agent_ms": [round(r["ms"]) for r in rows if r["kind"] == "agent" and "ms" in r],
                 "chat_dropped": [s["chat_dropped"] for s in out["steps"] if s.get("chat_dropped")],
-                "errors": [r["error"] for r in rows if r.get("error")], "total_ms": round((said[-1][0] - t0) * 1000) if said else None}
+                "errors": [r["error"] for r in rows if r.get("error")] + ["沒回來" for r in rows if "ms" not in r], "total_ms": round((said[-1][0] - t0) * 1000) if said else None}
 
 
 def _screen_files() -> Dict[str, bytes]:
@@ -187,7 +218,7 @@ def _screen_files() -> Dict[str, bytes]:
     with tempfile.TemporaryDirectory() as tmp:
         png, jpg = Path(tmp) / "s.png", Path(tmp) / "s.jpg"
         img.save(png)
-        subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "80", str(png), "--out", str(jpg)], capture_output=True, check=True, timeout=10)
+        img.save(jpg, quality=80)
         return {"png": png.read_bytes(), "jpg": jpg.read_bytes()}
 
 
@@ -315,7 +346,7 @@ def _checks(items: List[Tuple[str, bool]]) -> bool:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], parents=[_platform])
     ap.add_argument("item", choices=["l1", "l2", "l3", "relay"])
     ap.add_argument("--jobs", type=int, default=6, help="l1、l2 同時跑幾個子程序（預設 6）")
     ap.add_argument("--chat-tokens", type=int, default=config.CHAT_MAX_TOKENS, help="這次量測的 Chat token 上限（預設同產品；比較用，不改設定）")

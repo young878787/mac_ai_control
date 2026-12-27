@@ -8,7 +8,7 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-from mac_ai.router.text.lexicon import WINDOWS_APPS, _compact
+from mac_ai.router.text.lexicon import WINDOWS_APPS, _compact, windows_app_names
 from mac_ai.router.windows import front
 
 # 開始功能表裡不是 App 的項目：解除安裝、說明文件、網頁捷徑
@@ -41,14 +41,9 @@ def _read_start_menu() -> List[StartItem]:
         return found
 
 
-def _canonical() -> Dict[str, str]:
-    """開始功能表名稱（compact）→ 詞庫的標準名稱"""
-    return {_compact(s): name for name, w in WINDOWS_APPS.items() if w is not None for s in w.get("start", [name])}
-
-
 def index_items(items: List[StartItem]) -> Dict[str, StartItem]:
     """去掉雜項、把詞庫有的換成標準名稱 → {標準名稱: 項目}；同名取第一個"""
-    known, out = _canonical(), {}
+    known, out = windows_app_names(), {}
     for item in items:
         if not item.name or not item.aumid or _JUNK_NAME_RE.search(item.name) or _JUNK_TARGET_RE.search(item.target or item.aumid):
             continue

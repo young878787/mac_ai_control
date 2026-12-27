@@ -16,6 +16,22 @@
 
 本文件適用於**新增的**指令型提示詞。改任何既有提示詞都要先問使用者，改完要有實測數字。
 
+### 1.1 Windows 版
+
+上表是 macOS 版。Windows 版是 `llm/windows_prompts.py` 裡各自獨立的字面常數（`WINDOWS_` 開頭），用 `cloud_client` 的 `agent_prompt`、`chat_prompt`、`answer_prompt`、`vision_prompt`、`agent_tools` 依平台取（[0047](../decisions/0047-windows-prompts-and-capture.md)）。**只能**差下表這些平台用語，不加規則；測試把 macOS 版照表替換後逐字比對：
+
+| macOS 版 | Windows 版 |
+|---|---|
+| macOS | Windows |
+| Mac 桌面 | Windows 桌面 |
+| 讓 Mac 進入 | 讓電腦進入 |
+| 這台 Mac 裡 | 這台 Windows 電腦裡 |
+| 'Safari', 'Terminal' | 'Microsoft Edge', 'Windows Terminal' |
+| 'Notes', 'Finder' | 'Notepad', 'File Explorer' |
+| 切換全螢幕（一般視窗） | 切換全螢幕（瀏覽器、編輯器、終端機） |
+
+模型填的 Windows 名稱（Notepad、File Explorer）由 `validate_tool_call` 換成詞庫的標準名稱（Notes、Finder）。
+
 ## 2. 訊息怎麼組
 
 | 序 | role | 放什麼 |

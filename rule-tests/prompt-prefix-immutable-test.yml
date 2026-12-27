@@ -37,3 +37,11 @@ invalid:
     del TOOLS_SCHEMA[3]
   - |
     TOOLS_SCHEMA += [tool]
+  - |
+    WINDOWS_AGENT_SYSTEM_PROMPT = f"替 Windows 規劃。前景：{front}"
+  - |
+    windows_prompts.WINDOWS_CHAT_SYSTEM_PROMPT = patched
+  - |
+    WINDOWS_TOOLS_SCHEMA.append(new_tool)
+  - |
+    WINDOWS_TOOLS_SCHEMA[0]["function"]["description"] = desc

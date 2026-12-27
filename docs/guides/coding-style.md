@@ -5,7 +5,7 @@
 ## 「快」的守則
 
 1. **能用規則解決就不要問模型。** 新增常見指令先加 Fast Path（`fast_path.py` 的 `_r_*`），不是加 LLM 工具。Fast Path 不碰網路、不碰模型。
-2. **不要破壞 prefix cache。** `CHAT_SYSTEM_PROMPT`、`AGENT_SYSTEM_PROMPT` 與 `TOOLS_SCHEMA`（`agent_tools`）是快取前綴，必須逐字穩定。動態資訊（本機搜尋結果、名稱對照、前景 App、最近對話）放 **user 訊息**，不要塞進 system 或 tools。
+2. **不要破壞 prefix cache。** `CHAT_SYSTEM_PROMPT`、`AGENT_SYSTEM_PROMPT` 與 `TOOLS_SCHEMA`（`agent_tools`）是快取前綴，必須逐字穩定；每個平台一份，Windows 版只差平台用語，改一份就要改另一份（[0047](../decisions/0047-windows-prompts-and-capture.md)）。動態資訊（本機搜尋結果、名稱對照、前景 App、最近對話）放 **user 訊息**，不要塞進 system 或 tools。
 3. **不要增大 `TOOLS_SCHEMA`。** 每個工具都會增加每次請求的 prefill。工具描述保持短。
 4. **模型呼叫一律走 `cloud_client.chat`**：它處理錯誤分類與熔斷。不要自己 `urlopen`。沒有本機 LLM（[0042](../decisions/0042-single-route-chat-agent.md)）。
 5. **沒有雲端時要優雅降級**：Fast Path 照常；slow 段走 `pipeline._no_cloud`（有 Fast 候選才執行，其餘回 `slow_path.NO_CLOUD_REPLY`）。熔斷期間不重試。退回鏈見 [slow-path.md](../flows/slow-path.md) D。
@@ -41,7 +41,7 @@
 8. **模糊比對只用在拉丁字母名稱**（門檻 0.80、前兩名差 < 0.05 視為歧義、長度 ≥ 5）；中文差一字常是另一個詞，不做模糊。歧義時 Fast 不執行，只在沒有雲端的補救路徑（`pipeline._no_cloud`）當候選。
 9. **高風險動作維持窄入口**：睡眠只接受固定句「讓電腦睡眠」；鎖定螢幕、深色模式各有嚴格 regex。
 10. **前置步驟失敗要略過依賴它的步驟**（`ExecContext.failed`：開瀏覽器失敗 → 略過搜尋／分頁／讀畫面）。
-11. **看畫面不能讓模型編內容**：Agent 沒規劃 `read_screen` 的「看畫面」說法由 `slow_path.agent_fallback`（`_is_look_at_screen`）補上；看到的內容當成事實交給 Chat 轉述，Chat 失敗才送原文。
+11. **看畫面不能讓模型編內容**：Agent 沒規劃 `read_screen` 的「看畫面」說法由 `slow_path.agent_fallback`（`_is_look_at_screen`）補上；看到的內容當成事實交給 Chat 轉述，Chat 失敗才送原文。Windows 截不到指定的視窗就回報原因，不改截整個螢幕、不送圖片（[0047](../decisions/0047-windows-prompts-and-capture.md)）。
 12. **誠實回報**：結果字串前綴 ✅／❌／⚠️／⏭️ 決定 step status（`_step_status`），UI 依此顯示。不要把失敗寫成 ✅。
 13. 給 Fast Path 的 `canonicalize_clause` 只用在比對；**送給 LLM 的永遠是原句**（填充詞要留給模型判斷語氣）。
 14. `ExecContext` **不跨語句**；要跨語句的狀態（如選擇清單）放在獨立的 store。
@@ -79,7 +79,7 @@
 | 新增 App／別名／誤聽詞／資料夾／檔案類型 | 只改 `vocab/lexicon.json`（別重複寫在程式裡）；misheard 條目要標 `source`（`observed` 實測／`seed` 預設）；再跑詞庫相關測試 |
 | 新增一類語音指令（常見的） | `fast_path.py` 加 regex 與 `_r_*`，在 `match()` 的規則清單排對位置；執行函式寫在對應功能的 `*_tools.py`（系統 `system_tools`、瀏覽器 `browser_tools`…），在 `actions.py` 登錄 `AVAILABLE_FUNCTIONS`／`_dispatch`；加離線測試（命中、不命中、被守門擋下） |
 | 新增 LLM 可用工具（少見） | 先確認 Fast Path 做不到；會讓 `TOOLS_SCHEMA` 變大，超過 `tests/unit/llm/test_tools.py` 的字數上限（紅線 2）要先問使用者；有意改 `TOOLS_SCHEMA` 後更新同檔的 `TOOLS_SCHEMA_SHA256`；`tools.py` 加 schema 與驗證；Agent 自動沿用（`CLOUD_TOOLS` 由 `TOOLS_SCHEMA` 產生），跑 `pytest -m cloud -s` 與 `python bench/chat_dispatch.py l1` |
-| 調雲端提示詞 | 背景規劃只動 `cloud_client.AGENT_SYSTEM_PROMPT`（寫法見 [prompt-spec.md](prompt-spec.md)），用 `python bench/agent_main.py` 與 `python bench/chat_dispatch.py l1`、`l2` 比改動前後；角色口吻只動 `cloud_client.CHAT_SYSTEM_PROMPT`（逐字取自 [chat-prompt.md](chat-prompt.md) §1，前景 Chat、旁白共用），跑 `python bench/chat_prompt.py`。都會產生費用，數字附在 commit 或計劃書 |
+| 調雲端提示詞 | 背景規劃只動 `cloud_client.AGENT_SYSTEM_PROMPT`（寫法見 [prompt-spec.md](prompt-spec.md)），用 `python bench/agent_main.py` 與 `python bench/chat_dispatch.py l1`、`l2` 比改動前後；角色口吻只動 `cloud_client.CHAT_SYSTEM_PROMPT`（逐字取自 [chat-prompt.md](chat-prompt.md) §1，前景 Chat、旁白共用），跑 `python bench/chat_prompt.py`。Windows 版（`windows_prompts.py`）照 prompt-spec §1.1 一起改，用 `python bench/tool_calls.py compare` 比較兩個平台（最少 12 次、最多 27 次呼叫）。都會產生費用，數字附在 commit 或計劃書 |
 | 補 Fast Path 沒命中的常用說法（捲動短說法、同義說法、錯字、網站、句首語氣詞） | 先看詞庫能不能解決（`app_shortcuts` 的 `phrases`、`term_misheard`、`sites`、`fillers`、`query_cues`、`music`）；不行再在 `fast_path.py` 的 regex 補，**只收整句沒有歧義的說法**（會同時出現在聊天裡的不收，[0036](../decisions/0036-fastpath-coverage.md)）。在 `tests/flow/fast/test_route_fast_coverage.py` 同時加應命中與不應命中的句子；連動跑 `test_completeness.py`、`test_endpoint.py`、`test_routing_snapshot.py`（有差異先把「舊→新」逐句列給使用者確認，再用 `ROUTING_SNAPSHOT_UPDATE=1` 重產）；補成規則的句子要從 `tests/support/corpus/route_corpus.py` 移出並補同類、仍未命中的新句子，維持 `MIN_COUNT` |
 | 新增本機（不給 LLM）工具 | 寫在對應功能的模組（`find_tools`、`front_tools`、`music_tools`、`answer_tools`、`system_tools`；都不合適就先提計畫），在 `local_actions.py` 登錄 `LOCAL_TOOLS`，在 `action_plan.ACTION_TABLE` 加對應；不要放進 `TOOLS_SCHEMA` |
 | 新增站內搜尋網站／常用功能快捷鍵／可開啟的網站 | 只改 `vocab/lexicon.json` 的 `sites`（`search_url` 站內搜尋、`home` 首頁、`aliases` 別名）／`app_shortcuts`（說法要整句完全相同才命中）；`home` 有填的網站，「打開／上／去＋名稱」會由 Fast Path（`_r_site`）開首頁，Agent 規劃的開網站呼叫也靠它放行（`slow_path.site_open_home`）；跑 `tests/flow/front/test_route_context.py`、`tests/unit/exec/test_context.py` 與 `tests/unit/stt/test_completeness.py`，確認新說法不是其他指令的前半句 |

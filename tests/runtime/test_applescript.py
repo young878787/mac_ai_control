@@ -7,8 +7,7 @@ import tempfile
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router.exec import screen_tools
-from mac_ai.router.macos import front as mac_front, media as mac_media, uia as mac_uia
+from mac_ai.router.macos import capture as mac_capture, front as mac_front, media as mac_media, uia as mac_uia
 from mac_ai.router.macos.base import proc
 from support.real import real_run
 
@@ -91,8 +90,8 @@ def test_music_tab_scripts_compile(browser):
 @pytest.mark.real_os
 @pytest.mark.skipif(sys.platform != "darwin", reason="需要 osascript／CoreGraphics")
 def test_front_browser_window_script_runs_on_this_mac():
-    """真的執行 JXA（唯讀）：語法與 CoreGraphics 呼叫要正確；有瀏覽器視窗時回傳數字編號，沒有就是 None"""
-    res = screen_tools._front_browser_window(None)
-    assert res is None or (res[0].isdigit() and res[1] in mac_front.TAB_BROWSERS)
-    ok, _ = proc._run(["osascript", "-l", "JavaScript", "-e", screen_tools._FRONT_BROWSER_WINDOW_SCRIPT.replace("__OWNERS__", "[]")])
+    """真的執行 JXA（唯讀）：語法與 CoreGraphics 呼叫要正確；有瀏覽器視窗時編號是數字，沒有就是 None"""
+    res = mac_capture._front_browser_window(None)
+    assert res is None or (isinstance(res.id, int) and res.app in mac_front.TAB_BROWSERS)
+    ok, _ = proc._run(["osascript", "-l", "JavaScript", "-e", mac_capture._FRONT_BROWSER_WINDOW_SCRIPT.replace("__OWNERS__", "[]")])
     assert ok

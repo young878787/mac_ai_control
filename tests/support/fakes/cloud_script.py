@@ -5,7 +5,7 @@
     runner.run(); runner.narrate()          # 背景：Agent 規劃、執行、旁白
     script.bodies["agent"]                  # 依序記下每一種請求的 body
 
-分流：AGENT_SYSTEM_PROMPT → agent、CHAT_SYSTEM_PROMPT → chat（前景與旁白）、其餘（web_answer 回答那次用 CLOUD_SYSTEM_PROMPT）→ answer。
+分流：agent_prompt → agent、chat_prompt → chat（前景與旁白）、其餘（web_answer 的回答、看圖）→ answer；依目前的平台取。
 佇列的每一項：tool_call 清單 → {"tool_calls": [...]}；字串 → {"content": 字串}；dict 原樣；Exception 拋出；callable(body) 先呼叫。
 佇列用完：agent 回空計畫（EMPTY）、chat 回 CHAT_DEFAULT、answer 回 ANSWER_DEFAULT。"""
 from mac_ai.router.llm import cloud_client
@@ -23,9 +23,9 @@ class Script:
     @staticmethod
     def kind(body) -> str:
         system = body["messages"][0]["content"]
-        if system == cloud_client.AGENT_SYSTEM_PROMPT:
+        if system == cloud_client.agent_prompt():
             return "agent"
-        if system == cloud_client.CHAT_SYSTEM_PROMPT:
+        if system == cloud_client.chat_prompt():
             return "chat"
         return "answer"
 

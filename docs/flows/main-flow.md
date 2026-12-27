@@ -125,7 +125,7 @@ flowchart TD
 - `web_search_or_open_url`／`browser_tab`／`open_project`／`read_screen`：前置失敗就 ⏭️ 略過；對象依序是明說 → 同句剛開 → 前景 → 預設。
 - `LOCAL_TOOLS`（`open_folder`、`find_file`、`federated_search`、`pick_choice`、`context_search`、`front_action`、`play_media`、`music_replace`、`music_feedback`、`music_top`、`get_weather`、`remember_home`、`web_answer`、`open_source`、`volume_step`、`keep_awake`）→ 依功能在 `find_tools`、`front_tools`、`music_tools`、`answer_tools`、`system_tools`（由 `local_actions` 登錄）。
 - `front_action` → `osapi.uia`：macOS 走 `native.py`（視窗、選單、按鈕、App 指令；最後才送按鍵，送前重讀前景 pid）；Windows 走 `windows/uia.py`（關閉、最小化對視窗下指令，其餘送白名單按鍵；送前確認權限、修飾鍵、輸入法，最後重讀前景的行程與視窗編號，任何一項不符就不送，[0044](../decisions/0044-windows-front-action.md)）。
-- `read_screen` → `screencapture`，看圖走雲端；只有背景 Agent 會呼叫（規劃或補的），Fast Path 不接看畫面的說法。沒有雲端或 `CLOUD_VISION_ENABLED` 關閉時不截圖，回 ❌。
+- `read_screen` → `osapi.capture` 截圖，看圖走雲端；macOS 截不到瀏覽器視窗時退回整個主螢幕，Windows 直接回 ❌、不送圖片（[0047](../decisions/0047-windows-prompts-and-capture.md)）；只有背景 Agent 會呼叫（規劃或補的），Fast Path 不接看畫面的說法。沒有雲端或 `CLOUD_VISION_ENABLED` 關閉時不截圖，回 ❌。
 
 結果 → result 事件 →（`--ui`）`ui_bus` WebSocket :8766 → `desktop/main/`（`bus.js` 是唯一持有連線與 token 的地方）：
 
