@@ -45,6 +45,11 @@ def quit_app(name: str) -> Tuple[bool, str]:
     return ok, "" if ok else err
 
 
+def open_url(url: str, browser: Optional[str] = None) -> Tuple[bool, str]:
+    ok, err = _run(["open", "-a", browser, url] if browser else ["open", url], EXTERNAL_TIMEOUT_S)
+    return ok, "" if ok else err
+
+
 def open_with(app: str, path: str) -> Tuple[bool, str]:
     ok, err = _run(["open", "-a", app, path], EXTERNAL_TIMEOUT_S)
     return ok, "" if ok else err

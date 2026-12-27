@@ -145,7 +145,7 @@ flowchart TD
     Correct --> Cache{"queries 快取<br/>30 天內或 pinned"}
     Cache -- "命中" --> OpenVideo
     Cache -- "沒有" --> Search[["youtube_client.search<br/>InnerTube 一般搜尋＋YouTube Music 並行，YT_TIMEOUT_S"]]
-    Search -- "挑到" --> OpenVideo["open_music_video<br/>找 list=RD 分頁改網址，沒有才開新分頁"]
+    Search -- "挑到" --> OpenVideo["open_music_video<br/>macOS 改用 list=RD 分頁，Windows 先暫停再開新分頁"]
     Search -- "兩邊都沒有可播的" --> SearchPage["⚠️ 開搜尋頁"]
     Favorite --> OpenVideo
     OpenVideo --> Record["寫 play 事件、videos、terms、快取"]
@@ -161,13 +161,14 @@ flowchart TD
 **播放控制（`front_action`：play_pause、next_track、prev_track）**
 
 - 前景是 Music／Spotify／YouTube 分頁：照 `app_shortcuts` 的綁定（Music／Spotify 用 App 指令，YouTube 按播放器按鈕）。「暫停」「繼續」帶方向（已是目標狀態回 ✅ 不動作），單說「播放」「播放暫停」是切換。
+- Windows 沒有前景綁定，一律走系統播放控制 GSMTC（`windows/media.py`，[0045](../decisions/0045-windows-browser-and-music.md)）：依狀態分別送播放或暫停，來源不只一個時由最前面的 App 決定，還是不能確定或還在載入就回 ⚠️ 不動作。
 - 其他前景 → `_background_control`，依序嘗試，前一個成功就停：
   1. Safari 最近使用的視窗目前顯示的是 YouTube 影片分頁 → 輔助使用 API 按該視窗的播放器按鈕（`source=ax`）
   2. Safari 任何視窗任何分頁是 YouTube 影片 → 送媒體鍵（`source=mediakey`，只有 play／next／previous）
   3. 都不成立 → ⚠️「找不到正在播放的音樂」
 - 成功後 `_record_control` 寫 next／prev／pause／resume 事件（toggle 與「已經是這個狀態」不寫）；播放後 30 秒內的 next 會讓該影片扣 0.3 分。
 
-**回饋**：換一首（`music_replace`）改播同一次搜尋的下一個候選並釘選；喜歡／不要再放（`music_feedback`）讀 Safari 音樂分頁目前的 videoId；我最常聽什麼（`music_top`）把前 5 名放進 `ctx.replies`。這幾個都不連網、不呼叫 LLM。
+**回饋**：換一首（`music_replace`）改播同一次搜尋的下一個候選並釘選；喜歡／不要再放（`music_feedback`）讀 Safari 音樂分頁目前的 videoId，Windows 用歌名與歌手比對播放過的影片、不能確定就不記；我最常聽什麼（`music_top`）把前 5 名放進 `ctx.replies`。這幾個都不連網、不呼叫 LLM。
 
 **定時整理**：`MusicMaintenance` 的計時器執行緒（`MAINT_POLL_S` 檢查一次）到期（啟動時一次、之後每 `MUSIC_MAINT_INTERVAL_S`）就把 `QueuedJob` 排進指令佇列，由 `command_worker` 做 `terms` 衰減與刪除；做完另開短命執行緒抓兩個首頁的 `clientVersion`（只做網路），結果再排回佇列寫入 `maintenance` 表。寫資料庫的永遠只有 `command_worker`。
 

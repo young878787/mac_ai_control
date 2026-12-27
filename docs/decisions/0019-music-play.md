@@ -1,6 +1,6 @@
 # 0019 點歌與播放控制：Fast Path 規則、InnerTube 搜尋、本機 SQLite、媒體鍵
 
-- 狀態：採用
+- 狀態：採用（Windows 的點歌、播放控制與回饋被 [0045](0045-windows-browser-and-music.md) 修改）
 - 日期：2026-11-21
 - 來源：[點歌實作計畫](../plans/completed/2026-11-21-music-play.md) §2 M1～M23、§9；使用者 2026-11-21 決定（M3、M10、M12、M14、M15、M22、M23、U1～U4）
 

@@ -9,6 +9,7 @@ import pytest
 
 from mac_ai import config
 from mac_ai.router.local_tools import music_tools
+from mac_ai.router.macos import media as mac_media
 from mac_ai.router.state import music_prefs
 from support.fakes.cloud import forbid_cloud
 from support.music import DAY, T0, Y_ID, Y_QUERY, Y_URL, _events, _rows, _step
@@ -149,7 +150,7 @@ def test_y13_chrome_is_used_when_safari_is_not_running(net, tabs, monkeypatch, m
 def test_y13_script_guards_zero_tab_ghost_windows():
     """P0-8：關窗後 windows 清單可能留 0 個分頁的幽靈視窗，URL of every tab 對它回空字串（不是 list）。腳本要先包成 list、略過空值。
     （腳本只能在真的 Safari 上執行；這裡只檢查防護寫法與 osacompile，實機行為見計畫 §9 P0-8）"""
-    sc = music_tools._SAFARI_MUSIC_TAB_SCRIPT
+    sc = mac_media._SAFARI_MUSIC_TAB_SCRIPT
     assert "if class of u is not list then set u to {u}" in sc and "if s is not missing value then" in sc
     assert sc.index("try") < sc.index('tell application "Safari"') < sc.index("set URL of tab j of window i")  # 整段搜尋包在 try 裡，錯誤時回 none
 

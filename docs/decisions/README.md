@@ -26,7 +26,7 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0016](0016-docs-structure.md) | 文件結構：指示牌、架構、ADR、流程、計畫、指南 | 採用 | 文件 | 0031 | `test:tests/unit/repo/test_docs_index.py` |
 | [0017](0017-renderer-typecheck.md) | 畫面程序的型別檢查：PIXI 用真實型別，其餘宣告為 any | 採用 | 桌面 | — | `npm:typecheck` |
 | [0018](0018-visual-checks-quantitative.md) | 視覺驗收以量化指標判定，人眼不是通過條件 | 採用 | 桌面 | — | `script:scripts/ui/ui_demo.py`、`script:scripts/ui/ui_motion.py` |
-| [0019](0019-music-play.md) | 點歌與播放控制：Fast Path 規則、InnerTube 搜尋、本機 SQLite、媒體鍵 | 採用 | 點歌 | 0024 | `test:tests/flow/music/test_route_music.py`、`test:tests/unit/exec/test_native.py` |
+| [0019](0019-music-play.md) | 點歌與播放控制：Fast Path 規則、InnerTube 搜尋、本機 SQLite、媒體鍵 | 採用 | 點歌 | 0024、0045 | `test:tests/flow/music/test_route_music.py`、`test:tests/unit/exec/test_native.py` |
 | [0020](0020-stt-engine-xasr.md) | 語音辨識引擎可切換：macos-stt 或 X-ASR（Windows 專用的備用引擎） | 採用 | 語音 | — | `test:tests/runtime/stt/test_xasr_server.py`、`test:tests/real/test_stt_protocol_live.py` |
 | [0021](0021-weather-answer.md) | 天氣直接回答：開網頁或回答由規則決定、氣象署→Open-Meteo 備援、常問縣市 | 採用 | 回答 | 0023、0024 | `test:tests/flow/answer/test_route_weather.py`、`rule:secret-read-scope` |
 | [0022](0022-web-answer.md) | 長尾問題直接回答：Brave 搜尋＋雲端依摘錄回答，失敗退回開網頁 | 採用 | 回答 | 0023、0024 | `test:tests/flow/answer/test_route_web_answer.py`、`rule:secret-read-scope` |
@@ -51,3 +51,4 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0042](0042-single-route-chat-agent.md) | 移除本機 LLM：Fast Path → Chat → Agent 單一路線 | 採用 | 路由 | — | `test:tests/flow/slow/test_route_slow.py`、`test:tests/flow/slow/test_route_cloud.py`、`test:tests/flow/fast/test_route_guard.py`、`test:tests/flow/front/test_route_screen.py`、`test:tests/runtime/test_import_footprint.py` |
 | [0043](0043-osapi-platform-layer.md) | 作業系統操作經 osapi 選平台實作；App 清單改背景更新 | 採用 | 工具鏈 | — | `contract:C2`、`contract:C4`、`contract:C5`、`test:tests/unit/windows/test_osapi.py`、`test:tests/runtime/test_import_footprint.py`、`test:tests/unit/exec/test_find.py` |
 | [0044](0044-windows-front-action.md) | Windows 的常用功能：白名單按鍵，送出前逐項確認 | 採用 | 前景 | — | `test:tests/unit/windows/test_windows_uia.py` |
+| [0045](0045-windows-browser-and-music.md) | Windows 的瀏覽器分頁與音樂：只動最前面的瀏覽器，音樂走系統播放控制 | 採用 | 點歌 | — | `test:tests/unit/windows/test_windows_media.py` |

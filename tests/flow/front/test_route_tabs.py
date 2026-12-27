@@ -4,7 +4,7 @@ import subprocess
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router.exec import browser_tools
+from mac_ai.router.macos import uia as mac_uia
 from support.expect import APP, CHROME, SAFARI, fast_matches
 from support.fakes.cloud import forbid_cloud, tc
 from support.fakes.cloud_script import Script
@@ -12,14 +12,14 @@ from support.fakes.cloud_script import Script
 
 # ---------- 4. 瀏覽器分頁 ----------
 def NEW_TAB(browser):
-    return browser_tools._TAB_SCRIPTS[browser]["new"]
+    return mac_uia._TAB_SCRIPTS[browser]["new"]
 
 
 def TAB(browser, action):
-    return ["osascript", "-e", browser_tools._TAB_SCRIPTS[browser][action]]
+    return ["osascript", "-e", mac_uia._TAB_SCRIPTS[browser][action]]
 
 
-QUERY = ["osascript", "-e", browser_tools._FRONT_AND_RUNNING_SCRIPT]
+QUERY = ["osascript", "-e", mac_uia._FRONT_AND_RUNNING_SCRIPT]
 
 
 class Browsers:

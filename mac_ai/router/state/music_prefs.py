@@ -161,6 +161,38 @@ def clean_channel(channel: str) -> str:
     return _tidy(_CHANNEL_NOISE_RE.sub(" ", channel or ""))
 
 
+# ---------- 用歌名認出播放過的影片（Windows 讀不到影片編號）----------
+_VARIANT_RE = re.compile(r"(?<![a-z0-9])(?:live|cover|remix|karaoke|ktv|instrumental|acoustic|lyrics?|playlist|medley|nightcore)(?![a-z0-9])")
+_TOKEN_RE = re.compile(r"[a-z0-9]+|[^\W\da-z_]+")  # 英數與其他文字分開：「晴天Sunny」是兩段
+
+
+def _tokens(text: str) -> List[str]:
+    return _TOKEN_RE.findall(unicodedata.normalize("NFKC", text or "").lower())
+
+
+def _same_song(page: str, artist: str, title: str, channel: str) -> bool:
+    """播放器顯示的歌名與歌手，是不是資料庫裡的這支影片。寧可認不出來也不認錯：歌名要整段出現、歌手要對得上、
+    版本標記（live、cover…）要相同，而且歌名以外沒有多出來的中日韓文字（別的歌名、現場、伴奏、串燒）"""
+    shown, name = _tokens(clean_title(page)), _tokens(clean_title(title))
+    if not name or not any(shown[i:i + len(name)] == name for i in range(len(shown) - len(name) + 1)):
+        return False
+    if set(_VARIANT_RE.findall(page.lower())) != set(_VARIANT_RE.findall(title.lower())):
+        return False
+    singers = ["".join(_tokens(clean_channel(c))) for c in channel.split("、")]
+    who = "".join(_tokens(f"{page} {clean_channel(artist)}"))
+    if not any(s and s in who for s in singers):
+        return False
+    known = {*name, *singers, *_tokens(clean_channel(artist)), *_tokens(clean_channel(channel))}
+    return all(t.isascii() or t in known for t in shown)
+
+
+def match_video(conn: sqlite3.Connection, title: str, artist: str) -> Optional[str]:
+    """歌名與歌手 → 播放過的 video_id；對不上，或對到不只一支，回 None"""
+    hits = [vid for vid, name, channel in conn.execute("SELECT video_id, title, channel FROM videos")
+            if _same_song(title, artist, name or "", channel or "")]
+    return hits[0] if len(hits) == 1 else None
+
+
 # ---------- terms：只改 terms 表的函式（不寫事件、不 commit；rebuild 也用它們）----------
 def _decayed(weight: float, updated: float, now: float) -> float:
     return weight * _decay(now - updated)

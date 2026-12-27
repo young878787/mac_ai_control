@@ -12,7 +12,8 @@ Runner = Callable[[List[str], Optional[float]], Tuple[bool, str]]
 
 _BUNDLE_PATH_RE = re.compile(r'bundle path="(?P<path>[^"]+\.app)"')
 _PID_RE = re.compile(r"\bpid\s*=\s*(\d+)")
-# 只支援這兩個瀏覽器讀網址（與 actions.TAB_BROWSERS 一致）；實測 Safari 約 200 ms
+TAB_BROWSERS = ("Safari", "Google Chrome")  # 支援分頁操作、點歌、讀網址的瀏覽器；沒有明確目標時依此順序挑
+# 讀網址：實測 Safari 約 200 ms
 _URL_SCRIPTS = {
     "Safari": 'tell application "Safari" to return URL of current tab of front window',
     "Google Chrome": 'tell application "Google Chrome" to return URL of active tab of front window',

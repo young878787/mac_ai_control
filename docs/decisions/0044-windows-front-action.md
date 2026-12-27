@@ -11,7 +11,7 @@ macOS 能對指定行程按選單項目，不經過鍵盤。Windows 沒有通用
 ## 決定
 
 1. 詞庫 `app_shortcuts` 每個功能加 `windows` 欄位，綁定只有兩種：`window`（關閉、最小化，對視窗編號下指令，不經鍵盤）與 `keys`（快捷鍵）。macOS 的 `bindings` 不變。
-2. **按鍵白名單寫在 `windows/uia.py`**，不是只靠詞庫：Ctrl／Ctrl+Shift 加字母（不含 Q）、`=`、`-`、`` ` ``、Home；Alt+←／→；單獨的 F11、PageUp、PageDown。Alt+F4、Win 鍵、Delete、Enter、單獨的字母一律送不出去。
+2. **按鍵白名單寫在 `windows/uia.py`**，不是只靠詞庫：Ctrl／Ctrl+Shift 加字母（不含 Q）、`=`、`-`、`` ` ``、Home、Tab（切換分頁）；Alt+←／→；單獨的 F11、PageUp、PageDown。Alt+F4、Win 鍵、Delete、Enter、單獨的字母一律送不出去。
 3. **送出前逐項確認，不確定就不送、回 ⚠️ 或 ❌**：目標權限不比助手高（讀不到當成較高）；使用者沒有按著修飾鍵；`` Ctrl+` `` 還要確認輸入法不在中文模式；最後重讀前景，行程與視窗編號都沒變（同一個程式換了視窗也中止）。
 4. 關閉視窗只送 `WM_CLOSE`，等 1 秒；視窗還在就說還開著，不回 ✅。
 5. 「清除畫面」用 Windows Terminal 的預設快捷鍵 Ctrl+Shift+K。1.23.20211 起才有這個預設，舊版會把按鍵傳進 shell，所以從安裝路徑確認版本，看不出來就不送。

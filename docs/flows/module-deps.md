@@ -113,14 +113,14 @@ flowchart TD
 | `task_runner` | `task_runner` | `slow_path`、`exec_context`、`agent`、`narrator`、`tasks`、`osapi.front` |
 | `slow_path` | `slow_path` | `answer_tools`、`local_actions`、`actions`、`exec_context`、`agent`、`companion`、`emotion_va`、`memory`、`cloud_client`、`tools`、`search_client`、`fast_path`、`query_intent`、`context`、`lexicon` |
 | `local_tools` | `answer_tools` | `browser_tools`、`exec_context`、`cloud_client`、`search_client`、`weather_client`、`prefs_db`、`profile_store`、`sources`、`weather_followup`、`weather_prefs` |
-| `local_tools` | `find_tools` | `front_tools`、`actions`、`browser_tools`、`exec_context`、`search_client`、`choices`、`prefs_db`、`search_prefs`、`osapi.files`、`proc`、`lexicon` |
-| `local_tools` | `front_tools` | `music_tools`、`actions`、`exec_context`、`osapi.front`、`osapi.uia`、`native`、`proc`、`context`、`lexicon` |
+| `local_tools` | `find_tools` | `front_tools`、`actions`、`browser_tools`、`exec_context`、`search_client`、`choices`、`prefs_db`、`search_prefs`、`osapi.apps`、`osapi.files`、`proc`、`lexicon` |
+| `local_tools` | `front_tools` | `music_tools`、`actions`、`exec_context`、`osapi.apps`、`osapi.front`、`osapi.uia`、`context`、`lexicon` |
 | `local_tools` | `local_actions` | `answer_tools`、`find_tools`、`front_tools`、`music_tools`、`actions`、`system_tools` |
-| `local_tools` | `music_tools` | `browser_tools`、`exec_context`、`youtube_client`、`music_prefs`、`prefs_db`、`context`、`native`、`proc` |
+| `local_tools` | `music_tools` | `exec_context`、`youtube_client`、`music_prefs`、`prefs_db`、`osapi.media`、`context` |
 | `exec` | `actions` | `browser_tools`、`exec_context`、`screen_tools`、`system_tools`、`lexicon` |
-| `exec` | `browser_tools` | `exec_context`、`proc` |
+| `exec` | `browser_tools` | `osapi.apps`、`osapi.uia` |
 | `exec` | `exec_context` | `osapi.front`、`context` |
-| `exec` | `screen_tools` | `browser_tools`、`exec_context`、`cloud_client`、`proc` |
+| `exec` | `screen_tools` | `exec_context`、`cloud_client`、`macos.front`、`proc` |
 | `exec` | `system_tools` | `osapi.apps`、`osapi.audio`、`osapi.display`、`osapi.power`、`lexicon` |
 | `background` | `agent` | `tasks`、`cloud_client`、`context` |
 | `background` | `narrator` | `tasks` |
@@ -149,10 +149,12 @@ flowchart TD
 | `osapi` | `apps` | `macos.apps`、`windows.apps` |
 | `osapi` | `audio`、`display`、`files`、`power` | `macos` 與 `windows` 的同名模組 |
 | `osapi` | `uia` | `macos.uia`、`windows.uia`、`context` |
+| `osapi` | `media` | `macos.media`、`windows.media`、`context` |
 | `osapi` | `front` | `macos.front`、`windows.front`、`context` |
 | `macos` | `apps` | `proc`、`lexicon` |
 | `macos` | `audio`、`display`、`files`、`power` | `proc` |
-| `macos` | `uia` | `native`、`proc`、`context` |
+| `macos` | `uia` | `macos.front`、`native`、`proc`、`context` |
+| `macos` | `media` | `macos.front`、`native`、`proc`、`context` |
 | `macos` | `front` | `proc`、`context`、`lexicon` |
 | `macos` | `native` | — |
 | `macos` | `proc` | — |
@@ -160,6 +162,7 @@ flowchart TD
 | `windows` | `audio`、`display` | `windows.front` |
 | `windows` | `files` | `windows.apps` |
 | `windows` | `uia` | `windows.front`、`context` |
+| `windows` | `media` | `windows.apps`、`windows.front`、`context` |
 | `windows` | `front` | `context`、`lexicon` |
 | `windows` | `power` | — |
 | `text` | `context` | `lexicon` |

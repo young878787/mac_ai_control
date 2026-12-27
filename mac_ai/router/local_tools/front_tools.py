@@ -4,24 +4,12 @@ import urllib.parse
 from typing import List, Optional
 
 from mac_ai import config
-from mac_ai.config import EXTERNAL_TIMEOUT_S
-from mac_ai.router.macos import native
-from mac_ai.router.osapi import front as os_front, uia
+from mac_ai.router.osapi import apps, front as os_front, uia
 from mac_ai.router.text import context
 from mac_ai.router.exec.actions import _dispatch
 from mac_ai.router.exec.exec_context import ExecContext, _skipped, front_context, front_site, mark_page
 from mac_ai.router.local_tools.music_tools import _background_control, _control_op, _record_control
-from mac_ai.router.macos.proc import _run
 from mac_ai.router.text.lexicon import app_label
-
-
-_BLOCKED = {  # 沒有動作或沒有完成的原因（狀態見 osapi.uia.run_binding）
-    "elevated": "⚠️ {app} 的權限比助手高（以系統管理員執行），助手不能操作，沒有執行「{label}」",
-    "ime": "⚠️ 注音輸入法會攔走這個按鍵，請先切換成英數，沒有執行「{label}」",
-    "old_version": "⚠️ 這個版本的 {app} 沒有可確認的快捷鍵，沒有執行「{label}」",
-    "held": "⚠️ 你正按著鍵盤上的修飾鍵，沒有執行「{label}」",
-    "still_open": "⚠️ 已請 {app} 關閉視窗，但視窗還開著，可能在等你決定要不要存檔",
-}
 
 
 # ---------- 前景視窗：站內搜尋、常用功能 ----------
@@ -35,7 +23,7 @@ def context_search(query: str, ctx: Optional[ExecContext] = None) -> str:
         site = front_site(ctx)
         if site is not None:
             url = site["search_url"].replace("{q}", urllib.parse.quote(query))
-            ok, err = _run(["open", "-a", ctx.front.app, url], EXTERNAL_TIMEOUT_S)
+            ok, err = apps.open_url(url, ctx.front.app)
             res = f"✅ 已在 {site['name']} 搜尋：{query}" if ok else f"❌ 開啟瀏覽器失敗（{err}）"
             mark_page(ctx, res)
             return res
@@ -92,14 +80,12 @@ def _front_action(id: str, fallback: Optional[List[list]] = None, direction: Opt
         return f"✅ {app}：{entry['label']}"
     if status == "disabled":
         return f"⚠️ {app} 目前不能「{entry['label']}」（選單項目停用）"
+    if status == "already":
+        if ctx.step is not None:
+            ctx.step["control"] = {"op": _control_op(id, direction), "source": "ax", "already": True}
+        return f"✅ {app}：{entry['background'][direction]['label']}：已經是這個狀態"
     if status == "missing":
-        if direction and binding.get("done_when") and native.button_label(front.pid, binding["done_when"]):  # 要暫停而畫面上是『播放』：已經是目標狀態，不動作
-            if ctx.step is not None:
-                ctx.step["control"] = {"op": _control_op(id, direction), "source": "ax", "already": True}
-            return f"✅ {app}：{entry['background'][direction]['label']}：已經是這個狀態"
         return f"❌ {entry['label']}失敗：{app} 找不到可操作的{method}"
-    if status == "front_changed":
-        return f"❌ 最前面的 App 已經不是 {app}，沒有執行「{entry['label']}」"
-    if status in _BLOCKED:
-        return _BLOCKED[status].format(app=app, label=entry["label"])
+    if status in uia.BLOCKED:
+        return uia.BLOCKED[status].format(app=app, label=entry["label"])
     return f"❌ {entry['label']}失敗：{app}（{method}{'' if config.WINDOWS else '；請確認已授權輔助使用'}）"

@@ -3,7 +3,7 @@
 import re
 import urllib.parse
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from mac_ai import config
 from mac_ai.router.text.lexicon import LEXICON, _compact
@@ -17,6 +17,15 @@ class FrontContext:
     window: int = 0  # Windows 的視窗編號（HWND），只有平台層會用；macOS 是 0
 
 
+@dataclass(frozen=True)
+class NowPlaying:
+    """正在播放的歌：macOS 讀得到分頁網址，Windows 只讀得到歌名與歌手"""
+    current: str = ""  # 最近使用的視窗目前分頁的網址
+    tabs: Tuple[str, ...] = ()  # 所有分頁的網址
+    title: str = ""
+    artist: str = ""
+
+
 # ---------- 網站（站內搜尋）----------
 SITES: List[dict] = LEXICON.get("sites", [])
 
@@ -28,6 +37,16 @@ def parse_host(url: str) -> str:
     except ValueError:
         return ""
     return (parts.hostname or "").lower() if parts.scheme in ("http", "https") else ""
+
+
+def is_music_url(url: str) -> bool:
+    """YouTube（含子網域，例如 music.youtube.com）的 /watch?v=…"""
+    try:
+        parts = urllib.parse.urlsplit(url.strip())
+    except ValueError:
+        return False
+    site = site_for((parts.hostname or "").lower()) if parts.scheme in ("http", "https") else None
+    return bool(site and site["name"] == "YouTube" and parts.path == "/watch" and urllib.parse.parse_qs(parts.query).get("v"))
 
 
 def _name_re(name: str) -> "re.Pattern":

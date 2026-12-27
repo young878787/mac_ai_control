@@ -11,7 +11,7 @@ from typing import List, Optional, Tuple
 
 from mac_ai import config
 from mac_ai.config import EXTERNAL_TIMEOUT_S, FILE_SEARCH_TIMEOUT_S, FIND_RESULTS_MAX
-from mac_ai.router.osapi import files as os_files
+from mac_ai.router.osapi import apps, files as os_files
 from mac_ai.router.state import choices, prefs_db, search_prefs
 from mac_ai.router.web import search_client
 from mac_ai.router.exec.actions import _dispatch
@@ -259,7 +259,7 @@ def _web_hits(query: str) -> Tuple[List[choices.WebItem], str]:
 def _open_web(item: choices.WebItem, ctx: Optional[ExecContext]) -> str:
     """網路項目：前景是瀏覽器就用它開，否則交給預設瀏覽器（U11）。結果文字不帶標題與網址（會寫進紀錄）"""
     browser = (ctx.last_browser or front_app(ctx, "browser")) if ctx is not None else None
-    ok, err = _run(["open", "-a", browser, item.url] if browser else ["open", item.url], EXTERNAL_TIMEOUT_S)
+    ok, err = apps.open_url(item.url, browser)
     res = "✅ 已用瀏覽器打開網路結果" if ok else f"❌ 開啟瀏覽器失敗（{err}）"
     if ctx is not None:
         mark_page(ctx, res)

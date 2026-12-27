@@ -8,6 +8,7 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai.router.local_tools import music_tools
+from mac_ai.router.macos import media as mac_media
 from mac_ai.router.state import music_prefs, prefs_db
 from support.fakes.cloud import forbid_cloud
 from support.music import DAY, T0, Y_ID, Y_QUERY, _control, _events, _rows, _step
@@ -149,7 +150,7 @@ def test_k8_like_reads_the_music_tab_with_one_osascript_and_writes_one_event(bg,
     bg.url = RD(VID_A)
     step = _step("我喜歡這首")
     assert step["logs"] == ["✅ 記下了，你喜歡：晴天"] and step["status"] == "ok"
-    assert bg.cmds == [["pgrep", "-x", "Safari"], ["osascript", "-e", music_tools._SAFARI_TABS_SCRIPT]]  # 一支 osascript、沒有啟動任何東西
+    assert bg.cmds == [["pgrep", "-x", "Safari"], ["osascript", "-e", mac_media._SAFARI_TABS_SCRIPT]]  # 一支 osascript、沒有啟動任何東西
     assert all(t for t in timeouts)  # 每個子程序都有逾時
     likes = _events(music_db, "like")
     assert len(likes) == 1 and likes[0][2] == "晴天" and likes[0][4] == VID_A and likes[0][7] == 1

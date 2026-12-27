@@ -5,7 +5,8 @@ import re
 import pytest
 
 import mac_ai.router as r
-from mac_ai.router.local_tools import front_tools, music_tools
+from mac_ai.router.local_tools import front_tools
+from mac_ai.router.macos import media as mac_media
 from mac_ai.router.text import context
 from mac_ai.router.intent.fast_path import FastPathMatcher
 from support.expect import fast_matches
@@ -114,7 +115,7 @@ def test_k3_never_launches_or_activates_anything(bg, front):
     r.process_voice_command("下一首")
     assert [c[0] for c in bg.cmds] == ["pgrep", "osascript"]
     assert bg.cmds[0] == ["pgrep", "-x", "Safari"]
-    assert bg.cmds[1][2] == music_tools._SAFARI_TABS_SCRIPT and bg.cmds[1][2].startswith('if application "Safari" is running then')  # 競態時也不會把 Safari 開起來
+    assert bg.cmds[1][2] == mac_media._SAFARI_TABS_SCRIPT and bg.cmds[1][2].startswith('if application "Safari" is running then')  # 競態時也不會把 Safari 開起來
     assert "activate" not in bg.cmds[1][2] and "open" not in {c[0] for c in bg.cmds}
 
 

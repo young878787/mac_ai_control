@@ -1,4 +1,4 @@
-"""對前景 App 執行常用功能（osapi.uia 的 Windows 實作）：視窗操作與白名單按鍵。
+"""對前景 App 執行常用功能、瀏覽器分頁操作（osapi.uia 的 Windows 實作）：視窗操作與白名單按鍵。
 SendInput 送給「當下最前面的視窗」，而且被擋下也不會回報，所以送之前逐項確認：前景沒變、權限不比助手高、
 使用者沒按著修飾鍵、注音不會攔走。任何一項不確定就不送。"""
 import ctypes
@@ -10,10 +10,11 @@ from typing import Callable, List, Optional, Sequence, Tuple
 from mac_ai.router.text.context import FrontContext
 from mac_ai.router.windows import front as win
 
+_BROWSER_WAIT_S = 3.0  # 同一句剛開的瀏覽器：最多等這麼久讓它到最前面
 _CLOSE_WAIT_S = 1.0  # 要求關閉後最多等這麼久；還在就回報，不說已經關好
 # 按鍵白名單（ADR 0044）：表裡沒有的鍵（Delete、Alt+F4、Win、單獨的字母…）一律不送
 _MODS = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12}
-_CTRL_KEYS = {**{c: ord(c) for c in "ABCDEFGHIJKLMNOPRSTUVWXYZ"}, "=": 0xBB, "-": 0xBD, "`": 0xC0, "home": 0x24}  # 沒有 Q：很多 App 用 Ctrl+Q 結束程式
+_CTRL_KEYS = {**{c: ord(c) for c in "ABCDEFGHIJKLMNOPRSTUVWXYZ"}, "=": 0xBB, "-": 0xBD, "`": 0xC0, "home": 0x24, "tab": 0x09}  # 沒有 Q：很多 App 用 Ctrl+Q 結束程式
 _ALT_KEYS = {"left": 0x25, "right": 0x27}
 _PLAIN_KEYS = {"pageup": 0x21, "pagedown": 0x22, "F11": 0x7A}
 _EXTENDED = {0x21, 0x22, 0x24, 0x25, 0x27}  # 方向、翻頁、Home：不標成延伸鍵會變成數字鍵盤的鍵
@@ -198,3 +199,24 @@ def run_binding(front: FrontContext, binding: dict, still_front: Callable[[], bo
         return _press(front, binding, still_front), method
     except OSError:
         return "error", method
+
+
+# ---------- 瀏覽器分頁 ----------
+_TAB_KEYS = {"new": ["ctrl", "T"], "close": ["ctrl", "W"], "reload": ["ctrl", "R"], "next": ["ctrl", "tab"], "previous": ["ctrl", "shift", "tab"]}
+
+
+def browser_tab(action: str, hint: Optional[str]) -> Tuple[str, str, str]:
+    """只操作最前面的瀏覽器：按鍵送不到背景視窗，也不替使用者切換視窗"""
+    def is_target(f: Optional[FrontContext]) -> bool:
+        return f is not None and f.app in win.BROWSERS and (hint is None or f.app == hint)
+    if hint is not None:
+        win.wait_until(lambda: is_target(win.read_front()), _BROWSER_WAIT_S)
+    front = win.read_front()
+    if front is None or not is_target(front):
+        return "not_front", hint or "", ""
+
+    def still_front() -> bool:
+        now = win.read_front()
+        return now is not None and (now.pid, now.window) == (front.pid, front.window)
+    status, method = run_binding(front, {"keys": _TAB_KEYS[action]}, still_front)
+    return status, front.app, method

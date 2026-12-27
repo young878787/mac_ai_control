@@ -1,4 +1,4 @@
-"""App：已安裝清單、開、關、用指定的 App 開資料夾。
+"""App：已安裝清單、開、關、用指定的 App 開資料夾、用瀏覽器開網址。
 動作一律回 (成功?, 說明)：失敗時說明是原因，成功時是要一起告訴使用者的補充（多半是空字串）。"""
 from typing import Dict, Optional, Tuple
 
@@ -26,6 +26,11 @@ def open_app(name: str) -> Tuple[bool, str]:
 def quit_app(name: str) -> Tuple[bool, str]:
     """請 App 自己關閉，不強制結束；有未存檔內容時由 App 詢問使用者"""
     return _impl().quit_app(name)
+
+
+def open_url(url: str, browser: Optional[str] = None) -> Tuple[bool, str]:
+    """用瀏覽器開網址（開新分頁）；沒指定就用預設瀏覽器"""
+    return _impl().open_url(url, browser)
 
 
 def open_with(app: str, path: str) -> Tuple[bool, str]:

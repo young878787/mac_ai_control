@@ -10,8 +10,8 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Callable, Dict, Iterator, List, Optional
 
-from mac_ai.config import ROOT
-from mac_ai.router.text.context import FrontContext
+from mac_ai.config import CONTEXT_TIMEOUT_S, ROOT
+from mac_ai.router.text.context import FrontContext, parse_host
 from mac_ai.router.text.lexicon import APP_KIND, WINDOWS_APPS
 
 try:
@@ -33,6 +33,10 @@ _STORE_HOST = "applicationframehost.exe"  # 商店 App 的外框程序；真正�
 _CORE_WINDOW = "Windows.UI.Core.CoreWindow"
 # explorer.exe 的桌面與工作列：不是檔案總管視窗。對它們送 WM_CLOSE 會跳出關機對話框，一律當成沒有前景
 _SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
+BROWSERS = ("Google Chrome", "Microsoft Edge")  # 支援分頁操作、點歌、讀網址的瀏覽器
+# UI Automation 的編號（UIAutomationClient.h）
+_UIA_CLASS_NAME, _UIA_HAS_KEYBOARD_FOCUS, _UIA_VALUE, _TREE_DESCENDANTS = 30012, 30008, 30045, 4
+_ADDRESS_BAR = "OmniboxViewViews"  # Chrome、Edge 網址列的類別名稱，和介面語言無關
 _EXE_TO_APP = {exe.lower(): name for name, w in WINDOWS_APPS.items() if w for exe in w.get("exe", [])}
 _start_exes: Dict[str, str] = {}  # 執行檔（normcase）→ 開始功能表的標準名稱；apps 掃描成功後登記
 _WNDENUMPROC = ctypes.CFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -251,6 +255,30 @@ def read_front() -> Optional[FrontContext]:
     return FrontContext(name, APP_KIND.get(name, "other"), w.pid, w.hwnd)
 
 
+def _address(hwnd: int) -> str:
+    """用 UI Automation 讀網址列的文字；找不到、或使用者正在裡面打字（還不是目前的網址）回空字串"""
+    from comtypes.client import CreateObject, GetModule
+    lib = GetModule("UIAutomationCore.dll")
+    root = CreateObject(lib.CUIAutomation8, interface=lib.IUIAutomation2)
+    root.ConnectionTimeout = root.TransactionTimeout = int(CONTEXT_TIMEOUT_S * 1000)  # 預設的操作逾時是 20 秒
+    bar = root.ElementFromHandle(hwnd).FindFirst(_TREE_DESCENDANTS, root.CreatePropertyCondition(_UIA_CLASS_NAME, _ADDRESS_BAR))
+    if not bar or bar.GetCurrentPropertyValue(_UIA_HAS_KEYBOARD_FOCUS):
+        return ""
+    return bar.GetCurrentPropertyValue(_UIA_VALUE) or ""
+
+
 def read_host(app: str) -> str:
-    """前景瀏覽器目前分頁的 host。Windows 還沒實作（計畫 P4 用 UIA 讀網址列），一律當成讀不到"""
-    return ""
+    """前景瀏覽器目前分頁的 host。網址列平常不顯示 https://，要補上"""
+    if app not in BROWSERS:
+        return ""
+    try:
+        w = foreground()
+        if w is None or app_name(w.exe) != app:
+            return ""
+        with com():
+            text = _address(w.hwnd).strip()
+    except (OSError, ImportError, COMError):
+        return ""
+    if not text or any(c.isspace() for c in text):
+        return ""
+    return parse_host(text if "://" in text.split("?")[0] else f"https://{text}")

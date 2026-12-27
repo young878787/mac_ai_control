@@ -3,6 +3,7 @@ AUMID 與執行檔只留在這一層，路由只看標準名稱。"""
 import ctypes
 import functools
 import re
+import urllib.parse
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
@@ -135,6 +136,21 @@ def quit_app(name: str) -> Tuple[bool, str]:
     except OSError as e:
         return False, str(e)[:120]
     return True, ""
+
+
+def open_url(url: str, browser: Optional[str] = None) -> Tuple[bool, str]:
+    """只收 http(s)。網址來自搜尋結果或模型，會變成瀏覽器的命令列參數：引號、空白、反斜線先編碼，不能多帶出別的參數"""
+    if not url.startswith(("http://", "https://")):
+        return False, "不是網頁網址"
+    url = re.sub(r'[\s"\\\x00-\x1f]', lambda m: urllib.parse.quote(m[0]), url)
+    if browser is None:
+        return launch(url)
+    item = _item(browser)
+    try:
+        exe = item.target if item is not None and item.target else next((w.exe for w in _windows_of(browser)), "")
+    except OSError as e:
+        return False, str(e)[:120]
+    return launch(exe, f'"{url}"') if exe else (False, _NOT_INSTALLED)
 
 
 def open_with(app: str, path: str) -> Tuple[bool, str]:

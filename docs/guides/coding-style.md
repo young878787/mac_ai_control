@@ -51,6 +51,7 @@
    - 詞庫 `app_shortcuts` 的每個綁定擇一：`window`（關閉鈕／最小化／全螢幕屬性）、`path`（依選單標題，各語言名稱並列）、`char`＋`mods`（依快捷鍵找 App 自己的選單項目，和介面語言無關）、`button`（視窗裡說明文字符合的按鈕，例如 YouTube 播放器）、`script`（App 自己的指令，例如 Music 的 playpause）。
    - 找不到選單項目才送按鍵（`code`），送之前重讀前景確認 pid 沒變；**送按鍵只允許 ⌘ 組合鍵與翻頁鍵**（實測注音輸入法會吃掉 ⌃` 與單一字母鍵）；唯一的例外是系統媒體鍵（`native.post_media_key`，只允許 play／next／previous），只在播放控制鏈最後一步、而且 Safari 有 YouTube 影片分頁時才送（[0019](../decisions/0019-music-play.md)）。
    - Windows 的按鍵白名單在 `windows/uia.py`（[0044](../decisions/0044-windows-front-action.md)），詞庫寫在 `windows` 欄位；新增按鍵要先確認不是結束程式、刪除或打字，送之前的確認不可省略。
+   - Windows 的音樂只用 `windows/media.py` 的系統播放控制（[0045](../decisions/0045-windows-browser-and-music.md)）：不送切換、不送媒體鍵；不確定是哪個來源、哪一首就不動作、不寫偏好。
    - 功能不支援目前的 App 時什麼都不做（有 fallback 才執行原動作）。不做任意打字、不在終端機輸入指令；結束程式、刪除類不放進表。`step["context"]` 只記 App、host 與做法（`method`）。
 18. **「它／剛剛那個」的對象守門**（`slow_path.target_error`）：句子有代名詞而模型決定了 App／專案時，對象必須出現在本句，或最近幾輪（`memory.STORE`）／同句前面步驟成功的操作裡，否則拒絕。`剛剛`開頭的說法（「把剛剛開的關掉」）Fast Path 不接，由 Agent 判斷，對象一樣要過這道守門。
 19. **雲端也不能繞過任何守門**：雲端的 `tool_calls` 走 `validate_calls`（`validate_tool_call` → 對象守門 → 搜尋意圖守門 → 本機優先導向）；`LOCAL_TOOLS` 對雲端同樣看不到，**唯二例外**（2026-11-17 使用者同意）是 `cloud_client.CLOUD_ONLY_TOOLS`：`front_action(id)`（id 限詞庫有說法的常用功能、不收 `fallback`；句子有「關掉／關閉／退出…」時不得是 `minimize`〔`_CLOSE_RE`〕，「收起來」最小化可以）與 `site_search(query)`（過搜尋意圖守門與本機導向後換成 `context_search` 執行），驗證用 `cloud_client.agent_schemas`（順序見 [slow-path.md](../flows/slow-path.md) K）。
