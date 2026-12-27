@@ -4,7 +4,7 @@ import re
 from typing import Callable, List, Optional, Tuple
 
 from mac_ai.config import CONTEXT_TIMEOUT_S, ROOT
-from mac_ai.router.macos.proc import _run
+from mac_ai.router.macos.base.proc import _run
 from mac_ai.router.text.context import FrontContext, parse_host
 from mac_ai.router.text.lexicon import APP_KIND
 

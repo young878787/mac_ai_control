@@ -10,7 +10,7 @@ import pytest
 import mac_ai.router as r
 from mac_ai import config
 from mac_ai.router.exec import browser_tools, exec_context, screen_tools, system_tools
-from mac_ai.router.macos import proc
+from mac_ai.router.macos.base import proc
 from mac_ai.router.slow_path import NO_CLOUD_REPLY
 from mac_ai.router.text import lexicon
 from support.expect import APP, CHROME, MUTE, SEARCH, VOL, VSCODE

@@ -85,13 +85,13 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 | `mac_ai/router/osapi/front.py`、`apps.py`、`audio.py`、`display.py`、`power.py`、`files.py`、`uia.py`、`media.py` | 讀最前面的 App 與瀏覽器 host；App 清單、開、關；音量；亮度與深色模式；睡眠、鎖定、防止睡眠；系統資料夾；常用功能與分頁；音樂。**只在執行階段呼叫**，動作回（成功?, 說明） |
 | **`router/macos/`：macOS 底層**（子程序、AX、前景讀取） | |
 | `mac_ai/router/macos/front.py` | `lsappinfo` 讀最前面的 App（含 pid）、`osascript` 讀瀏覽器 host |
-| `mac_ai/router/macos/native.py` | 常用功能的底層執行：ctypes 直接呼叫輔助使用 API（視窗操作、按選單項目、按視窗裡的按鈕）與 CGEvent 送鍵（含媒體鍵，只允許 play／next／previous）；不經 osascript、不需額外套件、不拋例外 |
+| `mac_ai/router/macos/base/native.py` | 常用功能的底層執行：ctypes 直接呼叫輔助使用 API（視窗操作、按選單項目、按視窗裡的按鈕）與 CGEvent 送鍵（含媒體鍵，只允許 play／next／previous）；不經 osascript、不需額外套件、不拋例外 |
 | `mac_ai/router/macos/apps.py` | Spotlight（`mdfind`）列出已安裝 App；`open -a`、AppleScript 開關 App |
 | `mac_ai/router/macos/audio.py`、`display.py`、`power.py` | 音量、亮度、深色模式、鎖定用 AppleScript；睡眠用 `pmset`；防止睡眠用 `caffeinate` |
 | `mac_ai/router/macos/media.py` | 音樂：一支 osascript 找含 `list=RD` 的分頁並改網址（沒有才 `open -a` 開新分頁）、Safari 背景音樂的按鈕與媒體鍵、讀分頁網址 |
 | `mac_ai/router/macos/uia.py` | 瀏覽器分頁；常用功能依詞庫綁定選做法（視窗、選單、按鈕、App 指令，最後才送按鍵），底層是 `native.py` |
 | `mac_ai/router/macos/files.py` | 系統資料夾：`open` |
-| `mac_ai/router/macos/proc.py` | 外部指令的共用呼叫 `_run`（逾時、結束碼、錯誤訊息）；只依賴標準庫 |
+| `mac_ai/router/macos/base/proc.py` | 外部指令的共用呼叫 `_run`（逾時、結束碼、錯誤訊息）；只依賴標準庫 |
 | **`router/windows/`：Windows 底層**（ctypes、comtypes、winrt，不走 PowerShell） | |
 | `mac_ai/router/windows/front.py` | 前景視窗、視窗列舉、執行檔 → 標準名稱、COM 初始化；桌面、工作列與本專案自己的視窗當成沒有前景。瀏覽器 host 還沒實作（回空字串） |
 | `mac_ai/router/windows/apps.py` | 開始功能表（`shell:AppsFolder`）的 App：名稱、AUMID、執行檔（AUMID 只留在這一層）。開 App：已開著就切到最前面，否則用 AUMID 啟動；關 App：對每個視窗送 `WM_CLOSE`，不結束程序，視窗還在或程式留在背景都如實回報 |

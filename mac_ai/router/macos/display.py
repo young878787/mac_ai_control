@@ -2,7 +2,7 @@
 from typing import Optional, Tuple
 
 from mac_ai.config import EXTERNAL_TIMEOUT_S
-from mac_ai.router.macos.proc import _run
+from mac_ai.router.macos.base.proc import _run
 
 
 def change_brightness(direction: str, steps: int) -> Tuple[bool, str]:

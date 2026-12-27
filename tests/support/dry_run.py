@@ -28,7 +28,7 @@ from mac_ai.router.chat import memory
 from mac_ai.router.exec import actions
 from mac_ai.router.state import prefs_db
 from mac_ai.router.intent import catalog
-from mac_ai.router.macos import native, proc
+from mac_ai.router.macos.base import native, proc
 from mac_ai.router.text import normalize
 from support import native_guard
 from mac_ai.router import macos

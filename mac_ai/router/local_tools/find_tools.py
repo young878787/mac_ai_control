@@ -20,7 +20,7 @@ from mac_ai.router.exec.exec_context import _FAIL_PREFIXES, ExecContext, front_a
 from mac_ai.router.local_tools.front_tools import context_search
 from mac_ai.router.text.lexicon import LEXICON
 from mac_ai.router.state.prefs_db import _db_call
-from mac_ai.router.macos.proc import _run
+from mac_ai.router.macos.base.proc import _run
 
 _FOLDERS = {f["key"]: f for f in LEXICON["known_folders"]}
 _KINDS = LEXICON["file_kinds"]

@@ -63,7 +63,7 @@ flowchart TD
 | `state` | 偏好資料庫與跨語句暫存 |
 | `intent` | 句子 → 意圖 → 工具呼叫，只判斷不執行（`fast_path` 回傳的 `Match` 只有資料，由 `pipeline` 呼叫工具） |
 | `osapi` | 作業系統操作的統一入口：依 `config.WINDOWS` 選 `macos` 或 `windows` 的實作（函式內 import），兩邊對上是同一組函式 |
-| `macos` | macOS 底層：子程序 `proc`、AX `native`、常用功能 `uia`、前景讀取 `front`、App 清單與開關 `apps`、音量 `audio`、亮度與深色模式 `display`、睡眠與鎖定 `power`、系統資料夾 `files` |
+| `macos` | macOS 底層：子資料夾 `base/`（子程序 `proc`、AX `native`）、常用功能 `uia`、前景讀取 `front`、App 清單與開關 `apps`、音量 `audio`、亮度與深色模式 `display`、睡眠與鎖定 `power`、系統資料夾 `files` |
 | `windows` | Windows 底層：前景與視窗 `front`、開始功能表的 App 與開關 `apps`、`audio`、`display`、`power`、系統資料夾 `files`、常用功能與白名單按鍵 `uia`；直接呼叫系統 API，不走 PowerShell |
 | `text` | 文字處理：詞庫、正規化、簡轉繁、拼音；前景資料與網站、常用功能的查表 `context`（不讀前景） |
 
@@ -175,7 +175,7 @@ flowchart TD
 
 ## 循環
 
-沒有循環（2026-11-26 依賴收斂：`_run` 移到底層的 `proc`）。
+沒有循環（2026-11-26 依賴收斂：`_run` 移到底層的 `proc`，現在在 `macos/base/`）。
 
 ## 例外（`.importlinter` 的 `ignore_imports`）
 

@@ -253,7 +253,7 @@ def test_native_failure_is_reported(sh, native_calls, front, result, log):
 
 
 def test_disabled_menu_item_is_reported(monkeypatch, sh, front):
-    from mac_ai.router.macos import native
+    from mac_ai.router.macos.base import native
     monkeypatch.setattr(native, "press_menu", lambda pid, chars="", mods=(), path=None: ("disabled", "上一頁"))
     front("Safari")
     step = r.process_voice_command("上一頁")["steps"][0]

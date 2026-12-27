@@ -3,7 +3,7 @@ import os
 from typing import Dict, Optional, Tuple
 
 from mac_ai.config import EXTERNAL_TIMEOUT_S
-from mac_ai.router.macos.proc import _run
+from mac_ai.router.macos.base.proc import _run
 from mac_ai.router.text.lexicon import _compact
 
 APP_DIRS = ("/Applications", "/System/Applications", "~/Applications")

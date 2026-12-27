@@ -78,7 +78,7 @@ def install(patch: Callable[[object, str, object], None], blocked: List[str], su
         real_run = subprocess.run
 
         def run(cmd, *a, **kw):
-            if _caller() == "mac_ai.router.macos.proc":
+            if _caller() == "mac_ai.router.macos.base.proc":
                 blocked.append("subprocess " + " ".join(str(x) for x in cmd[:3]))
                 return subprocess.CompletedProcess(cmd, 1, "", "測試防護：不執行外部指令")
             return real_run(cmd, *a, **kw)

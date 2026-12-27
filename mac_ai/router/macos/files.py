@@ -3,7 +3,7 @@ import os
 from typing import Tuple
 
 from mac_ai.config import EXTERNAL_TIMEOUT_S
-from mac_ai.router.macos.proc import _run
+from mac_ai.router.macos.base.proc import _run
 
 
 def folder_path(key: str, default: str) -> Tuple[str, str]:

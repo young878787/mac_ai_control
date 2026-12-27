@@ -8,7 +8,8 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai.router.exec import screen_tools
-from mac_ai.router.macos import front as mac_front, media as mac_media, proc, uia as mac_uia
+from mac_ai.router.macos import front as mac_front, media as mac_media, uia as mac_uia
+from mac_ai.router.macos.base import proc
 from support.real import real_run
 
 

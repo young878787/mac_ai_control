@@ -10,7 +10,7 @@ from mac_ai.router.chat import memory
 from mac_ai.router.exec import actions, exec_context, system_tools
 from mac_ai.router.state import prefs_db
 from mac_ai.router.macos import apps as mac_apps
-from mac_ai.router.macos import native, proc
+from mac_ai.router.macos.base import native, proc
 from support.dry_run import dry_run
 from support.fakes.cloud import tc
 from support.fakes.cloud_script import Script

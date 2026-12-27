@@ -13,7 +13,7 @@ from mac_ai.config import CLOUD_IMAGE_MAX_BYTES, EXTERNAL_TIMEOUT_S, POLL_TIMEOU
 from mac_ai.router.llm import cloud_client
 from mac_ai.router.exec.exec_context import ExecContext
 from mac_ai.router.macos.front import TAB_BROWSERS
-from mac_ai.router.macos.proc import _run
+from mac_ai.router.macos.base.proc import _run
 
 
 PAGE_SETTLE_S = 1.0  # 開網頁後至少等這麼久才開始問「載入完了嗎」（避免讀到舊頁面的 loading=false）

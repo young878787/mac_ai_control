@@ -401,7 +401,7 @@ def test_t9_counterexamples(text):
 
 def test_t10_counterexamples():
     real = (FLOWS / "module-deps.md").read_text(encoding="utf-8")
-    fake_row = "| `mac_ai.router.text.hant -> mac_ai.router.macos.native` | C3 | 假例外 | — |\n"
+    fake_row = "| `mac_ai.router.text.hant -> mac_ai.router.macos.base.native` | C3 | 假例外 | — |\n"
     extra = real.replace("## 結構債", fake_row + "\n## 結構債", 1)
     assert extra != real and any("只在 module-deps.md" in e for e in check_exceptions(extra, _config()))
     wrong_contract = real.replace("| `mac_ai.db.rebuild -> mac_ai.router.state.music_prefs` | C1 |",
@@ -409,7 +409,7 @@ def test_t10_counterexamples():
     assert wrong_contract != real and any("契約不一致" in e for e in check_exceptions(wrong_contract, _config()))
     missing_cfg = (ROOT / ".importlinter").read_text(encoding="utf-8") + (
         "\n[importlinter:contract:extra]\nname = C9 假契約\ntype = forbidden\n"
-        "ignore_imports =\n    mac_ai.router.text.hant -> mac_ai.router.macos.native\n")
+        "ignore_imports =\n    mac_ai.router.text.hant -> mac_ai.router.macos.base.native\n")
     assert any("只在 .importlinter" in e for e in check_exceptions(real, _config(missing_cfg)))
 
 

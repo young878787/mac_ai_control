@@ -14,7 +14,7 @@ import mac_ai.router as r
 from mac_ai import config, db
 from mac_ai.router.chat import emotion_va, memory
 from mac_ai.router.llm import cloud_client
-from mac_ai.router.macos import native
+from mac_ai.router.macos.base import native
 from mac_ai.router.osapi import front as os_front
 from mac_ai.router.text import context, lexicon, normalize
 from support import native_guard

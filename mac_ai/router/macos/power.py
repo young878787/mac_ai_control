@@ -4,7 +4,7 @@ import subprocess
 from typing import Optional, Tuple
 
 from mac_ai.config import EXTERNAL_TIMEOUT_S
-from mac_ai.router.macos.proc import _run
+from mac_ai.router.macos.base.proc import _run
 
 _awake: Optional[subprocess.Popen] = None  # 目前的 caffeinate；command_worker 單執行緒，不用鎖
 

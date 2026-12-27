@@ -2,9 +2,9 @@
 from typing import Callable, Optional, Tuple
 
 from mac_ai.config import EXTERNAL_TIMEOUT_S, POLL_TIMEOUT_S
-from mac_ai.router.macos import native
+from mac_ai.router.macos.base import native
 from mac_ai.router.macos.front import TAB_BROWSERS
-from mac_ai.router.macos.proc import _run
+from mac_ai.router.macos.base.proc import _run
 from mac_ai.router.text.context import FrontContext
 
 

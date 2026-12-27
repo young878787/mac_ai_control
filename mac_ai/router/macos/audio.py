@@ -3,7 +3,7 @@ import re
 from typing import Optional, Tuple
 
 from mac_ai.config import EXTERNAL_TIMEOUT_S
-from mac_ai.router.macos.proc import _run
+from mac_ai.router.macos.base.proc import _run
 
 _VOLUME_SETTINGS_RE = re.compile(r"output volume:(\d+)\b.*output muted:(true|false)")
 
