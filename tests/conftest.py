@@ -186,10 +186,10 @@ FAKE_PID = 4242
 
 @pytest.fixture(autouse=True)
 def awake_spawns(request, monkeypatch):
-    """離線測試不得真的起 caffeinate：system_tools._spawn_caffeinate 換成記錄器（記秒數），回傳假的程序。
+    """離線測試不得真的起 caffeinate：macos.power._spawn_caffeinate 換成記錄器（記秒數），回傳假的程序。
     假程序的 poll() 回 None（還在跑）、terminate() 會記下來；真實 App 測試（-m app）不套用"""
-    from mac_ai.router.exec import system_tools
-    monkeypatch.setattr(system_tools, "_awake", None)
+    from mac_ai.router.macos import power
+    monkeypatch.setattr(power, "_awake", None)
     if request.node.get_closest_marker("app") is not None:
         yield None
         return
@@ -216,7 +216,7 @@ def awake_spawns(request, monkeypatch):
         spawns.append(FakeProc(seconds))
         return spawns[-1]
 
-    monkeypatch.setattr(system_tools, "_spawn_caffeinate", spawn)
+    monkeypatch.setattr(power, "_spawn_caffeinate", spawn)
     yield spawns
 
 

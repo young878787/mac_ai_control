@@ -3,11 +3,12 @@
 import urllib.parse
 from typing import List, Optional, Tuple
 
+from mac_ai.config import EXTERNAL_TIMEOUT_S, POLL_TIMEOUT_S
 from mac_ai.router.macos import native
 from mac_ai.router.osapi import front as os_front
 from mac_ai.router.text import context
 from mac_ai.router.exec.actions import _dispatch
-from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S, POLL_TIMEOUT_S, ExecContext, _skipped, front_context, front_site, mark_page
+from mac_ai.router.exec.exec_context import ExecContext, _skipped, front_context, front_site, mark_page
 from mac_ai.router.local_tools.music_tools import _background_control, _control_op, _record_control
 from mac_ai.router.macos.proc import _run
 

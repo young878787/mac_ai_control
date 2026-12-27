@@ -1,7 +1,8 @@
 """App 清單（osapi.apps 的 macOS 實作）。"""
 import os
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
+from mac_ai.config import EXTERNAL_TIMEOUT_S
 from mac_ai.router.macos.proc import _run
 from mac_ai.router.text.lexicon import _compact
 
@@ -32,3 +33,18 @@ def scan_installed() -> Optional[Dict[str, str]]:
             if key and key != "(null)":
                 index.setdefault(key, name)
     return index
+
+
+def open_app(name: str) -> Tuple[bool, str]:
+    ok, err = _run(["open", "-a", name], EXTERNAL_TIMEOUT_S)
+    return ok, "" if ok else err
+
+
+def quit_app(name: str) -> Tuple[bool, str]:
+    ok, err = _run(["osascript", "-e", f'tell application "{name}" to quit'], EXTERNAL_TIMEOUT_S)
+    return ok, "" if ok else err
+
+
+def open_with(app: str, path: str) -> Tuple[bool, str]:
+    ok, err = _run(["open", "-a", app, path], EXTERNAL_TIMEOUT_S)
+    return ok, "" if ok else err

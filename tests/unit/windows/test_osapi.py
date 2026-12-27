@@ -39,11 +39,41 @@ def test_osapi_selects_the_implementation_when_called(monkeypatch, name, on_wind
 
 
 # ---------- A3：繞過假的系統 API 時要被擋下 ----------
-@pytest.mark.skipif(sys.platform != "win32", reason="ctypes.WinDLL 只有 Windows 有")
-def test_unmocked_windows_calls_are_blocked(windows, _guard_real_os):
-    from mac_ai.router.windows import apps, front
-    assert front.read_front() is None and apps.scan_installed() is None  # 照產品的失敗處理走
-    assert any("user32" in b for b in _guard_real_os) and any("comtypes" in b for b in _guard_real_os), _guard_real_os
+def _assert_guard_is_active(blocked):
+    """先確認防護真的有效，才呼叫下面會睡眠、鎖定、改設定的入口：防護壞掉時在這裡就失敗，不會碰到系統"""
+    probe = {"__name__": "mac_ai.router.probe"}
+    for code in ("import ctypes; ctypes.WinDLL('user32')", "import winreg; winreg.SetValueEx(None, 'x', 0, 1, 'x')", "import comtypes"):
+        blocked.clear()
+        with pytest.raises((OSError, ImportError), match="測試防護"):
+            exec(code, probe)  # noqa: S102
+        assert blocked, code
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="ctypes.WinDLL、winreg 只有 Windows 有")
+def test_unmocked_windows_calls_are_blocked(windows, monkeypatch, _guard_real_os):
+    """每個平台入口都要有一條：直接呼叫、不換假的，必須被防護擋下並記錄"""
+    from mac_ai.router.windows import apps, audio, display, files, front, power
+    _assert_guard_is_active(_guard_real_os)
+    for module in (apps, audio, display, files, front, power):  # 清掉快取的 DLL：先前若載入過真的，防護就攔不到
+        for f in vars(module).values():
+            if hasattr(f, "cache_clear"):
+                f.cache_clear()
+    monkeypatch.setattr(power, "_awake", None)
+    entry_calls = {
+        "read_front": front.read_front, "scan_installed": apps.scan_installed, "open_app": lambda: apps.open_app("Notes"), "quit_app": lambda: apps.quit_app("Notes"),
+        "open_with": lambda: (monkeypatch.setattr(apps, "_items", {"X": apps.StartItem("X", "x", "x.exe")}), apps.open_with("X", "p"))[1],
+        "read_volume": audio.read_volume, "set_volume": lambda: audio.set_volume(1, None),
+        "change_brightness": lambda: display.change_brightness("up", 1), "set_dark_mode": lambda: display.set_dark_mode(True),
+        "folder_path": lambda: files.folder_path("Downloads", ""), "open_folder": lambda: files.open_folder("x"),
+        "sleep": power.sleep, "lock": power.lock, "start_awake": lambda: power.start_awake(1),
+    }
+    # read_host 還沒實作；stop_awake 沒有清醒要求時不碰系統
+    assert set(entry_calls) == {f for funcs in ENTRY.values() for f in funcs} - {"read_host", "stop_awake"}
+    for name, call in entry_calls.items():
+        _guard_real_os.clear()
+        result = call()  # 照產品的失敗處理走，不拋例外
+        assert not (result[0] if isinstance(result, tuple) else result), name
+        assert _guard_real_os, name
     _guard_real_os.clear()
 
 

@@ -4,10 +4,10 @@ import subprocess
 
 import pytest
 
-from mac_ai.router.exec import system_tools
 from mac_ai.router.exec.system_tools import keep_awake
+from mac_ai.router.macos import power as mac_power
 
-REAL_SPAWN = system_tools._spawn_caffeinate  # 收集時還沒被 conftest 的 awake_spawns 換掉
+REAL_SPAWN = mac_power._spawn_caffeinate  # 收集時還沒被 conftest 的 awake_spawns 換掉
 
 
 def test_default_hour_runs_caffeinate_for_that_many_seconds(awake_spawns):
@@ -48,7 +48,7 @@ def test_already_finished_caffeinate_counts_as_not_running(awake_spawns):
 def test_spawn_failure_is_reported(monkeypatch):
     def boom(seconds):
         raise OSError("no caffeinate")
-    monkeypatch.setattr(system_tools, "_spawn_caffeinate", boom)
+    monkeypatch.setattr(mac_power, "_spawn_caffeinate", boom)
     assert keep_awake(60) == "❌ 防止睡眠失敗（no caffeinate）"
 
 

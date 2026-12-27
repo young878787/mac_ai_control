@@ -11,7 +11,9 @@
     run.blocked  # 安全網擋下的底層呼叫（只看、不執行）
 """
 import contextlib
+import importlib
 import inspect
+import pkgutil
 import shutil
 import subprocess
 import sys
@@ -29,7 +31,11 @@ from mac_ai.router.intent import catalog
 from mac_ai.router.macos import native, proc
 from mac_ai.router.text import normalize
 from support import native_guard
+from mac_ai.router import macos
 from mac_ai.router import pipeline  # noqa: F401  先載入整條管線（含 local_actions 登錄 LOCAL_TOOLS、各工具模組的 _run），替換才蓋得到
+
+for _m in pkgutil.iter_modules(macos.__path__):  # osapi 用到才載入：先全部載入，不然替換期間才載入的模組會一直拿著假的 _run
+    importlib.import_module(f"mac_ai.router.macos.{_m.name}")
 
 DISPATCH_NAMES = ("control_mac_app", "web_search_or_open_url", "browser_tab", "open_project", "read_screen")  # actions._dispatch 直接以同名引用呼叫的工具
 NATIVE_RETURNS = {"trusted": False, "window_op": "blocked", "press_menu": ("blocked", ""), "button_label": None,

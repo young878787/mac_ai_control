@@ -8,9 +8,10 @@ import time
 from typing import Callable, Dict, FrozenSet, Iterator, List, Optional
 
 from mac_ai import config
+from mac_ai.config import EXTERNAL_TIMEOUT_S
 from mac_ai.router import slow_path
 from mac_ai.router.background import agent, narrator, tasks
-from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S, ExecContext
+from mac_ai.router.exec.exec_context import ExecContext
 from mac_ai.router.osapi import front as os_front
 
 RESOURCES = ("apps", "browser", "screen", "system")

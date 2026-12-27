@@ -130,6 +130,8 @@ FEDERATED_WEB_MAX = 2  # 清單裡網路最多幾筆（合計不超過 FIND_RESU
 SEARCH_LEAN_WINDOW_S = 90 * 86400.0  # 常搜名詞統計的時間窗口
 SEARCH_LEAN_MIN = 2  # 同一邊至少這麼多次、另一邊 0 次，才直接用那一邊（U8）
 APP_INDEX_REFRESH_S = 60.0  # 已安裝 App 清單：查不到時，最短隔這麼久才重掃一次
+EXTERNAL_TIMEOUT_S = 15.0  # 一般外部指令（open、osascript、pmset、screencapture、sips）的逾時上限；正常 1 秒內結束，卡住（如等授權對話框）時回失敗而不是一直擋住 command_worker
+POLL_TIMEOUT_S = 5.0  # 查 Chrome 載入狀態的 osascript 逾時（第一次可能跳出自動化授權）
 CONTEXT_TIMEOUT_S = 1.0  # 讀前景 App（lsappinfo，實測約 15 ms）的逾時；逾時視為沒有上下文
 
 # --- 點歌（YouTube）。搜尋用 InnerTube（不用金鑰），都失敗就開搜尋頁

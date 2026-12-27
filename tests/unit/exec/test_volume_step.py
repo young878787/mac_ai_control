@@ -3,11 +3,11 @@
 import pytest
 
 import mac_ai.router as r
-from mac_ai.config import VOLUME_STEP
-from mac_ai.router.exec import actions, system_tools
+from mac_ai.config import EXTERNAL_TIMEOUT_S, VOLUME_STEP
+from mac_ai.router.exec import actions
 from mac_ai.router.local_tools import local_actions
-from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S
 from mac_ai.router.exec.system_tools import volume_step
+from mac_ai.router.macos import audio as mac_audio
 
 
 def settings(volume, muted=False):
@@ -30,7 +30,7 @@ def osa(monkeypatch):
         fake.calls.append((cmd, timeout))
         return fake.read if len(fake.calls) == 1 else fake.write
 
-    monkeypatch.setattr(system_tools, "_run", run)
+    monkeypatch.setattr(mac_audio, "_run", run)
     return fake
 
 

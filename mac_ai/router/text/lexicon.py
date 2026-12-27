@@ -151,8 +151,10 @@ def project_index() -> Dict[str, Tuple[str, str]]:
     """compact 名稱 → (專案名, 路徑)。詞庫 projects 優先，再補 PROJECT_ROOTS 第一層資料夾（略過隱藏資料夾）"""
     idx: Dict[str, Tuple[str, str]] = {}
     for p in LEXICON.get("projects", []):
+        # 詞庫的路徑是 macOS 的；Windows 上目前只認得本專案自己（其他專案等使用者指定路徑）
+        path = str(config.ROOT) if config.WINDOWS and p["name"] == config.ROOT.name else p["path"]
         for k in [p["name"], *p.get("aliases", [])]:
-            idx[_compact(k)] = (p["name"], p["path"])
+            idx[_compact(k)] = (p["name"], path)
     for root in PROJECT_ROOTS:
         try:
             names = sorted(os.listdir(root))

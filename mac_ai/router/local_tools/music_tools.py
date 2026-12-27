@@ -5,13 +5,13 @@ import urllib.parse
 from typing import List, Optional, Tuple
 
 from mac_ai import config
-from mac_ai.config import CONTEXT_TIMEOUT_S
+from mac_ai.config import CONTEXT_TIMEOUT_S, POLL_TIMEOUT_S
 from mac_ai.router.state import music_prefs, prefs_db
 from mac_ai.router.macos import native
 from mac_ai.router.text import context
 from mac_ai.router.web import youtube_client
 from mac_ai.router.exec.browser_tools import TAB_BROWSERS
-from mac_ai.router.exec.exec_context import POLL_TIMEOUT_S, ExecContext
+from mac_ai.router.exec.exec_context import ExecContext
 from mac_ai.router.state.prefs_db import _db_call
 from mac_ai.router.macos.proc import _run
 

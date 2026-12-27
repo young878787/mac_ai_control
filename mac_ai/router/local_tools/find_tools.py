@@ -10,12 +10,13 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional, Tuple
 
 from mac_ai import config
-from mac_ai.config import FILE_SEARCH_TIMEOUT_S, FIND_RESULTS_MAX
+from mac_ai.config import EXTERNAL_TIMEOUT_S, FILE_SEARCH_TIMEOUT_S, FIND_RESULTS_MAX
+from mac_ai.router.osapi import files as os_files
 from mac_ai.router.state import choices, prefs_db, search_prefs
 from mac_ai.router.web import search_client
 from mac_ai.router.exec.actions import _dispatch
 from mac_ai.router.exec.browser_tools import google_search_url
-from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S, _FAIL_PREFIXES, ExecContext, front_app, front_site, mark_page
+from mac_ai.router.exec.exec_context import _FAIL_PREFIXES, ExecContext, front_app, front_site, mark_page
 from mac_ai.router.local_tools.front_tools import context_search
 from mac_ai.router.text.lexicon import LEXICON
 from mac_ai.router.state.prefs_db import _db_call
@@ -41,16 +42,17 @@ _MAX_SCAN = 20000  # 一次最多處理這麼多筆 mdfind 輸出（只比對類
 
 
 # ---------- 資料夾 ----------
-def _folder_path(key: str) -> Optional[str]:
+def _folder(key: str) -> Tuple[str, str]:
+    """(路徑, 不能用的原因)"""
     f = _FOLDERS.get(key)
-    return os.path.normpath(os.path.expanduser(f["path"])) if f else None  # normpath：Windows 上避免斜線與反斜線混用
+    return os_files.folder_path(key, f["path"]) if f else ("", f"資料夾不存在：{key}")
 
 
 def open_folder(path_key: str, ctx: Optional[ExecContext] = None) -> str:
-    path = _folder_path(path_key)
-    if not path or not os.path.isdir(path):
-        return f"❌ 資料夾不存在：{path or path_key}"
-    ok, err = _run(["open", path], EXTERNAL_TIMEOUT_S)
+    path, reason = _folder(path_key)
+    if not path:
+        return f"❌ {reason}"
+    ok, err = os_files.open_folder(path)
     label = _FOLDERS[path_key]["names"][0]
     return f"✅ 已開啟資料夾：{label}（{path}）" if ok else f"❌ 開啟資料夾失敗：{label}（{err}）"
 
@@ -158,7 +160,7 @@ def find_file(name: str = "", kinds: Optional[List[str]] = None, since: Optional
     （可能是要查網路，例如『找 python 教學』）。搜尋本身失敗（逾時等）一律回報原因，不轉交"""
     kinds = kinds or []
     home = os.path.expanduser("~")
-    scope = _folder_path(location) if location else home
+    scope = _folder(location)[0] if location else home
     scope_label = _FOLDERS[location]["names"][0] if location else "家目錄，不含 ~/Library"
     _close_previous(ctx)
     if not scope or not os.path.isdir(scope):

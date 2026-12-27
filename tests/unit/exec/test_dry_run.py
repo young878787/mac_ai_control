@@ -9,6 +9,7 @@ from mac_ai import config
 from mac_ai.router.chat import memory
 from mac_ai.router.exec import actions, exec_context, system_tools
 from mac_ai.router.state import prefs_db
+from mac_ai.router.macos import apps as mac_apps
 from mac_ai.router.macos import native, proc
 from support.dry_run import dry_run
 from support.fakes.cloud import tc
@@ -82,7 +83,7 @@ def test_everything_is_restored_after_leaving(monkeypatch):
         assert tmp.exists() and memory.STORE is not store and prefs_db.MUSIC_DB.path.parent == tmp
         assert str(config.COMMAND_LOG).startswith(str(tmp)) and actions.LOCAL_TOOLS["find_file"] is not local_tools["find_file"]
     assert {n: getattr(actions, n) for n in before} == before and actions.AVAILABLE_FUNCTIONS == funcs and actions.LOCAL_TOOLS == local_tools
-    assert subprocess.run is run_spy and subprocess.Popen is popen_spy and proc._run is proc_spy and system_tools._run is proc_spy
+    assert subprocess.run is run_spy and subprocess.Popen is popen_spy and proc._run is proc_spy and mac_apps._run is proc_spy
     assert memory.STORE is store and prefs_db.MUSIC_DB is music_db and native.post_key is post_key
     assert (config.COMMAND_LOG, config.LATENCY_LOG) == logs and not tmp.exists()
 

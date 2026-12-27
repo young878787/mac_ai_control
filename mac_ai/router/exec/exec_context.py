@@ -1,4 +1,4 @@
-"""執行基礎：同一句共用的 ExecContext、前景的讀取（用到才讀、同句快取）、開網頁後的標記、外部指令的逾時。
+"""執行基礎：同一句共用的 ExecContext、前景的讀取（用到才讀、同句快取）、開網頁後的標記。
 所有工具模組都依賴這裡；這裡不引用任何工具。"""
 import time
 from dataclasses import dataclass, field
@@ -7,10 +7,7 @@ from typing import Any, List, Optional, Set, Tuple
 from mac_ai.router.osapi import front as os_front
 from mac_ai.router.text import context
 
-
 _FAIL_PREFIXES = ("❌", "⚠️", "⏭️")
-EXTERNAL_TIMEOUT_S = 15.0  # 一般外部指令（open、osascript、pmset、screencapture、sips）的逾時上限；正常 1 秒內結束，卡住（如等授權對話框）時回失敗而不是一直擋住 command_worker
-POLL_TIMEOUT_S = 5.0  # 查 Chrome 載入狀態的 osascript 逾時（第一次可能跳出自動化授權）
 
 
 @dataclass

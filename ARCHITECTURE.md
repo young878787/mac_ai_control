@@ -82,15 +82,21 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 | `mac_ai/router/intent/action_plan.py` | 範圍判斷結果（`Intent`）→ 工具呼叫的對應表 `ACTION_TABLE`／`plan_actions`；純資料轉換，比對階段使用 |
 | `mac_ai/router/intent/catalog.py` | 詞庫 App＋已安裝 App 清單（快取）。掃描函式由 `pipeline` 注入；每指令開始檢查是否逾 60 秒，過期在背景更新，更新中與更新失敗都沿用舊清單 |
 | **`router/osapi/`：作業系統操作的統一入口**（依 `config.WINDOWS` 選實作，[0043](docs/decisions/0043-osapi-platform-layer.md)） | |
-| `mac_ai/router/osapi/front.py`、`apps.py` | 讀最前面的 App 與瀏覽器 host；已安裝 App 清單。**只在執行階段呼叫** |
+| `mac_ai/router/osapi/front.py`、`apps.py`、`audio.py`、`display.py`、`power.py`、`files.py` | 讀最前面的 App 與瀏覽器 host；App 清單、開、關；音量；亮度與深色模式；睡眠、鎖定、防止睡眠；系統資料夾。**只在執行階段呼叫**，動作回（成功?, 說明） |
 | **`router/macos/`：macOS 底層**（子程序、AX、前景讀取） | |
 | `mac_ai/router/macos/front.py` | `lsappinfo` 讀最前面的 App（含 pid）、`osascript` 讀瀏覽器 host |
 | `mac_ai/router/macos/native.py` | 常用功能的底層執行：ctypes 直接呼叫輔助使用 API（視窗操作、按選單項目、按視窗裡的按鈕）與 CGEvent 送鍵（含媒體鍵，只允許 play／next／previous）；不經 osascript、不需額外套件、不拋例外 |
-| `mac_ai/router/macos/apps.py` | Spotlight（`mdfind`）列出已安裝 App |
+| `mac_ai/router/macos/apps.py` | Spotlight（`mdfind`）列出已安裝 App；`open -a`、AppleScript 開關 App |
+| `mac_ai/router/macos/audio.py`、`display.py`、`power.py` | 音量、亮度、深色模式、鎖定用 AppleScript；睡眠用 `pmset`；防止睡眠用 `caffeinate` |
+| `mac_ai/router/macos/files.py` | 系統資料夾：`open` |
 | `mac_ai/router/macos/proc.py` | 外部指令的共用呼叫 `_run`（逾時、結束碼、錯誤訊息）；只依賴標準庫 |
 | **`router/windows/`：Windows 底層**（ctypes、comtypes、winrt，不走 PowerShell） | |
 | `mac_ai/router/windows/front.py` | 前景視窗、視窗列舉、執行檔 → 標準名稱、COM 初始化；桌面、工作列與本專案自己的視窗當成沒有前景。瀏覽器 host 還沒實作（回空字串） |
-| `mac_ai/router/windows/apps.py` | 開始功能表（`shell:AppsFolder`）的 App：名稱、AUMID、執行檔；AUMID 只留在這一層 |
+| `mac_ai/router/windows/apps.py` | 開始功能表（`shell:AppsFolder`）的 App：名稱、AUMID、執行檔（AUMID 只留在這一層）。開 App：已開著就切到最前面，否則用 AUMID 啟動；關 App：對每個視窗送 `WM_CLOSE`，不結束程序，視窗還在或程式留在背景都如實回報 |
+| `mac_ai/router/windows/audio.py` | 預設輸出裝置的音量與靜音（Core Audio），設定後讀回確認 |
+| `mac_ai/router/windows/display.py` | 亮度（內建螢幕走 WMI、外接走 DDC/CI，全部螢幕一起調）、深色模式（寫使用者主題設定並廣播），設定後讀回確認 |
+| `mac_ai/router/windows/files.py` | 系統資料夾用 `SHGetKnownFolderPath` 查實際位置（可能被搬到 OneDrive），移到家目錄外就不開；「應用程式」開 `shell:AppsFolder` |
+| `mac_ai/router/windows/power.py` | 睡眠、鎖定；防止睡眠由專屬執行緒持有 `SetThreadExecutionState` |
 | **`router/text/`：文字處理**（熱路徑會載入） | |
 | `mac_ai/router/text/lexicon.py` | 詞庫 `LEXICON`（讀 `vocab/lexicon.json`）與名稱解析：`resolve_app`、`resolve_project`（拉丁字母名稱的模糊比對與歧義判斷）、給模型的名稱對照 `build_hint_lines` |
 | `mac_ai/router/text/context.py` | 前景資料 `FrontContext` 與 `sites`／`app_shortcuts` 的查表、綁定判斷；純函式，不讀前景 |

@@ -5,6 +5,7 @@ import ctypes
 import functools
 import os
 import sys
+import time
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Dict, Iterator, List, Optional
@@ -22,6 +23,10 @@ except ImportError:  # 只有 Windows 的 Python 有；其他平台只在離線�
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _DWMWA_CLOAKED = 14
 _GW_OWNER = 4
+_SW_RESTORE = 9
+_WM_CLOSE = 0x0010
+_ERROR_ACCESS_DENIED = 5
+_ACTIVATE_WAIT_S = 0.3  # 切到前景後最多等這麼久確認
 _GWL_EXSTYLE = -20
 _WS_EX_TOOLWINDOW = 0x80
 _STORE_HOST = "applicationframehost.exe"  # 商店 App 的外框程序；真正的程序在 CoreWindow 子視窗
@@ -52,7 +57,9 @@ def _user32():
     lib.EnumChildWindows.argtypes = [wintypes.HWND, _WNDENUMPROC, wintypes.LPARAM]
     lib.IsWindowVisible.argtypes = lib.IsWindow.argtypes = lib.IsIconic.argtypes = [wintypes.HWND]
     lib.GetWindow.argtypes, lib.GetWindow.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
-    lib.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    lib.GetWindowLongW.argtypes = lib.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    lib.SetForegroundWindow.argtypes = [wintypes.HWND]
+    lib.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     return lib
 
 
@@ -91,7 +98,8 @@ def com(sta: bool = False) -> Iterator[None]:
 
 
 # ---------- 視窗資料 ----------
-def _exe_path(pid: int) -> str:
+def exe_path(pid: int) -> str:
+    """行程的執行檔完整路徑；行程已結束或權限不足回空字串"""
     k = _kernel32()
     handle = k.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:
@@ -133,10 +141,10 @@ def window(hwnd: int) -> Optional[Window]:
     pid = _pid_of(hwnd) if hwnd else 0
     if not pid:
         return None
-    exe = _exe_path(pid)
+    exe = exe_path(pid)
     if os.path.basename(exe).lower() == _STORE_HOST:
         pid = _core_pid(hwnd, pid)
-        exe = _exe_path(pid)
+        exe = exe_path(pid)
     return Window(hwnd, pid, exe, _text(_user32().GetClassNameW, hwnd), _text(_user32().GetWindowTextW, hwnd))
 
 
@@ -167,6 +175,36 @@ def windows() -> List[Window]:
     _user32().EnumWindows(_WNDENUMPROC(visit), 0)
     found = [window(h) for h in handles]
     return [w for w in found if w is not None and w.cls not in _SHELL_CLASSES]
+
+
+# ---------- 視窗動作 ----------
+def is_open(hwnd: int) -> bool:
+    """視窗還在而且看得到（縮到系統匣的 App 會把視窗藏起來）"""
+    return bool(_user32().IsWindow(hwnd) and _user32().IsWindowVisible(hwnd))
+
+
+def activate(hwnd: int) -> bool:
+    """切到最前面（縮到最小的先還原）。系統可能拒絕背景程式搶前景：回報實際結果"""
+    u = _user32()
+    if u.IsIconic(hwnd):
+        u.ShowWindow(hwnd, _SW_RESTORE)
+    u.SetForegroundWindow(hwnd)
+    deadline = time.monotonic() + _ACTIVATE_WAIT_S
+    while u.GetForegroundWindow() != hwnd:
+        if time.monotonic() >= deadline:
+            return False
+        # 有上限的輪詢（_ACTIVATE_WAIT_S）
+        # ast-grep-ignore: no-sleep-in-router
+        time.sleep(0.02)
+    return True
+
+
+def request_close(hwnd: int) -> str:
+    """送 WM_CLOSE（等於按視窗的 ✕），不強制結束。回失敗原因，成功是空字串"""
+    if _user32().PostMessageW(hwnd, _WM_CLOSE, 0, 0):
+        return ""
+    code = ctypes.get_last_error() if hasattr(ctypes, "get_last_error") else 0
+    return "這個視窗以系統管理員執行，助手沒有權限關閉" if code == _ERROR_ACCESS_DENIED else f"系統錯誤 {code}"
 
 
 # ---------- App 身分 ----------

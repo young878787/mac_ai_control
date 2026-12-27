@@ -155,3 +155,22 @@ def test_com_is_released_only_when_this_block_initialized_it(monkeypatch):
     with front.com(sta=True):
         pass
     assert log == [("init", 0), "free", ("init", 2)]
+
+
+# ---------- 切到前景、關閉 ----------
+def test_activate_restores_minimized_windows_and_reports_refusal(fake, monkeypatch):
+    log = []
+    fake.IsIconic = lambda h: h == 2
+    fake.ShowWindow = lambda h, how: log.append(("show", h, how))
+    fake.SetForegroundWindow = lambda h: setattr(fake, "front", h) if h != 3 else None  # 3：系統拒絕
+    monkeypatch.setattr(front, "_ACTIVATE_WAIT_S", 0.0)
+    assert front.activate(1) and front.activate(2) and log == [("show", 2, 9)]
+    assert not front.activate(3)
+
+
+def test_request_close_only_posts_wm_close(fake, monkeypatch):
+    posted = []
+    fake.PostMessageW = lambda *a: posted.append(a) or (a[0] != 9)
+    assert front.request_close(1) == "" and posted == [(1, 0x0010, 0, 0)]
+    monkeypatch.setattr(front.ctypes, "get_last_error", lambda: 5, raising=False)
+    assert "系統管理員" in front.request_close(9)

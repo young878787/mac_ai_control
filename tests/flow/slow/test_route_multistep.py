@@ -8,6 +8,7 @@ import urllib.error
 import pytest
 
 import mac_ai.router as r
+from mac_ai import config
 from mac_ai.router.exec import browser_tools, exec_context, screen_tools, system_tools
 from mac_ai.router.macos import proc
 from mac_ai.router.slow_path import NO_CLOUD_REPLY
@@ -305,7 +306,7 @@ def test_hanging_command_times_out_instead_of_blocking(monkeypatch):
 def test_plain_actions_have_timeout_and_report_failure(monkeypatch, call):
     """2026-11-26：一般動作的 open／osascript／pmset 也有上限（EXTERNAL_TIMEOUT_S），卡住回 ❌ 而不是一直擋住 command_worker"""
     def hang(cmd, **kw):
-        assert kw["timeout"] == exec_context.EXTERNAL_TIMEOUT_S
+        assert kw["timeout"] == config.EXTERNAL_TIMEOUT_S
         raise subprocess.TimeoutExpired(cmd, kw["timeout"])
 
     monkeypatch.setattr(subprocess, "run", hang)
@@ -318,7 +319,7 @@ def test_page_poll_timeout_does_not_block_read_screen(cloud, monkeypatch, tmp_pa
 
     def run(cmd, **kw):
         if cmd[0] == "osascript":
-            assert kw["timeout"] == exec_context.POLL_TIMEOUT_S
+            assert kw["timeout"] == config.POLL_TIMEOUT_S
             raise subprocess.TimeoutExpired(cmd, kw["timeout"])
         return real_run(cmd, **kw)
 
