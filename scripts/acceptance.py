@@ -106,8 +106,10 @@ def routing_latency(reps: int = 20) -> dict:
     from support.corpus.typo_corpus import CASES
 
     from mac_ai.router.intent import catalog
+    from mac_ai.router.osapi import apps
     from mac_ai.router.intent.fast_path import FastPathMatcher
     from mac_ai.router.text.normalize import normalize_utterance
+    catalog.use_scanner(apps.scan_installed)
     catalog.DEFAULT.installed()  # 已安裝 App 清單先掃好（正式流程在啟動時掃）
     m = FastPathMatcher()
     per: List[float] = []

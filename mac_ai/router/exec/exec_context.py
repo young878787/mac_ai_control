@@ -4,8 +4,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, List, Optional, Set, Tuple
 
-from mac_ai.router.macos import context
-from mac_ai.router.macos.proc import _run
+from mac_ai.router.osapi import front as os_front
+from mac_ai.router.text import context
 
 
 _FAIL_PREFIXES = ("❌", "⚠️", "⏭️")
@@ -43,7 +43,7 @@ def front_context(ctx: ExecContext, used: bool = True) -> Optional[context.Front
     log: dict = {}
     if not ctx.front_loaded:
         t = time.perf_counter()
-        ctx.front, ctx.front_loaded, ctx.front_host = context.read_front(_run), True, None
+        ctx.front, ctx.front_loaded, ctx.front_host = os_front.read_front(), True, None
         log["ms"] = (time.perf_counter() - t) * 1000
     if ctx.step is not None:  # 同一步多次查詢：保留已記下的讀取時間與網站
         prev = {k: v for k, v in ctx.step.get("context", {}).items() if k not in ("app", "used")}
@@ -68,7 +68,7 @@ def front_site(ctx: ExecContext) -> Optional[dict]:
         return None
     if ctx.front_host is None:
         t = time.perf_counter()
-        ctx.front_host = context.read_host(_run, app)
+        ctx.front_host = os_front.read_host(app)
         if ctx.step is not None:
             ctx.step["context"]["host_ms"] = (time.perf_counter() - t) * 1000
     site = context.site_for(ctx.front_host) if ctx.front_host else None

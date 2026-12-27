@@ -8,7 +8,7 @@ from mac_ai.config import (AGENT_CHAT_CONTEXT_TURNS, AGENT_MAX_TOKENS, AGENT_REA
 from mac_ai.router.background import agent
 from mac_ai.router.chat import companion, emotion_va, memory
 from mac_ai.router.llm import cloud_client
-from mac_ai.router.macos import context
+from mac_ai.router.text import context
 from mac_ai.router.web import search_client
 from mac_ai.router.local_tools import local_actions  # noqa: F401  匯入即登錄本機工具（LOCAL_TOOLS），本模組的 run_tool 要靠它
 from mac_ai.router.exec.actions import run_tool

@@ -4,7 +4,8 @@ import pytest
 import mac_ai.router as r
 from mac_ai.router.exec import actions
 from mac_ai.router.llm import cloud_client
-from mac_ai.router.macos import context
+from mac_ai.router.osapi import front as os_front
+from mac_ai.router.text import context
 from mac_ai.router.web import search_client
 from support.corpus import tool_corpus as tc
 from support.dry_run import dry_run
@@ -16,8 +17,8 @@ def box(monkeypatch, cloud):
     """黑箱＋雲端可用：命中 Fast Path 的句子一次雲端都不該呼叫"""
     with dry_run() as run:
         monkeypatch.setattr(search_client, "available", lambda: True)
-        monkeypatch.setattr(context, "read_front", lambda run: context.FrontContext("Safari", "browser", 4242))
-        monkeypatch.setattr(context, "read_host", lambda run, name: "")
+        monkeypatch.setattr(os_front, "read_front", lambda: context.FrontContext("Safari", "browser", 4242))
+        monkeypatch.setattr(os_front, "read_host", lambda name: "")
         yield run
     assert cloud.requests == []
 

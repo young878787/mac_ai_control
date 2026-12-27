@@ -14,8 +14,9 @@ import mac_ai.router as r
 from mac_ai import config, db
 from mac_ai.router.chat import emotion_va, memory
 from mac_ai.router.llm import cloud_client
-from mac_ai.router.macos import context, native
-from mac_ai.router.text import lexicon, normalize
+from mac_ai.router.macos import native
+from mac_ai.router.osapi import front as os_front
+from mac_ai.router.text import context, lexicon, normalize
 from support import native_guard
 from support.clock import Clock
 from support.fakes.cloud import KEY
@@ -47,6 +48,20 @@ def _isolate_router(request, monkeypatch, tmp_path):
     yield
     cloud_client.reset()
     config.reset_env_cache()
+
+
+@pytest.fixture(autouse=True)
+def _macos_platform(request, monkeypatch):
+    """離線測試在哪個平台跑都固定用 macOS 的實作（既有斷言看的是 macOS 指令）；測 Windows 實作的測試用 windows fixture 切換。
+    真機測試照這台電腦的平台"""
+    if not any(request.node.get_closest_marker(m) for m in ("app", "live", "cloud")):
+        monkeypatch.setattr(config, "WINDOWS", False)
+
+
+@pytest.fixture
+def windows(monkeypatch):
+    """osapi 改用 Windows 的實作（系統 API 仍被 _guard_real_os 擋下，要自己換成假的）"""
+    monkeypatch.setattr(config, "WINDOWS", True)
 
 
 @pytest.fixture(autouse=True)
@@ -118,8 +133,8 @@ def _isolate_front(request, monkeypatch):
     if request.node.get_closest_marker("app") is not None:
         yield
         return
-    monkeypatch.setattr(context, "read_front", lambda run: None)
-    monkeypatch.setattr(context, "read_host", lambda run, app: "")
+    monkeypatch.setattr(os_front, "read_front", lambda: None)
+    monkeypatch.setattr(os_front, "read_host", lambda app: "")
     yield
 
 
@@ -251,15 +266,15 @@ def front(monkeypatch):
     def setup(app, host=""):
         fc = None if app is None else context.FrontContext(app, lexicon.APP_KIND.get(app, "other"), FAKE_PID)
 
-        def fake(run):
+        def fake():
             reads.append(app)
             return fc
 
-        def fake_host(run, name):
+        def fake_host(name):
             reads.append(("host", name))
             return host
-        monkeypatch.setattr(context, "read_front", fake)
-        monkeypatch.setattr(context, "read_host", fake_host)
+        monkeypatch.setattr(os_front, "read_front", fake)
+        monkeypatch.setattr(os_front, "read_host", fake_host)
         return reads
     return setup
 

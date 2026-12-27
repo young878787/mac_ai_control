@@ -33,7 +33,8 @@ from mac_ai.router import pipeline, slow_path, task_runner  # noqa: E402
 from mac_ai.router.background import tasks  # noqa: E402
 from mac_ai.router.chat import companion, memory  # noqa: E402
 from mac_ai.router.llm import cloud_client  # noqa: E402
-from mac_ai.router.macos import context  # noqa: E402
+from mac_ai.router.osapi import front as os_front  # noqa: E402
+from mac_ai.router.text import context  # noqa: E402
 from mac_ai.router.text import lexicon  # noqa: E402
 from mac_ai.router.web import search_client  # noqa: E402
 from mac_ai.router.llm.tools import TOOLS_SCHEMA, validate_tool_call  # noqa: E402
@@ -111,7 +112,7 @@ class Run:
         self.waits: Dict[str, str] = {}  # 輪 → 觸發條件逾時的說明
 
     # -- 假前景與包裝 --
-    def _read_front(self, run) -> Optional[context.FrontContext]:
+    def _read_front(self) -> Optional[context.FrontContext]:
         app = self.front
         return None if app is None else context.FrontContext(app, lexicon.APP_KIND.get(app, "other"), FAKE_PID)
 
@@ -183,7 +184,7 @@ class Run:
         self.runner = task_runner.TaskRunner(lambda e: self.trace.add("emit", event=e), log=lambda s: None,
                                              read_front_app=lambda: self.front)
         patches = [
-            mock.patch.object(context, "read_front", self._read_front),
+            mock.patch.object(os_front, "read_front", self._read_front),
             mock.patch.object(context, "read_host", lambda run, name: ""),
             mock.patch.object(cloud_client, "_post", self._post(cloud_client._post)),
             mock.patch.object(self.runner.tm, "transition", self._transition(self.runner.tm.transition)),

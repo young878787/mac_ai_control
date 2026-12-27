@@ -1,0 +1,207 @@
+"""前景視窗與視窗列舉（osapi.front 的 Windows 實作）。其他 windows 模組共用這裡的視窗資料與 COM 初始化。
+標準名稱只給路由用；執行檔、視窗編號（HWND）只留在這一層。只在執行階段呼叫，讀不到一律回空值、不猜。"""
+import contextlib
+import ctypes
+import functools
+import os
+import sys
+from ctypes import wintypes
+from dataclasses import dataclass
+from typing import Dict, Iterator, List, Optional
+
+from mac_ai.config import ROOT
+from mac_ai.router.text.context import FrontContext
+from mac_ai.router.text.lexicon import APP_KIND, WINDOWS_APPS
+
+try:
+    from _ctypes import COMError  # 不是 OSError 的子類別，要另外接
+except ImportError:  # 只有 Windows 的 Python 有；其他平台只在離線測試 import 本模組
+    class COMError(Exception):
+        pass
+
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_DWMWA_CLOAKED = 14
+_GW_OWNER = 4
+_GWL_EXSTYLE = -20
+_WS_EX_TOOLWINDOW = 0x80
+_STORE_HOST = "applicationframehost.exe"  # 商店 App 的外框程序；真正的程序在 CoreWindow 子視窗
+_CORE_WINDOW = "Windows.UI.Core.CoreWindow"
+# explorer.exe 的桌面與工作列：不是檔案總管視窗。對它們送 WM_CLOSE 會跳出關機對話框，一律當成沒有前景
+_SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
+_EXE_TO_APP = {exe.lower(): name for name, w in WINDOWS_APPS.items() if w for exe in w.get("exe", [])}
+_start_exes: Dict[str, str] = {}  # 執行檔（normcase）→ 開始功能表的標準名稱；apps 掃描成功後登記
+_WNDENUMPROC = ctypes.CFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+
+@dataclass(frozen=True)
+class Window:
+    hwnd: int
+    pid: int  # 真正的 App 程序（商店 App 不是外框程序）
+    exe: str  # 執行檔完整路徑；讀不到是空字串
+    cls: str
+    title: str
+
+
+@functools.lru_cache(maxsize=None)
+def _user32():
+    lib = ctypes.WinDLL("user32", use_last_error=True)
+    lib.GetForegroundWindow.restype = wintypes.HWND
+    lib.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    lib.GetClassNameW.argtypes = lib.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    lib.EnumWindows.argtypes = [_WNDENUMPROC, wintypes.LPARAM]
+    lib.EnumChildWindows.argtypes = [wintypes.HWND, _WNDENUMPROC, wintypes.LPARAM]
+    lib.IsWindowVisible.argtypes = lib.IsWindow.argtypes = lib.IsIconic.argtypes = [wintypes.HWND]
+    lib.GetWindow.argtypes, lib.GetWindow.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+    lib.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    return lib
+
+
+@functools.lru_cache(maxsize=None)
+def _kernel32():
+    lib = ctypes.WinDLL("kernel32", use_last_error=True)
+    lib.OpenProcess.argtypes, lib.OpenProcess.restype = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE
+    lib.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    lib.CloseHandle.argtypes = [wintypes.HANDLE]
+    return lib
+
+
+@functools.lru_cache(maxsize=None)
+def _dwmapi():
+    lib = ctypes.WinDLL("dwmapi")
+    lib.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+    return lib
+
+
+@contextlib.contextmanager
+def com(sta: bool = False) -> Iterator[None]:
+    """目前的執行緒初始化 COM，離開時釋放。預設 MTA（UIA、音量要求）；殼層物件用 STA。介面物件不可帶出這個區塊或跨執行緒"""
+    if not hasattr(sys, "coinit_flags"):
+        sys.coinit_flags = 0  # comtypes 第一次 import 時會用這個值初始化當時的執行緒；預設是 STA
+    import comtypes
+    try:
+        comtypes.CoInitializeEx(2 if sta else 0)
+        done = True
+    except OSError:  # 這個執行緒已經用另一種模式初始化過：沿用，不重複釋放
+        done = False
+    try:
+        yield
+    finally:
+        if done:
+            comtypes.CoUninitialize()
+
+
+# ---------- 視窗資料 ----------
+def _exe_path(pid: int) -> str:
+    k = _kernel32()
+    handle = k.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return ""
+    try:
+        buf, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        return buf.value if k.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)) else ""
+    finally:
+        k.CloseHandle(handle)
+
+
+def _pid_of(hwnd: int) -> int:
+    pid = wintypes.DWORD()
+    _user32().GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def _text(fn, hwnd: int) -> str:
+    buf = ctypes.create_unicode_buffer(512)
+    fn(hwnd, buf, 512)
+    return buf.value
+
+
+def _core_pid(hwnd: int, host_pid: int) -> int:
+    """商店 App 外框裡真正的程序；找不到回外框程序"""
+    found: List[int] = []
+
+    def visit(child, _):
+        if _text(_user32().GetClassNameW, child) == _CORE_WINDOW and _pid_of(child) != host_pid:
+            found.append(_pid_of(child))
+            return False
+        return True
+    _user32().EnumChildWindows(hwnd, _WNDENUMPROC(visit), 0)
+    return found[0] if found else host_pid
+
+
+def window(hwnd: int) -> Optional[Window]:
+    """視窗編號 → 視窗資料；視窗不存在回 None"""
+    pid = _pid_of(hwnd) if hwnd else 0
+    if not pid:
+        return None
+    exe = _exe_path(pid)
+    if os.path.basename(exe).lower() == _STORE_HOST:
+        pid = _core_pid(hwnd, pid)
+        exe = _exe_path(pid)
+    return Window(hwnd, pid, exe, _text(_user32().GetClassNameW, hwnd), _text(_user32().GetWindowTextW, hwnd))
+
+
+def foreground() -> Optional[Window]:
+    """最前面的視窗；沒有、是桌面或工作列回 None"""
+    w = window(_user32().GetForegroundWindow() or 0)
+    return None if w is None or w.cls in _SHELL_CLASSES else w
+
+
+def _is_app_window(hwnd: int) -> bool:
+    """使用者看得到、會出現在工作列的視窗（排除工具視窗、附屬對話框、隱藏的商店 App 外框）"""
+    u = _user32()
+    if not u.IsWindowVisible(hwnd) or u.GetWindow(hwnd, _GW_OWNER) or u.GetWindowLongW(hwnd, _GWL_EXSTYLE) & _WS_EX_TOOLWINDOW:
+        return False
+    cloaked = wintypes.DWORD()
+    _dwmapi().DwmGetWindowAttribute(hwnd, _DWMWA_CLOAKED, ctypes.byref(cloaked), 4)
+    return not cloaked.value
+
+
+def windows() -> List[Window]:
+    """所有 App 視窗，由前到後（EnumWindows 的順序就是 Z 順序）；不含桌面與工作列"""
+    handles: List[int] = []
+
+    def visit(hwnd, _):
+        if _is_app_window(hwnd):
+            handles.append(hwnd)
+        return True
+    _user32().EnumWindows(_WNDENUMPROC(visit), 0)
+    found = [window(h) for h in handles]
+    return [w for w in found if w is not None and w.cls not in _SHELL_CLASSES]
+
+
+# ---------- App 身分 ----------
+def learn_names(names: Dict[str, str]) -> None:
+    """登記開始功能表的名稱（執行檔 → 標準名稱），整份換掉"""
+    global _start_exes
+    _start_exes = {os.path.normcase(exe): name for exe, name in names.items()}
+
+
+def app_name(exe: str) -> str:
+    """執行檔 → 標準名稱：詞庫的 windows.exe → 開始功能表的名稱（掃過才有）→ 執行檔名"""
+    base = os.path.basename(exe)
+    return _EXE_TO_APP.get(base.lower()) or _start_exes.get(os.path.normcase(exe)) or os.path.splitext(base)[0]
+
+
+def _is_own(exe: str) -> bool:
+    """本專案目錄底下的程式（桌面角色的 Electron）"""
+    try:
+        return os.path.commonpath([os.path.abspath(exe).lower(), str(ROOT).lower()]) == str(ROOT).lower()
+    except ValueError:  # 不同磁碟
+        return False
+
+
+def read_front() -> Optional[FrontContext]:
+    """讀最前面的 App（實測 p50 0.04 ms）。讀不到、桌面、工作列、本專案自己的視窗都回 None"""
+    try:
+        w = foreground()
+    except OSError:
+        return None
+    if w is None or not w.exe or _is_own(w.exe):
+        return None
+    name = app_name(w.exe)
+    return FrontContext(name, APP_KIND.get(name, "other"), w.pid, w.hwnd)
+
+
+def read_host(app: str) -> str:
+    """前景瀏覽器目前分頁的 host。Windows 還沒實作（計畫 P4 用 UIA 讀網址列），一律當成讀不到"""
+    return ""

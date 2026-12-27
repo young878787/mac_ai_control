@@ -10,9 +10,8 @@ from typing import Callable, Dict, FrozenSet, Iterator, List, Optional
 from mac_ai import config
 from mac_ai.router import slow_path
 from mac_ai.router.background import agent, narrator, tasks
-from mac_ai.router.macos import context
 from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S, ExecContext
-from mac_ai.router.macos.proc import _run
+from mac_ai.router.osapi import front as os_front
 
 RESOURCES = ("apps", "browser", "screen", "system")
 SAFETY_PRIORITY, FRONT_PRIORITY, NARRATE_PRIORITY = 0, 1, 90
@@ -22,7 +21,7 @@ Emit = Callable[[dict], None]
 
 
 def _read_front_app() -> Optional[str]:
-    front = context.read_front(_run)
+    front = os_front.read_front()
     return front.app if front else None
 
 

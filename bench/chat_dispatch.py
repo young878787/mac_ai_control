@@ -32,7 +32,8 @@ from mac_ai.router.background import tasks  # noqa: E402
 from mac_ai.router.chat import memory  # noqa: E402
 from mac_ai.router.exec import actions, screen_tools  # noqa: E402
 from mac_ai.router.llm import cloud_client  # noqa: E402
-from mac_ai.router.macos import context  # noqa: E402
+from mac_ai.router.osapi import front as os_front  # noqa: E402
+from mac_ai.router.text import context  # noqa: E402
 from mac_ai.router.web import search_client  # noqa: E402
 from support.dry_run import dry_run  # noqa: E402
 
@@ -137,8 +138,8 @@ class Session:
 
         self.patches = [mock.patch.object(slow_path, "CHAT_MAX_TOKENS", self.chat_tokens),
                         mock.patch.object(cloud_client, "_post", post), mock.patch.object(task_runner, "RUNNER", self.runner),
-                        mock.patch.object(context, "read_front", lambda run: self.front),
-                        mock.patch.object(context, "read_host", lambda run, name: ""),
+                        mock.patch.object(os_front, "read_front", lambda: self.front),
+                        mock.patch.object(os_front, "read_host", lambda name: ""),
                         mock.patch.object(search_client, "available", lambda: True)]  # web_answer 看得到；記錄器接走，不真的搜尋
         if fake_screen is not None:  # 看畫面用合成的圖：截圖與縮圖換成現成檔案，看圖是真的雲端
             def fake_run(cmd, timeout):

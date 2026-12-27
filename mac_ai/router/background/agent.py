@@ -8,7 +8,7 @@ from typing import Callable, ContextManager, Dict, FrozenSet, List, Optional, Tu
 
 from mac_ai import config
 from mac_ai.router.llm import cloud_client
-from mac_ai.router.macos import context
+from mac_ai.router.text import context
 from mac_ai.router.background.tasks import Task, TaskManager
 
 Call = Tuple[str, dict]

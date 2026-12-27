@@ -13,7 +13,7 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0003](0003-client-endpoint-detection.md) | 端點偵測在本端做（Silero VAD＋句子完整度） | 採用 | 語音 | 0035 | `test:tests/unit/stt/test_completeness.py`、`test:tests/unit/stt/test_endpoint.py` |
 | [0004](0004-wake-session.md) | 喚醒詞與 60 秒滑動會話；桌面角色用 Electron | 採用 | 語音 | — | `test:tests/unit/stt/test_wake.py` |
 | [0005](0005-local-first-find.md) | 找東西本機優先，找不到才轉交模型 | 採用 | 找檔案 | 0023 | `test:tests/unit/exec/test_find.py`、`test:tests/flow/answer/test_route_find.py` |
-| [0006](0006-front-window-target.md) | 以前景視窗為對象；「按鈕」＝常用功能 | 採用 | 前景 | — | `test:tests/unit/exec/test_context.py`、`test:tests/flow/front/test_route_context.py` |
+| [0006](0006-front-window-target.md) | 以前景視窗為對象；「按鈕」＝常用功能 | 採用 | 前景 | 0043 | `test:tests/unit/exec/test_context.py`、`test:tests/flow/front/test_route_context.py` |
 | [0007](0007-no-model-for-negation.md) | 否定或敘述句不呼叫任何模型（G1） | 採用 | 路由 | 0036、0037、0038、0042 | `test:tests/flow/fast/test_route_guard.py` |
 | [0008](0008-native-front-action.md) | 常用功能以底層 API 直接執行（native.py） | 採用 | 前景 | — | `test:tests/unit/exec/test_native.py`、`test:tests/unit/exec/test_context.py` |
 | [0009](0009-cloud-optional.md) | 雲端是選用的加分：Slow Path 先問雲端，失敗退回本機 | 採用 | 雲端 | 0024、0037、0039、0042 | `test:tests/flow/slow/test_route_cloud.py` |
@@ -33,7 +33,7 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0023](0023-query-routing.md) | 「查」的統一路由：一個分類點、會變的事實一律查證、沒說範圍時聯合搜尋 | 採用 | 路由 | — | `test:tests/unit/intent/test_query_intent.py`、`test:tests/unit/intent/test_routing_snapshot.py` |
 | [0024](0024-home-city-and-answer-timeout.md) | 居住地常駐資料、天氣冷啟動接續、依摘錄回答逾時不熔斷 | 採用 | 回答 | 0037 | `test:tests/unit/state/test_profile_store.py`、`test:tests/unit/state/test_weather_followup.py` |
 | [0025](0025-static-checks.md) | 靜態檢查分工：Ruff、ESLint 自訂規則、ast-grep 專案規則 | 採用 | 工具鏈 | — | `test:rule-tests`、`rule:subprocess-needs-timeout`、`rule:no-sleep-in-router`、`eslint:bus-loopback-only`、`eslint:secure-web-preferences`、`eslint:ipc-channel-literal` |
-| [0026](0026-import-linter.md) | import-linter：Python 模組依賴契約 | 採用 | 工具鏈 | 0041 | `contract:C1`、`contract:C2`、`contract:C3a`、`contract:C3b`、`contract:C4`、`contract:C5` |
+| [0026](0026-import-linter.md) | import-linter：Python 模組依賴契約 | 採用 | 工具鏈 | 0041、0043 | `contract:C1`、`contract:C2`、`contract:C3a`、`contract:C3b`、`contract:C4`、`contract:C5` |
 | [0027](0027-flow-docs.md) | flows 文件規範：流程檔與結構檔、Mermaid 寫法、自動檢查 | 採用 | 文件 | — | `test:tests/unit/repo/test_docs_flows.py` |
 | [0028](0028-file-line-limit.md) | 程式檔行數上限 800 | 採用 | 工具鏈 | 0041 | `script:scripts/check_file_lines.py` |
 | [0029](0029-deps-converge.md) | 依賴收斂：比對與執行分開、底層工具歸位 | 採用 | 工具鏈 | — | `test:tests/runtime/test_import_footprint.py`、`contract:C4` |
@@ -47,5 +47,6 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0037](0037-three-tier-routing.md) | 三層路由：Fast Path → 本機 LLM → 需要時才上雲端；守門擋下的句子有雲端時只聊天 | 採用 | 路由 | 0038、0039、0042 | `test:tests/flow/slow/test_route_cloud.py`、`test:tests/flow/fast/test_route_guard.py`、`test:tests/unit/state/test_memory.py`、`test:tests/unit/exec/test_dry_run.py` |
 | [0038](0038-negation-scope.md) | 否定守門看範圍：否定詞要管到動作才擋；用時間詞指稱對象的請求交給 Agent | 採用 | 路由 | 0042 | `test:tests/flow/fast/test_route_negation.py` |
 | [0039](0039-chat-agent-dual-track.md) | 雙發：前景 Chat＋背景 Agent，Hook 閉環與旁白 | 採用 | 路由 | 0042 | `test:tests/flow/slow/test_route_lanes.py`、`test:tests/flow/agent/test_route_tasks.py`、`test:tests/flow/agent/test_agent_main.py`、`test:tests/unit/state/test_memory.py` |
-| [0041](0041-dir-file-limit.md) | 單一資料夾程式檔上限 9；router 依用途分成子套件、契約改成套件分層 | 採用 | 工具鏈 | — | `script:scripts/check_file_lines.py`、`test:tests/unit/repo/test_check_file_lines.py`、`contract:C2`、`test:tests/unit/repo/test_docs_flows.py` |
+| [0041](0041-dir-file-limit.md) | 單一資料夾程式檔上限 9；router 依用途分成子套件、契約改成套件分層 | 採用 | 工具鏈 | 0043 | `script:scripts/check_file_lines.py`、`test:tests/unit/repo/test_check_file_lines.py`、`contract:C2`、`test:tests/unit/repo/test_docs_flows.py` |
 | [0042](0042-single-route-chat-agent.md) | 移除本機 LLM：Fast Path → Chat → Agent 單一路線 | 採用 | 路由 | — | `test:tests/flow/slow/test_route_slow.py`、`test:tests/flow/slow/test_route_cloud.py`、`test:tests/flow/fast/test_route_guard.py`、`test:tests/flow/front/test_route_screen.py`、`test:tests/runtime/test_import_footprint.py` |
+| [0043](0043-osapi-platform-layer.md) | 作業系統操作經 osapi 選平台實作；App 清單改背景更新 | 採用 | 工具鏈 | — | `contract:C2`、`contract:C4`、`contract:C5`、`test:tests/unit/windows/test_osapi.py`、`test:tests/runtime/test_import_footprint.py`、`test:tests/unit/exec/test_find.py` |

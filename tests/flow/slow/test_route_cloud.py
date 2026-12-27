@@ -468,7 +468,7 @@ def test_site_open_end_to_end_opens_the_home_page(cloud, sh, runner):
 
 
 def test_context_site_name_matching():
-    from mac_ai.router.macos import context
+    from mac_ai.router.text import context
     names = {t: (context.site_in(t) or {}).get("name") for t in ["打開 YouTube", "開油管", "去 FB", "幫我開 yt", "打開 YouTube Music", "myyoutube", "開 Facebook 跟 YouTube"]}
     assert names == {"打開 YouTube": "YouTube", "開油管": "YouTube", "去 FB": "Facebook", "幫我開 yt": "YouTube",
                      "打開 YouTube Music": None, "myyoutube": None, "開 Facebook 跟 YouTube": None}

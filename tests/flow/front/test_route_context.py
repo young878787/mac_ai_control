@@ -5,7 +5,8 @@ import pytest
 
 import mac_ai.router as r
 from mac_ai.router.llm import cloud_client
-from mac_ai.router.macos import context
+from mac_ai.router.osapi import front as os_front
+from mac_ai.router.text import context
 from mac_ai.router.intent.fast_path import FastPathMatcher
 from support.expect import MDFIND, URL, VSCODE
 from support.fakes.cloud import forbid_cloud
@@ -234,7 +235,7 @@ def test_front_changed_before_key_is_reported(monkeypatch, sh, native_calls, fro
     front("Safari")
     native_calls.result = "missing"
     seq = iter([context.FrontContext("Safari", "browser", 4242), context.FrontContext("Notes", "other", 777)])
-    monkeypatch.setattr(context, "read_front", lambda run: next(seq))
+    monkeypatch.setattr(os_front, "read_front", lambda: next(seq))
     step = r.process_voice_command("上一頁")["steps"][0]
     assert native_calls == ["menu [ command"]  # 前景變了：不送按鍵
     assert step["logs"][0] == "❌ 最前面的 App 已經不是 Safari，沒有執行「上一頁」" and step["status"] == "exec_failed"
@@ -260,7 +261,7 @@ def test_disabled_menu_item_is_reported(monkeypatch, sh, front):
 
 
 def test_missing_pid_does_nothing(monkeypatch, sh, native_calls):
-    monkeypatch.setattr(context, "read_front", lambda run: context.FrontContext("Safari", "browser", 0))
+    monkeypatch.setattr(os_front, "read_front", lambda: context.FrontContext("Safari", "browser", 0))
     step = r.process_voice_command("上一頁")["steps"][0]
     assert native_calls == [] and step["status"] == "exec_failed"
 

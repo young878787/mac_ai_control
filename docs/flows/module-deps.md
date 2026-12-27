@@ -47,9 +47,9 @@ flowchart TD
 
 ## router 套件分層（C2、C3）
 
-`router/` 依用途分成 10 個子套件，根目錄只留編排的 3 個模組（2026-12-13，[目錄上限計畫](../plans/completed/2026-12-13-dir-file-limit.md)）。C2 以套件分層，子套件包含底下所有模組；只能往下 import，同一列用 `｜` 分隔的彼此互不 import：
+`router/` 依用途分成 12 個子套件，根目錄只留編排的 3 個模組（2026-12-13 [目錄上限計畫](../plans/completed/2026-12-13-dir-file-limit.md)；2026-12-27 加 `osapi`、`windows`，[0043](../decisions/0043-osapi-platform-layer.md)）。C2 以套件分層，子套件包含底下所有模組；只能往下 import，同一列用 `｜` 分隔的彼此互不 import：
 
-`pipeline` > `task_runner` > `slow_path` > `local_tools` > `exec` > `background` > `chat` > `llm`｜`web`｜`state` > `intent` > `macos` > `text`
+`pipeline` > `task_runner` > `slow_path` > `local_tools` > `exec` > `background` > `chat` > `llm`｜`web`｜`state` > `intent` > `osapi` > `macos`｜`windows` > `text`
 
 | 位置 | 用途 |
 |---|---|
@@ -62,8 +62,10 @@ flowchart TD
 | `web` | 外部網路服務：Brave、天氣、YouTube |
 | `state` | 偏好資料庫與跨語句暫存 |
 | `intent` | 句子 → 意圖 → 工具呼叫，只判斷不執行（`fast_path` 回傳的 `Match` 只有資料，由 `pipeline` 呼叫工具） |
-| `macos` | macOS 底層：子程序 `proc`、AX `native`、前景讀取 `context` |
-| `text` | 文字處理：詞庫、正規化、簡轉繁、拼音 |
+| `osapi` | 作業系統操作的統一入口：依 `config.WINDOWS` 選 `macos` 或 `windows` 的實作（函式內 import），兩邊對上是同一組函式 |
+| `macos` | macOS 底層：子程序 `proc`、AX `native`、前景讀取 `front`、App 清單 `apps` |
+| `windows` | Windows 底層：前景與視窗列舉 `front`、開始功能表的 App `apps`；直接呼叫系統 API，不走 PowerShell |
+| `text` | 文字處理：詞庫、正規化、簡轉繁、拼音；前景資料與網站、常用功能的查表 `context`（不讀前景） |
 
 C3 保留兩個子套件裡的順序（C3a、C3b）：
 
@@ -88,28 +90,36 @@ flowchart TD
     Background -- "tasks 用 memory" --> Chat
     Exec -- "讀螢幕的辨識" --> Llm
     Pipeline -- "比對" --> Intent["intent"]
-    Intent -- "SHORTCUT_PHRASES、catalog 用 proc" --> Macos["macos"]
-    Intent --> Text["text"]
+    Pipeline -- "注入 catalog 的掃描" --> Osapi["osapi"]
+    TaskRunner -- "讀前景" --> Osapi
+    LocalTools -- "讀前景" --> Osapi
+    Exec -- "讀前景" --> Osapi
+    Intent -- "SHORTCUT_PHRASES、詞庫" --> Text["text"]
+    Osapi --> Macos["macos"]
+    Osapi --> Windows["windows"]
+    LocalTools -- "尚未搬進 osapi 的操作" --> Macos
+    Exec -- "尚未搬進 osapi 的操作" --> Macos
     Macos --> Text
+    Windows --> Text
 ```
 
-圖只畫主要的邊；每個套件都可以 import 它右邊（較低層）的任何套件，完整的依賴見下表。套件之間最多的邊是 `local_tools → exec`（11）、`local_tools → state`（10）、`local_tools → macos`（7），其餘都 ≤ 5（2026-12-13，`ast` 實算）。
+圖只畫主要的邊；每個套件都可以 import 它右邊（較低層）的任何套件，完整的依賴見下表。套件之間最多的邊是 `local_tools → exec`（11）、`local_tools → state`（10），其餘都 ≤ 6（2026-12-27，`ast` 實算）。
 
 `router/__init__.py` 對外提供 `pipeline`、`slow_path`、`intent.fast_path`、`exec.exec_context`、`exec.system_tools`、`exec.browser_tools`、`exec.screen_tools` 等模組的名稱給 `main.py` 與測試使用，**用到才 import**（PEP 562 的 `__getattr__`），不屬於任何一層。載入任何 router 子模組前 Python 都會先執行它，所以不能在裡面頂層 import 子模組；子套件的 `__init__.py` 也一律只有 docstring，否則 import `text.lexicon` 會連帶載入同套件的其他模組。import-linter 看不到這條路，由 `tests/runtime/test_import_footprint.py` 守住。
 
 | 套件 | 模組 | 直接 import（router 內部，短名稱；不含 `config`、`db`） |
 |---|---|---|
-| `pipeline` | `pipeline` | `task_runner`、`slow_path`、`find_tools`、`local_actions`、`actions`、`exec_context`、`agent`、`memory`、`cloud_client`、`sources`、`weather_followup`、`catalog`、`fast_path`、`query_intent`、`normalize` |
-| `task_runner` | `task_runner` | `slow_path`、`exec_context`、`agent`、`narrator`、`tasks`、`context`、`proc` |
+| `pipeline` | `pipeline` | `task_runner`、`slow_path`、`find_tools`、`local_actions`、`actions`、`exec_context`、`agent`、`memory`、`cloud_client`、`sources`、`weather_followup`、`catalog`、`fast_path`、`query_intent`、`osapi.apps`、`normalize` |
+| `task_runner` | `task_runner` | `slow_path`、`exec_context`、`agent`、`narrator`、`tasks`、`osapi.front` |
 | `slow_path` | `slow_path` | `answer_tools`、`local_actions`、`actions`、`exec_context`、`agent`、`companion`、`emotion_va`、`memory`、`cloud_client`、`tools`、`search_client`、`fast_path`、`query_intent`、`context`、`lexicon` |
 | `local_tools` | `answer_tools` | `browser_tools`、`exec_context`、`cloud_client`、`search_client`、`weather_client`、`prefs_db`、`profile_store`、`sources`、`weather_followup`、`weather_prefs` |
 | `local_tools` | `find_tools` | `front_tools`、`actions`、`browser_tools`、`exec_context`、`search_client`、`choices`、`prefs_db`、`search_prefs`、`proc`、`lexicon` |
-| `local_tools` | `front_tools` | `music_tools`、`actions`、`exec_context`、`context`、`native`、`proc` |
+| `local_tools` | `front_tools` | `music_tools`、`actions`、`exec_context`、`osapi.front`、`native`、`proc`、`context` |
 | `local_tools` | `local_actions` | `answer_tools`、`find_tools`、`front_tools`、`music_tools`、`actions`、`system_tools` |
 | `local_tools` | `music_tools` | `browser_tools`、`exec_context`、`youtube_client`、`music_prefs`、`prefs_db`、`context`、`native`、`proc` |
 | `exec` | `actions` | `browser_tools`、`exec_context`、`screen_tools`、`system_tools`、`lexicon` |
 | `exec` | `browser_tools` | `exec_context`、`proc` |
-| `exec` | `exec_context` | `context`、`proc` |
+| `exec` | `exec_context` | `osapi.front`、`context` |
 | `exec` | `screen_tools` | `browser_tools`、`exec_context`、`cloud_client`、`proc` |
 | `exec` | `system_tools` | `exec_context`、`proc`、`lexicon` |
 | `background` | `agent` | `tasks`、`cloud_client`、`context` |
@@ -132,23 +142,29 @@ flowchart TD
 | `state` | `weather_followup` | — |
 | `state` | `weather_prefs` | — |
 | `intent` | `action_plan` | `domain` |
-| `intent` | `catalog` | `proc`、`lexicon` |
+| `intent` | `catalog` | `lexicon` |
 | `intent` | `domain` | `lexicon` |
 | `intent` | `fast_path` | `action_plan`、`catalog`、`domain`、`query_intent`、`context`、`lexicon`、`normalize` |
 | `intent` | `query_intent` | `domain`、`lexicon` |
-| `macos` | `context` | `lexicon` |
+| `osapi` | `apps` | `macos.apps`、`windows.apps` |
+| `osapi` | `front` | `macos.front`、`windows.front`、`context` |
+| `macos` | `apps` | `proc`、`lexicon` |
+| `macos` | `front` | `proc`、`context`、`lexicon` |
 | `macos` | `native` | — |
 | `macos` | `proc` | — |
+| `windows` | `apps` | `windows.front`、`lexicon` |
+| `windows` | `front` | `context`、`lexicon` |
+| `text` | `context` | `lexicon` |
 | `text` | `hant` | — |
 | `text` | `lexicon` | — |
 | `text` | `normalize` | `lexicon` |
 | `text` | `pinyin` | — |
 
-熱路徑（C4）是 `intent`、`text` 兩個套件與 `stt.completeness`、`stt.endpoint`、`wake`：不得 import（含間接）`llm`、`web` 兩個套件、`native`、`emotion_va`、`db`、`subprocess`、`sqlite3`、`socket`、`http`。唯一的例外是 `catalog` 經 `proc` 跑 `mdfind`（見下方例外表）。網路與模型 client（C5，`llm`、`web` 兩個套件）不得 import `db`、`sqlite3`、`subprocess`。`urllib` 無法用 import-linter 區分 `parse` 與 `request`，網路呼叫的範圍由 ast-grep 的 `urlopen-only-in-clients` 檢查。
+熱路徑（C4）是 `intent`、`text` 兩個套件與 `stt.completeness`、`stt.endpoint`、`wake`：不得 import（含間接）`llm`、`web`、`osapi`、`macos`、`windows` 五個套件、`emotion_va`、`db`、`subprocess`、`sqlite3`、`socket`、`http`。沒有例外：`catalog` 的掃描函式由 `pipeline` 注入（`catalog.use_scanner(osapi.apps.scan_installed)`）。網路與模型 client（C5，`llm`、`web` 兩個套件）不得 import `osapi`、`macos`、`windows`、`db`、`sqlite3`、`subprocess`。`urllib` 無法用 import-linter 區分 `parse` 與 `request`，網路呼叫的範圍由 ast-grep 的 `urlopen-only-in-clients` 檢查。
 
 ## 循環
 
-沒有循環（2026-11-26 依賴收斂：`_run` 移到底層的 `proc`，`catalog` 不再需要在函式內 import `actions`）。
+沒有循環（2026-11-26 依賴收斂：`_run` 移到底層的 `proc`）。
 
 ## 例外（`.importlinter` 的 `ignore_imports`）
 
@@ -157,7 +173,6 @@ flowchart TD
 | 依賴 | 契約 | 原因 | 何時刪除 |
 |---|---|---|---|
 | `mac_ai.db.rebuild -> mac_ai.router.state.music_prefs` | C1 | 重算 `terms` 的維護 CLI（`python -m mac_ai.db.rebuild`）重用 `music_prefs` 的計分邏輯 | 計分邏輯不在 `router` 時 |
-| `mac_ai.router.intent.catalog -> mac_ai.router.macos.proc` | C4、C5 | `_scan_installed` 用 `proc._run` 跑 `mdfind`；只在快取是空的或過期時執行（`main.py` 啟動時先掃） | 掃描函式改由組裝處注入 `catalog` 時 |
 
 ## 結構債（記錄現況，不在任何計畫內處理）
 

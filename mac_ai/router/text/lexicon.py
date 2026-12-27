@@ -6,13 +6,15 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from mac_ai import config
 from mac_ai.config import LEXICON_PATH
 
 
-def load_lexicon(path: Path = LEXICON_PATH) -> dict:
-    """讀詞庫。misheard 可為字串（舊格式）或 {"text", "source"}；載入後一律攤平成字串，
+def load_lexicon(path: Path = LEXICON_PATH, windows: bool = config.WINDOWS) -> dict:
+    """讀詞庫。App 有 platforms 欄位的只在那個平台出現（沒有這個欄位＝兩個平台都有）。misheard 可為字串（舊格式）或 {"text", "source"}；載入後一律攤平成字串，
     來源另存於 lex["misheard_sources"]（小寫詞 → observed／seed）"""
     lex = json.loads(path.read_text(encoding="utf-8"))
+    lex["apps"] = [app for app in lex["apps"] if ("windows" if windows else "macos") in app.get("platforms", ("windows", "macos"))]
     sources: Dict[str, str] = {}
     for app in lex["apps"]:
         texts = []
@@ -41,9 +43,12 @@ MAC_APP_ALIASES: Dict[str, str] = {}
 APP_MISHEARD: Dict[str, str] = {}
 # App 標準名稱 → 類型（browser／editor／other）
 APP_KIND: Dict[str, str] = {}
+# App 標準名稱 → Windows 的身分（詞庫 windows 欄位；None＝Windows 沒有這個 App）：label＝顯示名稱、exe＝執行檔名、start＝開始功能表的名稱
+WINDOWS_APPS: Dict[str, Optional[dict]] = {}
 for _app in LEXICON["apps"]:
     MAC_APP_ALIASES[_app["name"].lower()] = _app["name"]
     APP_KIND[_app["name"]] = _app.get("kind", "other")
+    WINDOWS_APPS[_app["name"]] = _app.get("windows")
     for _a in _app.get("aliases", []):
         MAC_APP_ALIASES[_a.lower()] = _app["name"]
     for _m in _app.get("misheard", []):
@@ -127,6 +132,11 @@ def _resolve(token: str, index: Dict[str, Any], candidates: bool = False) -> Opt
         return None
     label = value[0] if isinstance(value, tuple) else value
     return value, ("candidate" if ambiguous else "fuzzy"), f"{token}→{label} ({score:.2f})"
+
+
+def app_label(name: str) -> str:
+    """給使用者看的 App 名稱：Windows 用詞庫的 windows.label（Finder → 檔案總管），macOS 就是標準名稱"""
+    return ((WINDOWS_APPS.get(name) or {}).get("label") or name) if config.WINDOWS else name
 
 
 def _alias_index() -> Dict[str, str]:

@@ -22,7 +22,7 @@ from chat_dispatch import REPEAT, Session, _brief, _checks  # 先載入：它把
 from mac_ai import config
 from mac_ai.router import slow_path
 from mac_ai.router.llm import cloud_client
-from mac_ai.router.macos import context
+from mac_ai.router.text import context
 from support.corpus import tool_corpus as tc
 
 LOOKUP = "proc._run mdfind"  # 查已安裝的 App 清單（catalog，每個程序一次）：唯讀，一樣擋下，但不算想動 Mac

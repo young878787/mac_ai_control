@@ -10,6 +10,7 @@ from mac_ai.router.chat import memory
 from mac_ai.router.state import sources, weather_followup
 from mac_ai.router.intent import catalog
 from mac_ai.router.local_tools import local_actions  # noqa: F401  匯入即登錄本機工具（LOCAL_TOOLS），本模組的 run_tool 要靠它
+from mac_ai.router.osapi import apps as os_apps
 from mac_ai.router.exec.actions import run_tool
 from mac_ai.router.exec.exec_context import ExecContext, front_app
 from mac_ai.router.intent.fast_path import FastPathMatcher, Match
@@ -19,6 +20,8 @@ from mac_ai.router.text.normalize import log_normalization, normalize_utterance,
 from mac_ai.router.intent.query_intent import parse_city_reply, task_intent
 from mac_ai.router.slow_path import (NO_CLOUD_REASON, NO_CLOUD_REPLY, TASK_CANCEL_REPLY, TASK_STATUS_REPLY, chat_lane, execute_slow_path,
                                      local_miss_reply)
+
+catalog.use_scanner(os_apps.scan_installed)  # intent 不碰作業系統，掃描函式由這裡注入
 
 
 def _run_match(match: Match, ctx: ExecContext) -> List[str]:
@@ -147,7 +150,7 @@ def process_voice_command(stt_text: str) -> dict:
 def _process(stt_text: str, runner: Optional[task_runner.TaskRunner]) -> dict:
     print(f"\n🎙️ 收到語音辨識文字：「{stt_text}」")
     start_time = time.perf_counter()
-    catalog.DEFAULT.refresh_if_stale()  # 已安裝 App 清單超過一段時間就重掃（在指令執行緒做，不影響收音）
+    catalog.DEFAULT.refresh_if_stale()  # 已安裝 App 清單超過一段時間就在背景重掃，這一句先用舊的
 
     t = time.perf_counter()
     misheard: List[Tuple[str, str]] = []

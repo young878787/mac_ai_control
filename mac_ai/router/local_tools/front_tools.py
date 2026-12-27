@@ -3,7 +3,9 @@
 import urllib.parse
 from typing import List, Optional, Tuple
 
-from mac_ai.router.macos import context, native
+from mac_ai.router.macos import native
+from mac_ai.router.osapi import front as os_front
+from mac_ai.router.text import context
 from mac_ai.router.exec.actions import _dispatch
 from mac_ai.router.exec.exec_context import EXTERNAL_TIMEOUT_S, POLL_TIMEOUT_S, ExecContext, _skipped, front_context, front_site, mark_page
 from mac_ai.router.local_tools.music_tools import _background_control, _control_op, _record_control
@@ -47,7 +49,7 @@ def _run_binding(front: context.FrontContext, b: dict) -> Tuple[str, str]:
         if status != "missing":
             return status, "選單"
     # 沒有對應選單項目（翻頁鍵、⌘↑）才送按鍵：會經過輸入法，所以詞庫只放 ⌘ 組合鍵與翻頁鍵；送之前確認前景沒變
-    now = context.read_front(_run)
+    now = os_front.read_front()
     if now is None or now.pid != front.pid:
         return "front_changed", "按鍵"
     return native.post_key(b["code"], b.get("mods", [])), "按鍵"

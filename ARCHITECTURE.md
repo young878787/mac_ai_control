@@ -80,13 +80,20 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 | `mac_ai/router/intent/query_intent.py` | 查詢分類的唯一一處（[0023](docs/decisions/0023-query-routing.md)）：`classify_query` → `QueryIntent`（target knowledge／local／either、mode show／answer、evidence…），會變的事實 `verify_query`、開網頁或回答 `answer_mode_of`、「我住 X」`_home_city`、冷啟動後的縣市回答 `parse_city_reply`（[0024](docs/decisions/0024-home-city-and-answer-timeout.md)）；詞表在詞庫 `query_cues`；**純函式，不碰網路、LLM、子程序、資料庫、前景** |
 | `mac_ai/router/intent/domain.py` | 第一層：範圍判斷（App／專案／資料夾／檔案／網頁），**純函式、無副作用** |
 | `mac_ai/router/intent/action_plan.py` | 範圍判斷結果（`Intent`）→ 工具呼叫的對應表 `ACTION_TABLE`／`plan_actions`；純資料轉換，比對階段使用 |
-| `mac_ai/router/intent/catalog.py` | 詞庫 App＋Spotlight 掃出的已安裝 App（快取，每指令開始檢查是否逾 60 秒） |
+| `mac_ai/router/intent/catalog.py` | 詞庫 App＋已安裝 App 清單（快取）。掃描函式由 `pipeline` 注入；每指令開始檢查是否逾 60 秒，過期在背景更新，更新中與更新失敗都沿用舊清單 |
+| **`router/osapi/`：作業系統操作的統一入口**（依 `config.WINDOWS` 選實作，[0043](docs/decisions/0043-osapi-platform-layer.md)） | |
+| `mac_ai/router/osapi/front.py`、`apps.py` | 讀最前面的 App 與瀏覽器 host；已安裝 App 清單。**只在執行階段呼叫** |
 | **`router/macos/`：macOS 底層**（子程序、AX、前景讀取） | |
-| `mac_ai/router/macos/context.py` | 前景視窗上下文：`lsappinfo` 讀最前面的 App（含 pid）、`osascript` 讀瀏覽器 host、`sites`／`app_shortcuts` 查表。**只在執行階段呼叫** |
+| `mac_ai/router/macos/front.py` | `lsappinfo` 讀最前面的 App（含 pid）、`osascript` 讀瀏覽器 host |
 | `mac_ai/router/macos/native.py` | 常用功能的底層執行：ctypes 直接呼叫輔助使用 API（視窗操作、按選單項目、按視窗裡的按鈕）與 CGEvent 送鍵（含媒體鍵，只允許 play／next／previous）；不經 osascript、不需額外套件、不拋例外 |
+| `mac_ai/router/macos/apps.py` | Spotlight（`mdfind`）列出已安裝 App |
 | `mac_ai/router/macos/proc.py` | 外部指令的共用呼叫 `_run`（逾時、結束碼、錯誤訊息）；只依賴標準庫 |
+| **`router/windows/`：Windows 底層**（ctypes、comtypes、winrt，不走 PowerShell） | |
+| `mac_ai/router/windows/front.py` | 前景視窗、視窗列舉、執行檔 → 標準名稱、COM 初始化；桌面、工作列與本專案自己的視窗當成沒有前景。瀏覽器 host 還沒實作（回空字串） |
+| `mac_ai/router/windows/apps.py` | 開始功能表（`shell:AppsFolder`）的 App：名稱、AUMID、執行檔；AUMID 只留在這一層 |
 | **`router/text/`：文字處理**（熱路徑會載入） | |
 | `mac_ai/router/text/lexicon.py` | 詞庫 `LEXICON`（讀 `vocab/lexicon.json`）與名稱解析：`resolve_app`、`resolve_project`（拉丁字母名稱的模糊比對與歧義判斷）、給模型的名稱對照 `build_hint_lines` |
+| `mac_ai/router/text/context.py` | 前景資料 `FrontContext` 與 `sites`／`app_shortcuts` 的查表、綁定判斷；純函式，不讀前景 |
 | `mac_ai/router/text/normalize.py` | NFKC、簡轉繁、誤聽詞、中文數字（只在數值語境）、疊詞 |
 | `mac_ai/router/text/hant.py` | 簡轉繁（系統內建 ICU，Windows 用 `icu.dll`，ctypes）：只換 Big5 編不出來的字與一份精選的「只有簡體才這樣寫」清單，繁體字不動（整句轉換會把「退回路徑」改成「退迴路徑」）；雲端回覆經 `cloud_client.clean_text` 套用，**熱路徑（`normalize`、`completeness`）不得呼叫** |
 | `mac_ai/router/text/pinyin.py` | 拼音比對（系統內建 ICU，Windows 用 `icu.dll`，ctypes）：點歌接受規則與偏好矯正共用；純文字處理 |

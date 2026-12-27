@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from mac_ai.config import KEEP_AWAKE_DEFAULT_MINUTES
 from mac_ai.router.intent import catalog as catalog_mod
-from mac_ai.router.macos import context
+from mac_ai.router.text import context
 from mac_ai.router.intent.action_plan import plan_actions
 from mac_ai.router.intent.domain import Intent, parse_find, resolve_intent, starts_with_find_verb
 from mac_ai.router.text.lexicon import (

@@ -6,8 +6,9 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 ROOT = Path(__file__).parent.parent
+WINDOWS = sys.platform == "win32"  # osapi 用哪個平台的實作；執行時才讀（離線測試會切換）
 LEXICON_PATH = ROOT / "vocab" / "lexicon.json"
-STT_HINTS_PATH = ROOT / "vocab" / "stt_hints.txt"
+STT_HINTS_PATH = ROOT / "vocab" / ("stt_hints_windows.txt" if WINDOWS else "stt_hints.txt")
 LOG_DIR = ROOT / "logs"
 RUNTIME_LOG_DIR = LOG_DIR / "runtime"  # 程式執行時自動追加的紀錄（JSON Lines）
 SERVICE_LOG_DIR = LOG_DIR / "services"  # 子服務的 stdout／stderr，每次啟動覆寫

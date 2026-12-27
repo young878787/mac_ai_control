@@ -1,61 +1,68 @@
-"""本機目錄：詞庫 App ＋ 已安裝 App 清單 ＋ 專案。範圍判斷（domain.py）只透過這裡唯讀查詢。"""
-import os
+"""本機目錄：詞庫 App ＋ 已安裝 App 清單 ＋ 專案。範圍判斷（domain.py）只透過這裡唯讀查詢。
+這裡不碰作業系統：掃描函式由組裝處（pipeline）用 use_scanner 注入（osapi.apps.scan_installed）。"""
+import threading
 import time
 from typing import Callable, Dict, Optional, Tuple
 
 from mac_ai.config import APP_INDEX_REFRESH_S
 from mac_ai.router.text.lexicon import _compact, resolve_app, resolve_project
-from mac_ai.router.macos.proc import _run
 
-APP_DIRS = ("/Applications", "/System/Applications", "~/Applications")
-_DISPLAY_SEP = "   kMDItemDisplayName = "
-_SCAN_TIMEOUT_S = 5.0
+Scan = Callable[[], Optional[Dict[str, str]]]
 
 
-def _scan_installed() -> Dict[str, str]:
-    """用 Spotlight 列出已安裝 App → {compact 名稱: 標準名稱（.app 檔名）}。
-    bundle 檔名與系統語言的顯示名稱（『計算機』『郵件』）都查得到；包在其他 .app 裡面的不算"""
-    cmd = ["mdfind"]
-    for d in APP_DIRS:
-        cmd += ["-onlyin", os.path.expanduser(d)]
-    cmd += ['kMDItemContentType == "com.apple.application-bundle"', "-attr", "kMDItemDisplayName"]
-    ok, out = _run(cmd, _SCAN_TIMEOUT_S)
-    index: Dict[str, str] = {}
-    if not ok:
-        return index
-    for line in out.splitlines():
-        path, _, display = line.partition(_DISPLAY_SEP)
-        path = path.strip()
-        if not path.endswith(".app") or ".app/" in path:
-            continue
-        name = os.path.basename(path)[:-4]
-        for label in (name, display.strip()):
-            key = _compact(label)
-            if key and key != "(null)":
-                index.setdefault(key, name)
-    return index
+def _no_scanner() -> Optional[Dict[str, str]]:
+    return None
+
+
+_scan_installed: Scan = _no_scanner
+
+
+def use_scanner(scan: Scan) -> None:
+    """設定掃描函式：回傳 {compact 名稱: 標準名稱}，失敗回 None"""
+    global _scan_installed
+    _scan_installed = scan
+
+
+def _in_background(work: Callable[[], None]) -> None:
+    threading.Thread(target=work, name="catalog-refresh", daemon=True).start()
 
 
 class Catalog:
-    """已安裝 App 清單第一次用到才掃描並快取；查不到時由 refresh_if_stale() 在每次指令開始時決定要不要重掃"""
+    """已安裝 App 清單。main.py 啟動時先掃一次；沒先掃的（--text）第一次用到才掃。
+    過期由 refresh_if_stale()（每次指令開始時）在背景更新：更新期間與更新失敗都沿用上次成功的清單，單句路由不等掃描"""
 
-    def __init__(self, scan: Optional[Callable[[], Dict[str, str]]] = None, clock: Callable[[], float] = time.monotonic,
-                 refresh_s: float = APP_INDEX_REFRESH_S):
+    def __init__(self, scan: Optional[Scan] = None, clock: Callable[[], float] = time.monotonic,
+                 refresh_s: float = APP_INDEX_REFRESH_S, start: Callable[[Callable[[], None]], None] = _in_background):
         self._scan = scan
         self._clock = clock
         self._refresh_s = refresh_s
+        self._start = start
         self._installed: Optional[Dict[str, str]] = None
         self._scanned_at = 0.0
+        self._updating = threading.Lock()  # 拿著＝正在背景更新，不重複起執行緒
         self.scans = 0
 
     def refresh(self) -> None:
-        self._installed = (self._scan or _scan_installed)()
+        try:
+            found = (self._scan or _scan_installed)()
+        except OSError:
+            found = None
+        if found is not None or self._installed is None:
+            self._installed = found or {}
         self._scanned_at = self._clock()
         self.scans += 1
 
-    def refresh_if_stale(self) -> None:
-        if self._installed is not None and self._clock() - self._scanned_at >= self._refresh_s:
+    def _refresh_in_background(self) -> None:
+        try:
             self.refresh()
+        finally:
+            self._updating.release()
+
+    def refresh_if_stale(self) -> None:
+        if self._installed is None or self._clock() - self._scanned_at < self._refresh_s:
+            return
+        if self._updating.acquire(blocking=False):
+            self._start(self._refresh_in_background)
 
     def installed(self) -> Dict[str, str]:
         if self._installed is None:

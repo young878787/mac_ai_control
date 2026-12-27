@@ -1,6 +1,7 @@
 """離線測試與 dry-run 的作業系統防護（Windows 計畫 A3）：產品程式要載入系統 DLL、comtypes／winrt／Pillow，
 或經 proc 起子程序時一律擋下並記錄，不會真的開 App、送鍵、改設定或截圖。
 繞過模擬介面的測試由 conftest 的 _guard_real_os 判失敗；純文字處理的 ICU 不擋。"""
+import builtins
 import ctypes
 import subprocess
 import sys
@@ -62,6 +63,17 @@ def install(patch: Callable[[object, str, object], None], blocked: List[str], su
             if hasattr(target, name):
                 patch(target, name, _refuse(blocked, f"{module}.{name}"))
     patch(sys, "meta_path", [_ImportBlocker(blocked), *sys.meta_path])
+    real_import = builtins.__import__
+
+    def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+        root = name.split(".")[0]
+        # 已經載入過的套件不會再經過 meta_path；測試放進 sys.modules 的假模組沒有 __file__，照常放行
+        if level == 0 and root in BLOCKED_PACKAGES and (globals or {}).get("__name__", "").startswith("mac_ai.") \
+                and getattr(sys.modules.get(root), "__file__", None):
+            blocked.append(f"import {name}")
+            raise ImportError(f"測試防護：不載入 {name}")
+        return real_import(name, globals, locals, fromlist, level)
+    patch(builtins, "__import__", guarded_import)
     if subprocesses:
         real_run = subprocess.run
 

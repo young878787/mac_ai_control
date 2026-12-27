@@ -86,7 +86,7 @@ flowchart TD
 
 
 0. 有背景任務執行器（`task_runner.RUNNER`）時，整句包在 `runner.foreground()` 裡：任務的下一步等這句做完、旁白等前景講完；前景不拿資源鎖、不等任務。
-   `catalog.DEFAULT.refresh_if_stale()`：已安裝 App 清單超過 60 s 才重掃，在指令執行緒上做。
+   `catalog.DEFAULT.refresh_if_stale()`：已安裝 App 清單超過 60 s 就在背景執行緒重掃，這一句先用舊的；重掃失敗也沿用舊的。
 1. `normalize_utterance`：NFKC＋空白 → 簡轉繁（詞庫 s2t）→ 誤聽詞（記下 misheard，供還原原話）→ 中文數字（只在數值語境）→ 疊詞。接著 `log_normalization`，只記詞庫造成的改動。
 2. `split_clauses`：依標點與「然後／接著／再幫我／順便／還有／並且／以及」切，不以空白切。再看否定範圍（`_split_scope`）：子句是「…了＋把／幫我／幫忙／請／給我…」而且前半句被 `negation_blocked` 擋下時，在「了」之後切開（「我不想再看了｜把 Safari 關掉」）；後半句 Fast 沒命中就和前半句合成一個 slow 段。
 3. 逐子句跑 `FastPathMatcher.match`。這是純比對：不執行、不讀前景、不碰網路或 LLM。順序：

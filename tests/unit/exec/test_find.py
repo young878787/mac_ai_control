@@ -3,6 +3,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
@@ -10,11 +12,11 @@ import mac_ai.router as r
 from mac_ai.router.local_tools import find_tools as la
 from mac_ai.router.state import choices
 from mac_ai.router.intent import catalog
+from mac_ai.router.macos import apps as mac_apps
 from mac_ai.router.exec.exec_context import ExecContext
 from support.clock import Clock
 
 DOCS = os.path.join("~", "docs")  # 顯示給使用者的資料夾，斜線依平台
-REAL_SCAN = catalog._scan_installed  # conftest 的 autouse fixture 會把它換成空清單，這裡要測真的解析邏輯
 
 
 # ---------- A3：App 清單 ----------
@@ -35,8 +37,8 @@ def test_scan_installed_parses_mdfind_and_skips_nested_apps(monkeypatch):
         seen.append(cmd)
         return True, MDFIND_APPS
 
-    monkeypatch.setattr(catalog, "_run", fake_run)
-    index = REAL_SCAN()
+    monkeypatch.setattr(mac_apps, "_run", fake_run)
+    index = mac_apps.scan_installed()
     assert index == {"safari": "Safari", "calculator": "Calculator", "計算機": "Calculator", "photos": "Photos",
                      "照片": "Photos", "weirdapp": "Weird App"}  # 巢狀 Helper.app 不算；(null) 不當名稱；.dmg 不算
     (cmd,) = seen
@@ -44,9 +46,9 @@ def test_scan_installed_parses_mdfind_and_skips_nested_apps(monkeypatch):
     assert 'kMDItemContentType == "com.apple.application-bundle"' in cmd
 
 
-def test_scan_installed_returns_empty_when_mdfind_fails(monkeypatch):
-    monkeypatch.setattr(catalog, "_run", lambda cmd, timeout=None: (False, "boom"))
-    assert REAL_SCAN() == {}
+def test_scan_installed_returns_none_when_mdfind_fails(monkeypatch):
+    monkeypatch.setattr(mac_apps, "_run", lambda cmd, timeout=None: (False, "boom"))
+    assert mac_apps.scan_installed() is None
 
 
 def test_catalog_resolves_lexicon_first_then_installed():
@@ -57,24 +59,70 @@ def test_catalog_resolves_lexicon_first_then_installed():
     assert cat.resolve_app("photoshop") is None
 
 
-def test_catalog_rescans_at_most_once_per_interval():
+def test_catalog_rescans_at_most_once_per_interval_in_background():
     now = Clock(1000.0)
-    scans = []
+    scans, jobs = [], []
 
     def scan():
         scans.append(now.now)
         return {"xcode": "Xcode"} if len(scans) > 1 else {}
 
-    cat = catalog.Catalog(scan=scan, clock=now, refresh_s=60)
+    cat = catalog.Catalog(scan=scan, clock=now, refresh_s=60, start=jobs.append)
     assert cat.resolve_app("xcode") is None and len(scans) == 1  # 第一次用到才掃描
     cat.resolve_app("nothing"), cat.resolve_app("nothing")
     assert len(scans) == 1  # 查不到不會自己重掃（比對可能發生在收音執行緒）
     now.now += 59
     cat.refresh_if_stale()
-    assert len(scans) == 1
+    assert not jobs
     now.now += 2
-    cat.refresh_if_stale()  # 指令開始時才檢查；超過 60 秒就重掃，啟動後才安裝的 App 這時查得到
+    cat.refresh_if_stale()  # 指令開始時才檢查；超過 60 秒排一次背景更新，這一句不等
+    cat.refresh_if_stale()  # 更新中不重複排
+    assert len(jobs) == 1 and len(scans) == 1 and cat.resolve_app("xcode") is None  # 更新完成前沿用舊清單
+    jobs.pop()()
     assert len(scans) == 2 and cat.resolve_app("xcode") == ("Xcode", "exact", "")
+    now.now += 61
+    cat.refresh_if_stale()
+    assert len(jobs) == 1  # 更新完可以再排下一次
+
+
+@pytest.mark.parametrize("failure", [None, OSError("壞了")])
+def test_catalog_keeps_the_last_good_index_when_rescan_fails(failure):
+    now, results = Clock(0.0), [{"xcode": "Xcode"}]
+
+    def scan():
+        if results:
+            return results.pop()
+        if failure is not None:
+            raise failure
+        return None
+
+    cat = catalog.Catalog(scan=scan, clock=now, refresh_s=60, start=lambda job: job())
+    cat.installed()
+    now.now += 61
+    cat.refresh_if_stale()
+    assert cat.scans == 2 and cat.resolve_app("xcode") == ("Xcode", "exact", "")
+
+
+def test_stale_catalog_never_scans_on_the_command_thread():
+    """A5c：重掃很慢也不擋單句路由"""
+    now, release, scanned_in = Clock(0.0), threading.Event(), []
+
+    def scan():
+        scanned_in.append(threading.current_thread().name)
+        if len(scanned_in) > 1:
+            release.wait(5)
+        return {"xcode": "Xcode"}
+
+    cat = catalog.Catalog(scan=scan, clock=now, refresh_s=60)
+    cat.installed()
+    now.now += 61
+    t = time.perf_counter()
+    cat.refresh_if_stale()
+    assert cat.resolve_app("xcode") == ("Xcode", "exact", "") and time.perf_counter() - t < 1
+    release.set()
+    for t in [t for t in threading.enumerate() if t.name == "catalog-refresh"]:
+        t.join(5)
+    assert scanned_in == [threading.current_thread().name, "catalog-refresh"]
 
 
 def test_open_installed_app_by_display_name(sh, installed_apps):

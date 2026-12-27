@@ -1,0 +1,23 @@
+"""前景視窗：最前面的 App、瀏覽器目前分頁的網站。讀不到一律回空值，不猜。只在執行階段呼叫。"""
+from typing import Optional
+
+from mac_ai import config
+from mac_ai.router.text.context import FrontContext
+
+
+def _impl():
+    if config.WINDOWS:
+        from mac_ai.router.windows import front
+    else:
+        from mac_ai.router.macos import front
+    return front
+
+
+def read_front() -> Optional[FrontContext]:
+    """最前面的 App；讀不到、逾時、或是本專案自己的視窗（桌面角色）回 None"""
+    return _impl().read_front()
+
+
+def read_host(app: str) -> str:
+    """前景瀏覽器目前分頁的 host；不支援的瀏覽器、讀不到都回空字串"""
+    return _impl().read_host(app)

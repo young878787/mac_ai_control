@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from mac_ai.router.intent import catalog  # noqa: E402
+from mac_ai.router.osapi import apps  # noqa: E402
 from mac_ai.router.intent.fast_path import FastPathMatcher  # noqa: E402
 from mac_ai.router.text.normalize import normalize_utterance  # noqa: E402
 
@@ -34,6 +35,7 @@ def main() -> int:
     ap.add_argument("--runs", type=int, default=100, help="每句重複次數（取中位數）")
     args = ap.parse_args()
     sentences = [s for g in json.loads(CORPUS.read_text())["groups"].values() for s in g]
+    catalog.use_scanner(apps.scan_installed)
     catalog.DEFAULT.installed()  # 已安裝 App 清單第一次用到才掃描（會跑 mdfind）：放在計時之前
     m = FastPathMatcher()
     per_sentence = []
