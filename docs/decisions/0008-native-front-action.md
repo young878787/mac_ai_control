@@ -1,6 +1,6 @@
 # 0008 常用功能以底層 API 直接執行（native.py）
 
-- 狀態：採用
+- 狀態：採用（按鍵範圍被 [0044](0044-windows-front-action.md) 修改：Windows 另有白名單）
 - 日期：2026-11-15
 - 來源：[前景視窗上下文與常用功能](../plans/completed/2026-11-14-front-window-context.md) §16 D13
 

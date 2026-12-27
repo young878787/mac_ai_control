@@ -168,6 +168,14 @@ def test_activate_restores_minimized_windows_and_reports_refusal(fake, monkeypat
     assert not front.activate(3)
 
 
+def test_minimize_is_confirmed(fake, monkeypatch):
+    small = set()
+    fake.IsIconic = lambda h: h in small
+    fake.ShowWindowAsync = lambda h, how: small.add(h) if (h, how) == (1, 6) else None  # 2：沒有反應的視窗
+    monkeypatch.setattr(front, "_ACTIVATE_WAIT_S", 0.0)
+    assert front.minimize(1) and not front.minimize(2)
+
+
 def test_request_close_only_posts_wm_close(fake, monkeypatch):
     posted = []
     fake.PostMessageW = lambda *a: posted.append(a) or (a[0] != 9)

@@ -63,8 +63,8 @@ flowchart TD
 | `state` | 偏好資料庫與跨語句暫存 |
 | `intent` | 句子 → 意圖 → 工具呼叫，只判斷不執行（`fast_path` 回傳的 `Match` 只有資料，由 `pipeline` 呼叫工具） |
 | `osapi` | 作業系統操作的統一入口：依 `config.WINDOWS` 選 `macos` 或 `windows` 的實作（函式內 import），兩邊對上是同一組函式 |
-| `macos` | macOS 底層：子程序 `proc`、AX `native`、前景讀取 `front`、App 清單與開關 `apps`、音量 `audio`、亮度與深色模式 `display`、睡眠與鎖定 `power`、系統資料夾 `files` |
-| `windows` | Windows 底層：前景與視窗 `front`、開始功能表的 App 與開關 `apps`、`audio`、`display`、`power`、系統資料夾 `files`；直接呼叫系統 API，不走 PowerShell |
+| `macos` | macOS 底層：子程序 `proc`、AX `native`、常用功能 `uia`、前景讀取 `front`、App 清單與開關 `apps`、音量 `audio`、亮度與深色模式 `display`、睡眠與鎖定 `power`、系統資料夾 `files` |
+| `windows` | Windows 底層：前景與視窗 `front`、開始功能表的 App 與開關 `apps`、`audio`、`display`、`power`、系統資料夾 `files`、常用功能與白名單按鍵 `uia`；直接呼叫系統 API，不走 PowerShell |
 | `text` | 文字處理：詞庫、正規化、簡轉繁、拼音；前景資料與網站、常用功能的查表 `context`（不讀前景） |
 
 C3 保留兩個子套件裡的順序（C3a、C3b）：
@@ -114,7 +114,7 @@ flowchart TD
 | `slow_path` | `slow_path` | `answer_tools`、`local_actions`、`actions`、`exec_context`、`agent`、`companion`、`emotion_va`、`memory`、`cloud_client`、`tools`、`search_client`、`fast_path`、`query_intent`、`context`、`lexicon` |
 | `local_tools` | `answer_tools` | `browser_tools`、`exec_context`、`cloud_client`、`search_client`、`weather_client`、`prefs_db`、`profile_store`、`sources`、`weather_followup`、`weather_prefs` |
 | `local_tools` | `find_tools` | `front_tools`、`actions`、`browser_tools`、`exec_context`、`search_client`、`choices`、`prefs_db`、`search_prefs`、`osapi.files`、`proc`、`lexicon` |
-| `local_tools` | `front_tools` | `music_tools`、`actions`、`exec_context`、`osapi.front`、`native`、`proc`、`context` |
+| `local_tools` | `front_tools` | `music_tools`、`actions`、`exec_context`、`osapi.front`、`osapi.uia`、`native`、`proc`、`context`、`lexicon` |
 | `local_tools` | `local_actions` | `answer_tools`、`find_tools`、`front_tools`、`music_tools`、`actions`、`system_tools` |
 | `local_tools` | `music_tools` | `browser_tools`、`exec_context`、`youtube_client`、`music_prefs`、`prefs_db`、`context`、`native`、`proc` |
 | `exec` | `actions` | `browser_tools`、`exec_context`、`screen_tools`、`system_tools`、`lexicon` |
@@ -148,15 +148,18 @@ flowchart TD
 | `intent` | `query_intent` | `domain`、`lexicon` |
 | `osapi` | `apps` | `macos.apps`、`windows.apps` |
 | `osapi` | `audio`、`display`、`files`、`power` | `macos` 與 `windows` 的同名模組 |
+| `osapi` | `uia` | `macos.uia`、`windows.uia`、`context` |
 | `osapi` | `front` | `macos.front`、`windows.front`、`context` |
 | `macos` | `apps` | `proc`、`lexicon` |
 | `macos` | `audio`、`display`、`files`、`power` | `proc` |
+| `macos` | `uia` | `native`、`proc`、`context` |
 | `macos` | `front` | `proc`、`context`、`lexicon` |
 | `macos` | `native` | — |
 | `macos` | `proc` | — |
 | `windows` | `apps` | `windows.front`、`lexicon` |
 | `windows` | `audio`、`display` | `windows.front` |
 | `windows` | `files` | `windows.apps` |
+| `windows` | `uia` | `windows.front`、`context` |
 | `windows` | `front` | `context`、`lexicon` |
 | `windows` | `power` | — |
 | `text` | `context` | `lexicon` |

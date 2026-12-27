@@ -8,7 +8,7 @@ import sys
 import time
 from ctypes import wintypes
 from dataclasses import dataclass
-from typing import Dict, Iterator, List, Optional
+from typing import Callable, Dict, Iterator, List, Optional
 
 from mac_ai.config import ROOT
 from mac_ai.router.text.context import FrontContext
@@ -23,7 +23,7 @@ except ImportError:  # 只有 Windows 的 Python 有；其他平台只在離線�
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _DWMWA_CLOAKED = 14
 _GW_OWNER = 4
-_SW_RESTORE = 9
+_SW_MINIMIZE, _SW_RESTORE = 6, 9
 _WM_CLOSE = 0x0010
 _ERROR_ACCESS_DENIED = 5
 _ACTIVATE_WAIT_S = 0.3  # 切到前景後最多等這麼久確認
@@ -57,7 +57,7 @@ def _user32():
     lib.EnumChildWindows.argtypes = [wintypes.HWND, _WNDENUMPROC, wintypes.LPARAM]
     lib.IsWindowVisible.argtypes = lib.IsWindow.argtypes = lib.IsIconic.argtypes = [wintypes.HWND]
     lib.GetWindow.argtypes, lib.GetWindow.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
-    lib.GetWindowLongW.argtypes = lib.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    lib.GetWindowLongW.argtypes = lib.ShowWindow.argtypes = lib.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
     lib.SetForegroundWindow.argtypes = [wintypes.HWND]
     lib.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     return lib
@@ -178,6 +178,18 @@ def windows() -> List[Window]:
 
 
 # ---------- 視窗動作 ----------
+def wait_until(done: Callable[[], bool], seconds: float) -> bool:
+    """等到 done() 成立，最多 seconds 秒；回有沒有等到"""
+    deadline = time.monotonic() + seconds
+    while not done():
+        if time.monotonic() >= deadline:
+            return False
+        # 有上限的輪詢，上限由呼叫端給（最長是關閉 App 的 3 秒）
+        # ast-grep-ignore: no-sleep-in-router
+        time.sleep(0.02)
+    return True
+
+
 def is_open(hwnd: int) -> bool:
     """視窗還在而且看得到（縮到系統匣的 App 會把視窗藏起來）"""
     return bool(_user32().IsWindow(hwnd) and _user32().IsWindowVisible(hwnd))
@@ -189,14 +201,13 @@ def activate(hwnd: int) -> bool:
     if u.IsIconic(hwnd):
         u.ShowWindow(hwnd, _SW_RESTORE)
     u.SetForegroundWindow(hwnd)
-    deadline = time.monotonic() + _ACTIVATE_WAIT_S
-    while u.GetForegroundWindow() != hwnd:
-        if time.monotonic() >= deadline:
-            return False
-        # 有上限的輪詢（_ACTIVATE_WAIT_S）
-        # ast-grep-ignore: no-sleep-in-router
-        time.sleep(0.02)
-    return True
+    return wait_until(lambda: u.GetForegroundWindow() == hwnd, _ACTIVATE_WAIT_S)
+
+
+def minimize(hwnd: int) -> bool:
+    """縮到最小。用非同步版：對方視窗沒有回應時不會卡住指令執行緒"""
+    _user32().ShowWindowAsync(hwnd, _SW_MINIMIZE)
+    return wait_until(lambda: bool(_user32().IsIconic(hwnd)), _ACTIVATE_WAIT_S)
 
 
 def request_close(hwnd: int) -> str:

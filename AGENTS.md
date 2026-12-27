@@ -50,7 +50,7 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 5. `validate_tool_call` 是唯一的信任邊界；LLM 編出來的名稱不能直接 `open -a`。本機工具對 LLM 保持看不到（雲端只有 `front_action`、`site_search` 兩個例外，有 `BRAVE_API_KEY` 時多 `web_answer`）。（0011、0022）〔擋：`test:tests/unit/llm/test_tools.py`〕
 6. 找檔案預設只在 Finder 顯示，危險檔一律只顯示，範圍限家目錄。（0005）〔擋：`test:tests/unit/exec/test_find.py`〕
 7. 對象順序固定：明說 → 同句剛開 → 前景 → 預設；讀不到就退回預設，不猜。（0006）〔擋：`test:tests/flow/front/test_route_context.py`〕
-8. 常用功能走 `front_action`→`native.py`；送按鍵只允許 ⌘ 組合鍵與翻頁鍵，媒體鍵只允許 play／next／previous；不任意打字、不放結束程式或刪除類。（0008、0019）〔擋：`test:tests/unit/exec/test_native.py`、`test:tests/unit/exec/test_context.py`〕
+8. 常用功能走 `front_action`→`osapi.uia`（macOS 是 `native.py`）；送按鍵 macOS 只允許 ⌘ 組合鍵與翻頁鍵，Windows 只允許 `windows/uia.py` 的白名單，送之前確認前景視窗、權限與輸入法；媒體鍵只允許 play／next／previous；不任意打字、不放結束程式或刪除類。（0008、0019、0044）〔擋：`test:tests/unit/exec/test_native.py`、`test:tests/unit/exec/test_context.py`、`test:tests/unit/windows/test_windows_uia.py`〕
 9. 雲端只用在 Slow Path：Fast Path 沒命中的句子有雲端時，前景 Chat 不帶工具回話一次，再把原句與回話交給背景 Agent（只有 Fast Path 與 Agent 能動工具）；同一句 Fast Path 用過的工具 Agent 不能再用；沒有雲端時有 Fast 候選才執行，其餘回錯誤；不能繞過任何守門，不能謊稱已執行（完成與否只由 Hook 依工具結果決定）。（0009、0022、0039、0042）〔擋：`test:tests/flow/slow/test_route_cloud.py`、`test:tests/flow/slow/test_route_slow.py`〕
 10. 金鑰只在 `cloud_client`（`AI_API_KEY`）、`search_client`（`BRAVE_API_KEY`）、`get_weather`（`CWA_API_KEY`）讀，不進 `os.environ`、log 或錯誤訊息；搜尋摘錄與結果的標題、網址不寫 log、資料庫與對話記憶。（0010、0021、0022）〔擋：`rule:secret-read-scope`、`rule:no-environ-write`〕
 11. 結果字串前綴 ✅／❌／⚠️／⏭️ 決定 status，不要把失敗寫成 ✅。送 LLM 的永遠是原句。

@@ -5,6 +5,7 @@ import urllib.parse
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
+from mac_ai import config
 from mac_ai.router.text.lexicon import LEXICON, _compact
 
 
@@ -72,15 +73,20 @@ SHORTCUT_PHRASES: Dict[str, str] = {_compact(p): e["id"] for e in SHORTCUTS.valu
 SHORTCUT_DIRECTIONS: Dict[str, str] = {_compact(p): d for e in SHORTCUTS.values() for d, ps in e.get("directions", {}).items() for p in ps}
 
 
+def on_platform(entry: dict) -> dict:
+    """這個功能在目前平台的 bindings 與 scope（支援的 App）：Windows 看詞庫的 windows 欄位"""
+    return {**entry, **entry["windows"]} if config.WINDOWS else entry
+
+
 def needs_site(entry: dict) -> bool:
-    return any("site" in b["when"] for b in entry["bindings"])
+    return any("site" in b["when"] for b in on_platform(entry)["bindings"])
 
 
 def pick_binding(entry: dict, front: Optional[FrontContext], site: Optional[str] = None) -> Optional[dict]:
     """依前景 App 選按鍵（第一個符合的）；沒有符合的回傳 None（這個功能不支援目前的 App）"""
     if front is None:
         return None
-    for b in entry["bindings"]:
+    for b in on_platform(entry)["bindings"]:
         when = b["when"]
         if "kind" in when and when["kind"] != front.kind:
             continue

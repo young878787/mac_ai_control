@@ -3,7 +3,6 @@ AUMID 與執行檔只留在這一層，路由只看標準名稱。"""
 import ctypes
 import functools
 import re
-import time
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
@@ -118,17 +117,6 @@ def open_app(name: str) -> Tuple[bool, str]:
     return launch(f"shell:AppsFolder\\{item.aumid}") if item is not None else (False, _NOT_INSTALLED)
 
 
-def _wait_until(done, seconds: float) -> bool:
-    deadline = time.monotonic() + seconds
-    while not done():
-        if time.monotonic() >= deadline:
-            return False
-        # 有上限的輪詢（_CLOSE_WAIT_S、_EXIT_WAIT_S）
-        # ast-grep-ignore: no-sleep-in-router
-        time.sleep(0.05)
-    return True
-
-
 def quit_app(name: str) -> Tuple[bool, str]:
     """請每個視窗自己關閉，不結束程序：有未存檔內容時 App 會問使用者。檔案總管的程序同時是桌面，不檢查有沒有結束"""
     _item(name)
@@ -139,10 +127,10 @@ def quit_app(name: str) -> Tuple[bool, str]:
         refused = [reason for reason in (front.request_close(w.hwnd) for w in opened) if reason]
         if refused:
             return False, refused[0]
-        if not _wait_until(lambda: not any(front.is_open(w.hwnd) for w in opened), _CLOSE_WAIT_S):
+        if not front.wait_until(lambda: not any(front.is_open(w.hwnd) for w in opened), _CLOSE_WAIT_S):
             left = sum(front.is_open(w.hwnd) for w in opened)
             return False, f"還有 {left} 個視窗開著，可能在等你決定要不要存檔"
-        if name != "Finder" and not _wait_until(lambda: not any(front.exe_path(w.pid) for w in opened), _EXIT_WAIT_S):
+        if name != "Finder" and not front.wait_until(lambda: not any(front.exe_path(w.pid) for w in opened), _EXIT_WAIT_S):
             return True, "視窗都關了，程式還在背景執行"
     except OSError as e:
         return False, str(e)[:120]

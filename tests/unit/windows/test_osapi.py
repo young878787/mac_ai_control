@@ -9,6 +9,7 @@ import pytest
 
 from mac_ai import config
 from mac_ai.router import osapi
+from mac_ai.router.text.context import FrontContext
 
 MODULES = [m.name for m in pkgutil.iter_modules(osapi.__path__)]
 
@@ -52,9 +53,9 @@ def _assert_guard_is_active(blocked):
 @pytest.mark.skipif(sys.platform != "win32", reason="ctypes.WinDLL、winreg 只有 Windows 有")
 def test_unmocked_windows_calls_are_blocked(windows, monkeypatch, _guard_real_os):
     """每個平台入口都要有一條：直接呼叫、不換假的，必須被防護擋下並記錄"""
-    from mac_ai.router.windows import apps, audio, display, files, front, power
+    from mac_ai.router.windows import apps, audio, display, files, front, power, uia
     _assert_guard_is_active(_guard_real_os)
-    for module in (apps, audio, display, files, front, power):  # 清掉快取的 DLL：先前若載入過真的，防護就攔不到
+    for module in (apps, audio, display, files, front, power, uia):  # 清掉快取的 DLL：先前若載入過真的，防護就攔不到
         for f in vars(module).values():
             if hasattr(f, "cache_clear"):
                 f.cache_clear()
@@ -65,6 +66,7 @@ def test_unmocked_windows_calls_are_blocked(windows, monkeypatch, _guard_real_os
         "read_volume": audio.read_volume, "set_volume": lambda: audio.set_volume(1, None),
         "change_brightness": lambda: display.change_brightness("up", 1), "set_dark_mode": lambda: display.set_dark_mode(True),
         "folder_path": lambda: files.folder_path("Downloads", ""), "open_folder": lambda: files.open_folder("x"),
+        "run_binding": lambda: uia.run_binding(FrontContext("X", "browser", 1, 1), {"keys": ["pagedown"]}, lambda: True)[0] == "ok",
         "sleep": power.sleep, "lock": power.lock, "start_awake": lambda: power.start_awake(1),
     }
     # read_host 還沒實作；stop_awake 沒有清醒要求時不碰系統
