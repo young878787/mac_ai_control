@@ -13,7 +13,7 @@ Windows 要有和 macOS 相同的功能，但路由、Chat、Agent 與守門不�
 1. **`router/osapi/` 是作業系統操作的唯一入口**，`router/macos/`、`router/windows/` 是同名、同參數的實作，兩者互不依賴。C2 的順序是 `intent` > `osapi` > `macos`｜`windows` > `text`。
    - 用函式內的靜態 import 選實作，不用 `importlib`：import-linter 才看得到依賴，也不會預載另一個平台的套件。
    - 依 `config.WINDOWS` 在呼叫時選，不在載入時綁定：離線測試在哪個平台跑都固定測 macOS 實作，Windows 實作另外用假的系統 API 測，兩邊都能跑兩套。
-   - 不一次搬完：每個階段只把那個階段用到的操作移進 `osapi`，過渡期間工具仍可直接 import `macos`。
+   - 不一次搬完：每個階段只把那個階段用到的操作移進 `osapi`。現在全部搬完了，工具不再直接 import `macos`。
 2. **共用的純邏輯移到 `text/context.py`**（`FrontContext`、網站、常用功能的查表與綁定判斷）；讀前景留在平台層。C4、C5 改成禁止 `osapi`、`macos`、`windows` 整個套件。
 3. **App 的標準名稱兩個平台共用**（詞庫的 `name`）。Windows 的顯示名稱、執行檔、開始功能表名稱寫在詞庫的 `windows` 欄位，AUMID 與 HWND 只留在平台層。`"windows": null`（Safari、iTerm）表示 Windows 沒有，不偷換成別的 App；`platforms` 限定只在某個平台出現的 App（Microsoft Edge 只在 Windows，不改變 macOS 的別名與 STT 提示詞）。STT 提示詞每個平台一份。
 4. **`catalog` 不碰作業系統**：掃描函式由 `pipeline` 注入。過期改在背景執行緒更新，更新期間與更新失敗都沿用上次成功的清單。Windows 掃開始功能表實測 0.4～0.8 秒，在指令執行緒上同步重掃會讓每分鐘第一句變慢。

@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from mac_ai.router.exec.exec_context import ExecContext
-from mac_ai.router.local_tools import find_tools
+from mac_ai.router.local_tools import answer_tools, find_tools
 from mac_ai.router.pipeline import process_voice_command
 from mac_ai.router.state import choices
 from mac_ai.router.windows import apps, files, front
@@ -271,6 +271,22 @@ def test_spoken_commands_use_the_windows_search(pc):
     assert process_voice_command("找履歷檔案")["steps"][0]["logs"][0].startswith("✅ 已在檔案總管中顯示：履歷.pdf") and pc.shown == [path]
     out = process_voice_command("找不存在的東西檔案")["steps"][0]["logs"][0]
     assert "家目錄，不含 AppData" in out and "Finder" not in out and "Library" not in out
+
+
+def test_federated_search_lists_windows_files_and_the_web(pc):
+    """沒說範圍的「找 X」：本機用 Windows 的搜尋，網路（測試沒有金鑰）是一筆 Google 搜尋；選到哪個就做哪個"""
+    paths = {pc.touch("Downloads", "周杰倫歌單.txt"), pc.touch("Desktop", "周杰倫照片.png")}
+    step = process_voice_command("找周杰倫")["steps"][0]
+    assert step["federated"]["local"] == 2 and pc.shown == pc.opened == []
+    assert find_tools.pick_choice(1).startswith("✅ 已在檔案總管中顯示：周杰倫") and set(pc.shown) < paths and pc.opened == []
+    process_voice_command("找周杰倫")
+    assert find_tools.pick_choice(3).startswith("✅") and len(pc.opened) == 1 and pc.opened[0].startswith("https://www.google.com/search?q=")
+
+
+def test_answer_source_opens_in_the_default_browser(pc):
+    assert answer_tools.open_source("https://news.example.com/a?b=1") == "✅ 已打開來源：news.example.com"
+    assert pc.opened == ["https://news.example.com/a?b=1"]
+    assert answer_tools.open_source("file:///C:/x.exe").startswith("❌") and len(pc.opened) == 1
 
 
 def test_shell_failure_is_reported(pc, monkeypatch):
