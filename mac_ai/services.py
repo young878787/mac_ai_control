@@ -22,17 +22,24 @@ _STOP_SIGNALS = ((signal.CTRL_BREAK_EVENT, signal.SIGTERM, signal.SIGTERM) if _W
                  else (signal.SIGINT, signal.SIGTERM, signal.SIGKILL))
 
 
+_PROBE_ATTEMPTS = 3  # 連線被重設時馬上再問：那個埠有人在聽，不是沒有服務（Windows 本機連線偶爾會這樣，實測 1,500 次 1 次）
+
+
 class ServiceError(Exception):
     """服務無法啟動或不可用"""
 
 
 def probe(url: str, timeout: float = 1.0) -> Optional[dict]:
     """GET url：連不上或狀態碼不是 200 回傳 None；200 回傳解析後的 JSON（不是 JSON 物件則回傳空 dict）"""
-    try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
-            body = resp.read()
-    except (OSError, http.client.HTTPException):
-        return None
+    for attempt in range(_PROBE_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as resp:
+                body = resp.read()
+            break
+        except (OSError, http.client.HTTPException) as e:
+            reset = isinstance(getattr(e, "reason", e), ConnectionResetError)  # urlopen 有時會包成 URLError
+            if not reset or attempt == _PROBE_ATTEMPTS - 1:
+                return None
     try:
         data = json.loads(body)
     except ValueError:

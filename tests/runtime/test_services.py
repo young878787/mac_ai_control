@@ -1,4 +1,5 @@
 """子程序服務管理：就緒檢查、啟動沿用、STT 授權判斷、SIGINT→SIGTERM→SIGKILL 收尾、指令組裝"""
+import io
 import json
 import socket
 import subprocess
@@ -6,6 +7,7 @@ import sys
 import textwrap
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -94,6 +96,27 @@ def test_probe_non_json_200_is_empty_dict(health_server):
 def test_probe_error_status_or_unreachable_is_none(health_server):
     assert probe(health_server({"x": 1}, status=503)) is None
     assert probe(f"http://127.0.0.1:{free_port()}/health") is None
+
+
+@pytest.mark.parametrize("wrap", [lambda e: e, urllib.error.URLError])
+def test_probe_asks_again_when_the_connection_is_reset(monkeypatch, wrap):
+    """Windows 本機連線偶爾被系統重設：那個埠有人在聽，不能當成沒有服務（會多起一個）；連不上則不重試"""
+    replies = [wrap(ConnectionResetError(10054, "reset")), wrap(ConnectionResetError(10054, "reset")), io.BytesIO(b'{"status": "ok"}')]
+    calls = []
+
+    def fake(url, timeout):
+        calls.append(url)
+        if isinstance(replies[0], Exception):
+            raise replies.pop(0)
+        return replies[0]
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    assert probe("http://127.0.0.1:1/health") == {"status": "ok"} and len(calls) == 3
+    calls.clear()
+    replies[:] = [wrap(ConnectionResetError(10054, "reset")) for _ in range(9)]
+    assert probe("http://127.0.0.1:1/health") is None and len(calls) == 3
+    calls.clear()
+    replies[:] = [wrap(ConnectionRefusedError(10061, "refused"))]
+    assert probe("http://127.0.0.1:1/health") is None and len(calls) == 1
 
 
 # ---------- 啟動與就緒 ----------
