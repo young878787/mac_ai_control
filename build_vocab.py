@@ -1,5 +1,6 @@
 """由 vocab/lexicon.json 產生 STT contextualStrings 詞表（每個平台一份）與 Jieba 自訂詞典。"""
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).parent
@@ -41,5 +42,6 @@ def build(lexicon_path: Path = LEXICON, out_dir: Path = LEXICON.parent) -> None:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows 導到檔案時預設不是 UTF-8
     build()
     print("已產生 vocab/stt_hints.txt、vocab/stt_hints_windows.txt、vocab/userdict.txt")

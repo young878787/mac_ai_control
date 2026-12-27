@@ -356,6 +356,14 @@ def sh(monkeypatch):
 
 
 @pytest.fixture
+def voice_vad(monkeypatch):
+    """跑整個收音迴圈的測試用真的 Silero VAD；沒有模型檔（例如 CI）時換成聽不到語音的替身，這些測試不看 VAD 的判斷"""
+    if not config.VAD_MODEL_PATH.exists():
+        silent = type("SilentVad", (), {"infer_ms": (), "feed": lambda self, pcm: [], "reset": lambda self: None})
+        monkeypatch.setattr("mac_ai.assistant.SileroVad", silent)
+
+
+@pytest.fixture
 def projects(monkeypatch, tmp_path):
     """以暫存資料夾取代真實專案清單：mac_ai_control（含別名『語音助手』）、other_proj（靠掃描）"""
     for name in ("mac_ai_control", "other_proj"):

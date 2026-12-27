@@ -13,13 +13,16 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from mac_ai.router import pipeline  # noqa: E402
 from mac_ai.router.chat import memory  # noqa: E402
 from mac_ai.router.state import sources  # noqa: E402
-from mac_ai.router.llm import cloud_client
-from mac_ai.router.web import search_client
+from mac_ai.router.llm import cloud_client  # noqa: E402
+from mac_ai.router.osapi import apps  # noqa: E402
+from mac_ai.router.web import search_client  # noqa: E402
+from support import native_guard  # noqa: E402
 
 QUESTIONS = {
     "人物": ["周杰倫是誰", "黃仁勳是誰", "蔡依林是誰", "大谷翔平是誰", "張忠謀是誰"],
@@ -44,7 +47,9 @@ def main() -> int:
         return 2
 
     opened, captured, chosen = [], [], []
-    subprocess.run = lambda cmd, **kw: (opened.append(cmd) if cmd[0] == "open" else None, subprocess.CompletedProcess(cmd, 0, "", ""))[1]  # 不真的開瀏覽器；只計 open（讀前景的 lsappinfo 不算）
+    subprocess.run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "", "")
+    native_guard.install(setattr, [], subprocesses=False)  # Windows 的操作不經子程序，另外擋
+    apps.open_url = lambda url, browser=None: (opened.append(url), (True, ""))[1]  # 不真的開瀏覽器，只記數
     real_search, real_chat = search_client.search, cloud_client.chat
 
     def search(query, timeout=None, **kw):
@@ -107,4 +112,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows 導到檔案時預設不是 UTF-8
     sys.exit(main())

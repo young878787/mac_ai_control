@@ -168,7 +168,7 @@ FIELDS = ["clip", "category", "ref_text", "expected_actions", "speech_end_s", "v
 
 def synth(out: Path) -> None:
     if shutil.which("say") is None:
-        sys.exit("需要 macOS 的 say")
+        sys.exit("合成語料只能在 macOS 產生（用系統的 say 與 afconvert）；Windows 請用別台產生好的 bench/synth，或用 record_human.py 錄真人語料")
     out.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(20261104)
     rows = []
@@ -249,6 +249,7 @@ def human(out: Path) -> None:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows 導到檔案時預設不是 UTF-8
     kind = sys.argv[1] if len(sys.argv) > 1 else ""
     if kind == "synth":
         synth(ROOT / "bench" / "synth")

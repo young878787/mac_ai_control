@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""端點偵測 bench：把音檔照真實時間節奏推給真的 macos-stt（ws://127.0.0.1:8765），量延遲與正確率。只比對指令、不執行任何動作。
+"""端點偵測 bench：把音檔照真實時間節奏推給真的辨識伺服器（config.STT_WS_URL；macos-stt 或 X-ASR），量延遲與正確率。只比對指令、不執行任何動作。
 
   python scripts/stt_bench.py run --corpus bench/synth --mode server --label base
   python scripts/stt_bench.py run --corpus bench/synth --mode client --label new --ep partial_stable_s=0.25
@@ -42,8 +42,9 @@ from mac_ai.stt.client import SttClient  # noqa: E402
 from mac_ai.stt.endpoint import EndpointDetector  # noqa: E402
 from mac_ai.stt.smart_turn import SmartTurn, TurnProbe  # noqa: E402
 from mac_ai.stt.vad import SileroVad  # noqa: E402
+from ui.desktop_os import cpu_seconds, listening_pid  # noqa: E402
 
-SERVER_LOG = "/tmp/macstt_server.log"
+SERVER_LOG = config.SERVICE_LOG_DIR / "stt.log" if config.WINDOWS else "/tmp/macstt_server.log"
 PID_FILE = config.STT_PID_FILE
 SETTLE_S = 1.0  # 音檔（含尾端 3 s 靜音）放完後再多等這麼久，才看得出有沒有被拆成兩句
 TRAILING_PUNCT = re.compile(r"[\W_]+")
@@ -84,32 +85,24 @@ class WavSource:
 
 # ---------------------------------------------------------------- 系統取樣
 
-def _cpu_seconds(pid: int) -> Optional[float]:
-    out = subprocess.run(["ps", "-o", "cputime=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-    if not out:
-        return None
-    total = 0.0
-    for part in out.split(":"):
-        total = total * 60 + float(part)
-    return total
-
-
 def _backend_pid() -> Optional[int]:
+    if config.WINDOWS:  # X-ASR 不寫 PID 檔
+        return listening_pid(config.STT_PORT)
     try:
-        return int(Path(PID_FILE).read_text().strip())
+        return int(Path(PID_FILE).read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return None
 
 
 def _server_flush_counts() -> Counter:
     try:
-        lines = Path(SERVER_LOG).read_text(errors="ignore").splitlines()
+        lines = Path(SERVER_LOG).read_text(encoding="utf-8", errors="ignore").splitlines()
     except OSError:
         return Counter()
     return Counter(m.group(1) for ln in lines if (m := re.match(r"\[flush\] reason=(\w+)", ln)))
 
 
-def _wait_sessions_idle(url: str = "http://127.0.0.1:8765/health", timeout: float = 5.0) -> None:
+def _wait_sessions_idle(url: str = f"{config.STT_URL}/health", timeout: float = 5.0) -> None:
     import urllib.request
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -253,7 +246,7 @@ def cmd_run(args) -> None:
     started_at = datetime.now().astimezone().isoformat(timespec="seconds")
     backend = _backend_pid()
     flush_before = _server_flush_counts()
-    cpu0 = (time.monotonic(), time.process_time(), _cpu_seconds(backend) if backend else None)
+    cpu0 = (time.monotonic(), time.process_time(), cpu_seconds(backend) if backend else None)
     with out.open("w", encoding="utf-8") as f:
         for i, row in enumerate(rows, 1):
             _wait_sessions_idle()
@@ -263,7 +256,7 @@ def cmd_run(args) -> None:
             last = result["finals"][-1]["text"] if result["finals"] else ""
             print(f"[{i}/{len(rows)}] {row['clip']} finals={len(result['finals'])} 「{last}」", flush=True)
         wall = time.monotonic() - cpu0[0]
-        cpu1 = _cpu_seconds(backend) if backend else None
+        cpu1 = cpu_seconds(backend) if backend else None
         flush_after = _server_flush_counts()
         meta = {
             "type": "meta", "mode": args.mode, "corpus": str(corpus), "args": vars(args), "wall_s": wall,
@@ -510,4 +503,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows 導到檔案時預設不是 UTF-8
     main()

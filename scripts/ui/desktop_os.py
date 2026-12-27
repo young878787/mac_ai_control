@@ -1,7 +1,7 @@
-"""桌面驗收腳本要向作業系統問的事：前景 App、桌面角色全部程序的記憶體與 CPU 時間。只讀，不改任何狀態。"""
+"""量測與驗收腳本要向作業系統問的事：前景 App、程序的記憶體與 CPU 時間、哪個程序在聽某個埠。只讀，不改任何狀態。"""
 import re
 import subprocess
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from mac_ai import config
 
@@ -23,6 +23,23 @@ def _parse_cputime(text: str) -> float:
     for p in text.split(":"):
         seconds = seconds * 60 + float(p)
     return seconds
+
+
+def cpu_seconds(pid: int) -> Optional[float]:
+    """程序到現在用掉的 CPU 秒數；程序不在了回傳 None"""
+    if config.WINDOWS:
+        return next((cpu for p, _rss, cpu in _windows_processes("") if p == pid), None)
+    out = subprocess.run(["ps", "-o", "cputime=", "-p", str(pid)], capture_output=True, text=True, timeout=10).stdout.strip()
+    return _parse_cputime(out) if out else None
+
+
+def listening_pid(port: int) -> Optional[int]:
+    """Windows：在 127.0.0.1:port 等連線的程序。用對方位址 0.0.0.0:0 認，不看狀態欄的文字（會隨系統語言變）"""
+    out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, errors="replace", timeout=10).stdout
+    for cols in map(str.split, out.splitlines()):
+        if cols[1:3] == [f"127.0.0.1:{port}", "0.0.0.0:0"]:
+            return int(cols[-1])
+    return None
 
 
 def electron_processes() -> List[Tuple[int, int, float]]:

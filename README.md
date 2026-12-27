@@ -1,6 +1,6 @@
 # mac_ai_control
 
-在 Mac 上用語音控制電腦的語音助手。直接說出指令，就能開啟或關閉 App 等操作（預設常啟動，不需喚醒詞）。語音辨識與常用指令都在本機執行；聊天、知識問答、看畫面與規則沒收錄的說法交給雲端模型（`.env` 填金鑰才啟用；沒填就只有常用指令能用，見下方「雲端模型」）。
+在 Mac 與 Windows 上用語音控制電腦的語音助手。直接說出指令，就能開啟或關閉 App 等操作（預設常啟動，不需喚醒詞）。語音辨識與常用指令都在本機執行；聊天、知識問答、看畫面與規則沒收錄的說法交給雲端模型（`.env` 填金鑰才啟用；沒填就只有常用指令能用，見下方「雲端模型」）。
 
 - 範例：「打開小算盤」「關掉 Safari」
 - 喚醒詞（終端機模式預設關閉）：**露西婭**（別名：露醬、露西亞）。要啟用，把 `mac_ai/config.py` 的 `WAKE_WORD_ENABLED` 改成 `True`，之後須說「露西婭 打開小算盤」才會執行（喚醒詞前可以加一個招呼詞，如「嘿露西亞」，詞表在 `vocab/lexicon.json` 的 `wake_words.greetings`）。喚醒後進入 60 秒的**會話**（`WAKE_SESSION_S`）：期間每一句都不用再說喚醒詞，每說一句重新計時；逾時後要再喊一次
@@ -82,31 +82,72 @@ python main.py --stt-engine xasr         # macOS 上手動選用；Windows 不�
 python -m mac_ai.stt.xasr_server         # 只起辨識伺服器（127.0.0.1:8765，Windows 是 8767），例如跑 scripts/stt_bench.py
 ```
 
-**Windows 的狀態**：見下面「Windows（初期支援）」。
+**Windows 的狀態與安裝**：見下面「Windows」。
 
-## Windows（初期支援）
+## Windows
 
-**目前能做的只有啟動**：X-ASR 與收音會起來，Ctrl+C 會收掉子程序。**操作電腦的功能還不能用**（開關 App、音量、找檔案、前景視窗、點歌、看畫面仍是 macOS 指令，會回 ❌）。桌面角色沒有在 Windows 測過。
+支援 Windows 10 22H2（x64）；Windows 11 依文件相容，還沒有實機測過。功能與 macOS 相同，路由、雲端與守門也是同一份，只有操作電腦的部分分開實作。
 
-和 macOS 的差別：語音辨識用 X-ASR（預設），埠號是 8767。
+**目前的驗證範圍**：離線測試，加上不影響電腦的模擬環境。真的麥克風與真人語音、實際開關 App／音量／播放、桌面角色的模型畫面都還沒有在 Windows 實機驗收。
 
-安裝（PowerShell，在專案根目錄）：
+和 macOS 不同的地方：
+
+| 項目 | Windows |
+|---|---|
+| 語音辨識 | X-ASR（預設），埠號 8767 |
+| 瀏覽器 | Edge、Chrome；沒有 Safari、iTerm，不會換成別的 App |
+| 分頁、常用功能 | 只操作最前面的視窗，用固定的一組快捷鍵；最前面的程式是以系統管理員身分執行時不能操作（[0044](docs/decisions/0044-windows-front-action.md)） |
+| 點歌 | 每次開新分頁，會先暫停正在播的音樂（[0045](docs/decisions/0045-windows-browser-and-music.md)） |
+| 找檔案 | Windows Search 加直接掃描，在檔案總管顯示；說「打開」只開文件、圖片等已知類型（[0046](docs/decisions/0046-windows-file-search.md)） |
+| 看畫面 | 沒說範圍時只截最前面的視窗；截不到就說明原因，不改截整個螢幕（[0047](docs/decisions/0047-windows-prompts-and-capture.md)） |
+| 桌面角色快捷鍵 | `Ctrl+Alt+Space`（[0048](docs/decisions/0048-windows-desktop-windows.md)） |
+
+**安裝**（PowerShell，在專案根目錄；需要 [uv](https://docs.astral.sh/uv/)）：
 
 ```powershell
 uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe sounddevice websockets onnxruntime numpy alembic tokenizers pytest sherpa-onnx==2.0.2
-copy .env.example .env            # Fast Path 以外的句子需要填 AI_API_KEY
+uv pip install --python .venv\Scripts\python.exe sounddevice websockets onnxruntime numpy alembic tokenizers pytest sherpa-onnx==2.0.2 comtypes "Pillow>=11.2.1" winrt-runtime winrt-Windows.Foundation winrt-Windows.Foundation.Collections winrt-Windows.Media.Control winrt-Windows.Storage.Streams
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }   # Fast Path 以外的句子需要填 AI_API_KEY
 ```
 
-模型放 `AI_models/`：X-ASR 見上面「備用辨識引擎」、Silero VAD 見「4-1」。
+**模型**（約 170 MB；PowerShell 的 `curl` 是別的指令，要寫 `curl.exe`）：
 
-啟動：`.venv\Scripts\python.exe main.py`
+```powershell
+$dir = "AI_models\x-asr-zh-tw-native-itn"
+New-Item -ItemType Directory -Force $dir | Out-Null
+$base = "https://huggingface.co/Luigi/x-asr-zh-tw-native-itn/resolve/3d5bad21ccf54b37eef1fddccad48ca82001ddd9/deployment/onnx-int8-480ms"
+foreach ($f in "encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens_traditional.txt") { curl.exe -L -o "$dir\$f" "$base/$f" }
+curl.exe -L -o AI_models\silero_vad.onnx https://raw.githubusercontent.com/snakers4/silero-vad/v5.1.2/src/silero_vad/data/silero_vad.onnx
+Get-FileHash -Algorithm SHA256 $dir\*, AI_models\silero_vad.onnx | Format-List Hash, Path   # 對照「備用辨識引擎」與「4-1」列的值
+```
 
-拼音矯正與簡轉繁用 Windows 內建的 `icu.dll`（Windows 10 1903 起）。已知限制：語音辨識的實際準確度沒有用真人語音驗收過。
+**桌面角色**（選用，Node.js 24）：
+
+```powershell
+Set-Location desktop
+npm ci
+if (-not (Test-Path node_modules\electron\dist\electron.exe)) { node node_modules\electron\install.js }
+Set-Location ..
+```
+
+Live2D Cubism Core 與模型要自己準備，見下面「桌面角色」的「安裝」。
+
+**執行**：
+
+```powershell
+.venv\Scripts\python.exe main.py                    # 開始收音（Ctrl+C 結束）
+.venv\Scripts\python.exe main.py --text 打開小算盤    # 直接送一句文字
+.venv\Scripts\python.exe main.py --ui               # 加上桌面角色
+```
+
+- 收不到聲音時，到「設定 → 隱私權 → 麥克風」允許傳統型應用程式使用麥克風。
+- 其他章節的 `python …` 指令，在 Windows 改成 `.venv\Scripts\python.exe …`。
+- `scripts/make_bench_corpus.py synth` 只能在 macOS 產生語料；Windows 可以用別台產生好的 `bench/synth/`，或用 `record_human.py` 錄。
+- 跑 `stt_bench.py` 前先開辨識伺服器：`.venv\Scripts\python.exe -m mac_ai.stt.xasr_server`。
 
 ## 環境需求
 
-- macOS（Apple Silicon）
+- macOS（Apple Silicon）；Windows 10 的安裝與差別見上面「Windows」，以下步驟是 macOS 的
 - Python 3.12（開發時使用的版本）
 - [uv](https://docs.astral.sh/uv/)（建議，用於建立 `macos-stt` 的虛擬環境）
 
@@ -416,7 +457,7 @@ cd desktop && node --test   # 桌面角色
 
 ### 靜態檢查與 CI
 
-靜態檢查（Ruff、ast-grep 專案規則、import-linter 依賴契約、程式檔行數上限、ESLint）的指令見 [testing.md](docs/guides/testing.md)「指令與基線」（`uvx` 需要 [uv](https://docs.astral.sh/uv/)）。GitHub Actions（`.github/workflows/lint.yml`）在 push 與 PR 時跑這些檢查，加上 `npm run typecheck` 與 `node --test`。**CI 不跑 pytest**（依賴 macOS 與專案環境），所以 CI 綠燈不代表 pytest 通過。分工與理由見 [0025](docs/decisions/0025-static-checks.md)、[0026](docs/decisions/0026-import-linter.md)、[0028](docs/decisions/0028-file-line-limit.md)。
+靜態檢查（Ruff、ast-grep 專案規則、import-linter 依賴契約、程式檔行數上限、ESLint）的指令見 [testing.md](docs/guides/testing.md)「指令與基線」（`uvx` 需要 [uv](https://docs.astral.sh/uv/)）。GitHub Actions（`.github/workflows/lint.yml`）在 push 與 PR 時跑這些檢查，加上 `npm run typecheck` 與 `node --test`。CI 另外在 Windows 與 macOS 跑離線的 `pytest`；CI 沒有模型檔、金鑰與麥克風，相關項目會略過，所以綠燈不代表實機可用。分工與理由見 [0025](docs/decisions/0025-static-checks.md)、[0049](docs/decisions/0049-ci-offline-pytest.md)、[0026](docs/decisions/0026-import-linter.md)、[0028](docs/decisions/0028-file-line-limit.md)。
 
 ## 專案結構
 

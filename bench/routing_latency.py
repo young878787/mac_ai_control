@@ -34,7 +34,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=100, help="每句重複次數（取中位數）")
     args = ap.parse_args()
-    sentences = [s for g in json.loads(CORPUS.read_text())["groups"].values() for s in g]
+    sentences = [s for g in json.loads(CORPUS.read_text(encoding="utf-8"))["groups"].values() for s in g]
     catalog.use_scanner(apps.scan_installed)
     catalog.DEFAULT.installed()  # 已安裝 App 清單第一次用到才掃描（會跑 mdfind）：放在計時之前
     m = FastPathMatcher()
@@ -58,4 +58,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows 導到檔案時預設不是 UTF-8
     sys.exit(main())

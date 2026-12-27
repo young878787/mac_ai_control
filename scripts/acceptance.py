@@ -186,7 +186,7 @@ def git_rev() -> str:
 # ---------- run ----------
 def run_suite(name: str, work: Path) -> dict:
     xml = work / f"{name}.xml"
-    env = dict(os.environ)
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     metrics = work / "app_metrics.jsonl"
     cloud_rows = work / "cloud_metrics.jsonl"
     if name == "app":
@@ -196,7 +196,7 @@ def run_suite(name: str, work: Path) -> dict:
     cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={xml}", *SUITES[name]]
     print(f"▶ {name}：{' '.join(cmd[3:])}")
     t = time.perf_counter()
-    p = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
+    p = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, encoding="utf-8", errors="replace")
     elapsed = time.perf_counter() - t
     print("   " + (p.stdout.strip().splitlines() or ["（沒有輸出）"])[-1])
     if not xml.exists():
@@ -361,4 +361,5 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows 導到檔案時預設不是 UTF-8
     sys.exit(main())

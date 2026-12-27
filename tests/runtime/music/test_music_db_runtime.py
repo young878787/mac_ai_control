@@ -70,7 +70,7 @@ def test_d6_fake_play_media_does_not_load_alembic(tmp_path):
         "out = la.play_media('晴天')\n"
         "n = prefs_db.MUSIC_DB.conn().execute(\"SELECT COUNT(*) FROM events WHERE kind='play'\").fetchone()[0]\n"
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in ('alembic', 'sqlalchemy'))\n"
-        "print(json.dumps({'out': out, 'events': n, 'bad': bad, 'touched': touched}, ensure_ascii=False))\n"
+        "print(json.dumps({'out': out, 'events': n, 'bad': bad, 'touched': touched}))\n"
     )
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr

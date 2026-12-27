@@ -34,7 +34,7 @@ TEXT_DRAIN_S = 120.0  # --text 一次性模式等背景任務做完的上限；�
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Mac 語音助手：說喚醒詞加上指令即可控制電腦")
+    p = argparse.ArgumentParser(description="語音助手：說喚醒詞加上指令即可控制電腦")
     p.add_argument("--text", nargs="+", metavar="文字",
                    help="直接送入文字指令後結束（不啟動任何服務、不檢查喚醒詞）")
     p.add_argument("--no-stt", action="store_true", help="不啟動 STT、不收音（只看設定與雲端狀態）")

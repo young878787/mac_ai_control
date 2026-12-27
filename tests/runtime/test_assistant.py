@@ -168,7 +168,7 @@ def test_worker_survives_a_failing_command(commands, capsys):
 
 
 # ---------- 端到端：假麥克風 → 假 STT server → 閘門 → 執行 ----------
-def test_voice_loop_end_to_end():
+def test_voice_loop_end_to_end(voice_vad):
     server = FakeSttServer(events=[
         {"type": "utterance", "text": "今天天氣很好"},  # 沒喚醒（會話尚未開始）
         {"type": "utterance", "text": "露醬，打開小算盤"},
@@ -190,7 +190,7 @@ def test_voice_loop_end_to_end():
     assert not t.is_alive()
 
 
-def test_reconnect_does_not_run_the_last_command_again():
+def test_reconnect_does_not_run_the_last_command_again(voice_vad):
     """定稿送到之後連線就斷：重連後繼續聽，上一句不會再執行一次"""
     class DropsAfterFinal(FakeSttServer):
         def _handler(self, ws):
@@ -332,7 +332,7 @@ def test_voice_loop_default_mode_does_not_load_vad_or_send_flush(monkeypatch):
 
 
 # ---------- 取代人工驗收 U2：語音流程（假 STT server → 閘門 → 佇列 → 執行）也用前景視窗 ----------
-def test_u2_voice_loop_uses_front_window(sh, front):
+def test_u2_voice_loop_uses_front_window(sh, front, voice_vad):
     import threading
 
     from support.stt import FakeAudio, FakeSttServer, wait_until

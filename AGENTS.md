@@ -4,7 +4,7 @@
 
 ## 專案與北極星
 
-Apple Silicon Mac 上的語音助手：麥克風 → macos-stt（Windows 改用備用引擎 X-ASR）→ 路由 → 執行 macOS 動作。Fast Path 在本機，沒命中的句子交給雲端（前景 Chat 回話＋背景 Agent 動手），沒有本機 LLM（0042）；雲端是選用的，`.env` 沒有金鑰時只剩 Fast Path，其他句子回固定句，不送任何網路請求。
+Apple Silicon Mac 與 Windows 10 上的語音助手：麥克風 → macos-stt（Windows 改用備用引擎 X-ASR）→ 路由 → 執行 macOS 動作。Fast Path 在本機，沒命中的句子交給雲端（前景 Chat 回話＋背景 Agent 動手），沒有本機 LLM（0042）；雲端是選用的，`.env` 沒有金鑰時只剩 Fast Path，其他句子回固定句，不送任何網路請求。
 **兩個目標：快、準。** 任何改動都要先問：會不會讓常見指令變慢？會不會讓誤觸發變多？衝突時準確優先（誤開、誤關、誤執行的成本遠高於多等 1 秒），但不能讓 Fast Path 退化成要等雲端。
 
 ## 文件地圖
@@ -75,7 +75,7 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 - 繁體中文（臺灣用語），先給結論。簡單任務直接做；多檔案、架構、資料流、行為變更、效能、安全性的任務先提計畫，等確認再做。不主動新增 .md 文件（報告、筆記、計畫書），使用者要求才建。
 - 只改需求必要的部分，不順手重構，不新增 dependency；產品行為與驗收標準由使用者決定，偏離時立即停下提出。
 - 新增行為要新增測試；修 bug 先寫能重現的測試；已知問題用 `xfail(strict=True)` 並寫日期。
-- commit 前 `ruff check`、`ast-grep scan`、`lint-imports`、`check_file_lines.py`、`npm run lint` 必須 0 違規。不得為了過關放寬 `ruff.toml`／`eslint.config.js`／`rules/`／`.importlinter`（含新增 `ignore_imports`）或自訂規則；確定是誤報或確有必要的例外才加 `noqa`／`eslint-disable`／`ast-grep-ignore`，並寫原因（ast-grep 的壓制要在上一行，原因寫在相鄰的註解）。CI 只跑 lint、typecheck、`node --test`，不跑 pytest，CI 綠燈不代表 pytest 通過。
+- commit 前 `ruff check`、`ast-grep scan`、`lint-imports`、`check_file_lines.py`、`npm run lint` 必須 0 違規。不得為了過關放寬 `ruff.toml`／`eslint.config.js`／`rules/`／`.importlinter`（含新增 `ignore_imports`）或自訂規則；確定是誤報或確有必要的例外才加 `noqa`／`eslint-disable`／`ast-grep-ignore`，並寫原因（ast-grep 的壓制要在上一行，原因寫在相鄰的註解）。CI 跑 lint、typecheck、`node --test` 與 Windows、macOS 的離線 pytest（沒有模型檔，不含 live／cloud／app），綠燈不代表實機可用。（0049）
 - 不 commit、push、開 PR，除非使用者要求；commit 用 `feat:`／`fix:`／`docs:` 一行摘要，不加任何 AI 署名。
 - 回報分開寫「已實際執行確認」與「尚未驗證」。STT 語音實機沒有自動測試，不要聲稱已驗證。
 - 改到流程（函式、順序、退回鏈、守門）的 commit 要同時更新 `docs/flows/`，照 `docs/flows/README.md` 的規範；`tests/unit/repo/test_docs_flows.py` 檢查圖的寫法、文件裡的 `模組.名稱`、例外表與 `.importlinter` 一致。（0027）

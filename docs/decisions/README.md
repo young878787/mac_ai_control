@@ -32,7 +32,7 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0022](0022-web-answer.md) | 長尾問題直接回答：Brave 搜尋＋雲端依摘錄回答，失敗退回開網頁 | 採用 | 回答 | 0023、0024 | `test:tests/flow/answer/test_route_web_answer.py`、`rule:secret-read-scope` |
 | [0023](0023-query-routing.md) | 「查」的統一路由：一個分類點、會變的事實一律查證、沒說範圍時聯合搜尋 | 採用 | 路由 | — | `test:tests/unit/intent/test_query_intent.py`、`test:tests/unit/intent/test_routing_snapshot.py` |
 | [0024](0024-home-city-and-answer-timeout.md) | 居住地常駐資料、天氣冷啟動接續、依摘錄回答逾時不熔斷 | 採用 | 回答 | 0037 | `test:tests/unit/state/test_profile_store.py`、`test:tests/unit/state/test_weather_followup.py` |
-| [0025](0025-static-checks.md) | 靜態檢查分工：Ruff、ESLint 自訂規則、ast-grep 專案規則 | 採用 | 工具鏈 | — | `test:rule-tests`、`rule:subprocess-needs-timeout`、`rule:no-sleep-in-router`、`eslint:bus-loopback-only`、`eslint:secure-web-preferences`、`eslint:ipc-channel-literal` |
+| [0025](0025-static-checks.md) | 靜態檢查分工：Ruff、ESLint 自訂規則、ast-grep 專案規則 | 採用 | 工具鏈 | 0049 | `test:rule-tests`、`rule:subprocess-needs-timeout`、`rule:no-sleep-in-router`、`eslint:bus-loopback-only`、`eslint:secure-web-preferences`、`eslint:ipc-channel-literal` |
 | [0026](0026-import-linter.md) | import-linter：Python 模組依賴契約 | 採用 | 工具鏈 | 0041、0043 | `contract:C1`、`contract:C2`、`contract:C3a`、`contract:C3b`、`contract:C4`、`contract:C5` |
 | [0027](0027-flow-docs.md) | flows 文件規範：流程檔與結構檔、Mermaid 寫法、自動檢查 | 採用 | 文件 | — | `test:tests/unit/repo/test_docs_flows.py` |
 | [0028](0028-file-line-limit.md) | 程式檔行數上限 800 | 採用 | 工具鏈 | 0041 | `script:scripts/check_file_lines.py` |
@@ -55,3 +55,4 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0046](0046-windows-file-search.md) | Windows 的檔案搜尋與開檔：索引加直接掃描，只開白名單類型 | 採用 | 找檔案 | — | `test:tests/unit/windows/test_windows_find.py` |
 | [0047](0047-windows-prompts-and-capture.md) | 提示詞每個平台一份；Windows 截圖失敗不改傳整個桌面 | 採用 | 路由 | — | `rule:prompt-prefix-immutable`、`test:tests/unit/llm/test_windows_prompts.py`、`test:tests/unit/windows/test_windows_capture.py`、`test:tests/flow/slow/test_route_windows.py` |
 | [0048](0048-windows-desktop-windows.md) | Windows 的桌面角色：工具視窗、不搶 Alt+Space，移動時固定大小 | 採用 | 桌面 | — | `test:desktop/test/app/platform.test.js` |
+| [0049](0049-ci-offline-pytest.md) | CI 在 Windows 與 macOS 跑離線 pytest | 採用 | 工具鏈 | — | — |

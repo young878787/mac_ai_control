@@ -142,6 +142,7 @@ _PATH_PREFIXES = ("tests/", "mac_ai/", "scripts/", "docs/", "desktop/", "rules/"
 _ALIASES = {"router/": "mac_ai/router/", "stt/": "mac_ai/stt/"}  # testing.md 對照表的簡寫
 _UNTRACKED = ("AI_models/", "Rushia_hd/", "desktop/vendor/", "desktop/node_modules/", "logs/", "data/",
               "bench/synth/", "macos-stt/")
+_MAY_BE_EMPTY = "docs/plans/active/"  # 沒有進行中的計畫時，git 不會保留這個空資料夾
 _PLACEHOLDER = re.compile(r"[<>*{}]|NNNN|YYYY")
 _LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 
@@ -161,7 +162,7 @@ def check_paths(text: str, base: Path) -> list[str]:
     errors = []
     for span in re.findall(r"`([^`\n]+)`", text):
         for word in span.split():
-            if (path := _repo_path(word)) and not (ROOT / path).exists():
+            if (path := _repo_path(word)) and path != _MAY_BE_EMPTY and not (ROOT / path).exists():
                 errors.append(f"路徑不存在：{path}")
     for target in _LINK_RE.findall(text):
         if target.startswith(("http://", "https://", "#", "mailto:")):
