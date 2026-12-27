@@ -56,7 +56,8 @@ def report(icon: str, error: ServiceError, note: str = "") -> None:
 
 
 def wait_forever() -> None:
-    threading.Event().wait()
+    while not threading.Event().wait(1.0):  # Windows 上沒有逾時的 wait 收不到 Ctrl+C
+        pass
 
 
 def watch_ui(ui, stop: threading.Event) -> None:
@@ -200,6 +201,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             task_runner.stop()
         return 0
     previous = signal.signal(signal.SIGTERM, signal.default_int_handler)  # kill 也走 KeyboardInterrupt 的收尾流程
+    if hasattr(signal, "SIGBREAK"):  # Windows 的 Ctrl+Break 也走同一套收尾
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
     try:
         return run(args)
     except KeyboardInterrupt:  # Ctrl+C：服務已在 run() 的 finally 收掉
@@ -209,4 +212,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":  # 輸出導到檔案或管線時 Windows 預設 cp950，印 emoji 會直接出錯
+        for stream in (sys.stdout, sys.stderr):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

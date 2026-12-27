@@ -16,6 +16,12 @@ from mac_ai.stt.latency_log import RUN_ID
 from mac_ai.stt.xasr_server import MODEL_FILES as XASR_MODEL_FILES
 
 
+_WINDOWS = sys.platform == "win32"
+# 結束服務時依序送出的訊號。Windows 沒有行程群組訊號與 SIGKILL：先送 CTRL_BREAK 讓子程序自己收，收不掉就 TerminateProcess（SIGTERM）
+_STOP_SIGNALS = ((signal.CTRL_BREAK_EVENT, signal.SIGTERM, signal.SIGTERM) if _WINDOWS
+                 else (signal.SIGINT, signal.SIGTERM, signal.SIGKILL))
+
+
 class ServiceError(Exception):
     """服務無法啟動或不可用"""
 
@@ -59,6 +65,7 @@ class Service:
                 self.proc = subprocess.Popen(
                     self.cmd, cwd=self.cwd, env=self.env, stdin=subprocess.DEVNULL,
                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if _WINDOWS else 0,  # Windows 版的 start_new_session
                 )
             except OSError as e:
                 raise ServiceError(f"{self.name} 無法啟動：{e}") from e
@@ -82,8 +89,11 @@ class Service:
 
     def send_signal(self, sig: int) -> None:
         try:
-            os.killpg(self.proc.pid, sig)
-        except (ProcessLookupError, PermissionError):
+            if _WINDOWS:
+                self.proc.send_signal(sig)
+            else:
+                os.killpg(self.proc.pid, sig)
+        except OSError:  # 程序已經不在、沒有權限；Windows 沒有主控台時送不了 CTRL_BREAK（下一輪直接結束程序）
             pass
 
     def _log_tail(self, lines: int = 10) -> str:
@@ -96,7 +106,7 @@ class Service:
 def stop_all(services: List[Service], sigint_grace: float = config.STOP_SIGINT_GRACE_S,
              sigterm_grace: float = config.STOP_SIGTERM_GRACE_S) -> None:
     """結束我們啟動的服務：SIGINT → 逾時 SIGTERM → 逾時 SIGKILL（各服務同時送、同時等）；沿用的服務不動"""
-    for sig, grace in ((signal.SIGINT, sigint_grace), (signal.SIGTERM, sigterm_grace), (signal.SIGKILL, 1.0)):
+    for sig, grace in zip(_STOP_SIGNALS, (sigint_grace, sigterm_grace, 1.0)):
         alive = [s for s in services if s.alive()]
         if not alive:
             break
@@ -177,6 +187,7 @@ def xasr_stt_service() -> Service:
         cwd=config.ROOT,
         log_path=config.SERVICE_LOG_DIR / "stt.log",
         ready=_xasr_ready,
+        env={**os.environ, "PYTHONUTF8": "1"} if _WINDOWS else None,  # 輸出導到 log 檔時 Windows 預設 cp950
     )
 
 

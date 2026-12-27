@@ -58,6 +58,7 @@ def env(monkeypatch):
 
     monkeypatch.setattr(build_vocab, "build", lambda *a, **k: log.append("build_vocab"))
     monkeypatch.setattr(main, "stt_service", stt_service)
+    monkeypatch.setattr(main, "xasr_stt_service", stt_service)  # Windows 的預設引擎是 xasr
     monkeypatch.setattr(main, "stop_all", lambda services: log.append(("stop_all", [s.name for s in services])))
     monkeypatch.setattr(main, "MicSource", lambda device=None: FakeMic(log, device, **cfg["mic"]))
     monkeypatch.setattr(main, "run_voice_loop", lambda mic, execute, stop, **kw: log.append(("voice_loop", execute, kw["hints"])))
@@ -293,6 +294,7 @@ def test_no_stt_ignores_the_engine_check(engines, monkeypatch):
 def test_xasr_model_missing_exits_with_download_hint_and_cleans_up(env, monkeypatch, tmp_path, capsys):
     log, _ = env
     monkeypatch.setattr(config, "XASR_MODEL_DIR", tmp_path / "nothing")
+    monkeypatch.setattr(main, "xasr_stt_service", services.xasr_stt_service)
     assert main.main(["--stt-engine", "xasr"]) == 1
     out = capsys.readouterr().out
     assert "找不到 X-ASR 模型檔" in out and "README" in out

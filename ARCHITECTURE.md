@@ -20,7 +20,7 @@ Apple Silicon Mac 上的語音助手：麥克風 → 系統語音辨識（macos-
 ## 行程
 
 ```
-main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS :8765）
+main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS :8765；Windows 是 X-ASR、:8767）
          │    或 xasr_server（mac_ai.stt.xasr_server，sherpa-onnx，同一個埠、同一套協定；兩者擇一，[0020](docs/decisions/0020-stt-engine-xasr.md)）
          ├─ ui_bus（127.0.0.1:8766，token）── Electron 桌面角色（desktop/）
          └─ 收音迴圈（STT 執行緒）→ 指令佇列 → command_worker（單執行緒依序）

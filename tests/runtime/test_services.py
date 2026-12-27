@@ -8,6 +8,7 @@ import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -222,12 +223,16 @@ def test_after_stop_runs_for_started_services(tmp_path, started):
 
 
 # ---------- STT 後端清理 ----------
+macos_only = pytest.mark.skipif(sys.platform == "win32", reason="只清理 macos-stt 的 .app 後端（用 ps 確認身分）")
+
+
 def spawn_sleeper(started, marker):
     p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", marker])
     started.append(p)
     return p
 
 
+@macos_only
 def test_kill_stt_backend_kills_macstt_process(tmp_path, started):
     victim = spawn_sleeper(started, "/x/MacSTT.app/Contents/MacOS/macstt")
     pid_file = tmp_path / "pid"
@@ -236,6 +241,7 @@ def test_kill_stt_backend_kills_macstt_process(tmp_path, started):
     assert victim.wait(timeout=5) is not None
 
 
+@macos_only
 def test_kill_stt_backend_leaves_unrelated_process_alone(tmp_path, started):
     bystander = spawn_sleeper(started, "unrelated")
     pid_file = tmp_path / "pid"
@@ -244,6 +250,7 @@ def test_kill_stt_backend_leaves_unrelated_process_alone(tmp_path, started):
     assert bystander.poll() is None
 
 
+@macos_only
 def test_kill_stt_backend_ps_timeout_kills_nothing(tmp_path, started, monkeypatch):
     """2026-11-26：ps 逾時就確認不了是不是 MacSTT，不送訊號"""
     victim = spawn_sleeper(started, "/x/MacSTT.app/Contents/MacOS/macstt")
@@ -259,6 +266,7 @@ def test_kill_stt_backend_ps_timeout_kills_nothing(tmp_path, started, monkeypatc
     assert victim.poll() is None
 
 
+@macos_only
 @pytest.mark.parametrize("content", [None, "", "not-a-pid", "99999999"])
 def test_kill_stt_backend_ignores_missing_or_bad_pid_file(tmp_path, content):
     pid_file = tmp_path / "pid"
@@ -274,7 +282,7 @@ def test_stt_service_command_uses_its_own_venv_and_vocab(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "STT_PYTHON", fake_python)
     svc = services.stt_service()
     assert svc.cmd[0] == str(fake_python)
-    assert svc.cmd[1].endswith("macos-stt/start.py") and svc.cmd[2] == "serve"
+    assert Path(svc.cmd[1]) == config.STT_DIR / "start.py" and svc.cmd[2] == "serve"
     assert svc.cmd[svc.cmd.index("--vocab") + 1] == str(config.STT_HINTS_PATH)
     assert svc.cmd[svc.cmd.index("--port") + 1] == str(config.STT_PORT)
     assert svc.after_stop is services.kill_stt_backend

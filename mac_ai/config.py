@@ -148,7 +148,7 @@ SOURCE_FOLLOWUP_TTL_S = 60.0  # 回答後「要打開來源嗎？」說「好」
 # macos-stt 是獨立子專案（自己的 venv），語音辨識授權必須在它的 .app bundle 內取得，所以用 start.py serve 啟動
 STT_DIR = ROOT / "macos-stt"
 STT_PYTHON = STT_DIR / ".venv" / "bin" / "python"
-STT_PORT = 8765
+STT_PORT = 8767 if sys.platform == "win32" else 8765  # Windows 避開 8765：常被其他工具佔用（實測 Orca）
 STT_URL = f"http://127.0.0.1:{STT_PORT}"
 STT_WS_URL = f"ws://127.0.0.1:{STT_PORT}/stream"
 STT_LANG = "zh-TW"

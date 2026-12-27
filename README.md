@@ -79,10 +79,30 @@ shasum -a 256 AI_models/x-asr-zh-tw-native-itn/*     # Windows 用 Get-FileHash 
 
 ```bash
 python main.py --stt-engine xasr         # macOS 上手動選用；Windows 不帶參數就是 xasr
-python -m mac_ai.stt.xasr_server         # 只起辨識伺服器（127.0.0.1:8765），例如跑 scripts/stt_bench.py
+python -m mac_ai.stt.xasr_server         # 只起辨識伺服器（127.0.0.1:8765，Windows 是 8767），例如跑 scripts/stt_bench.py
 ```
 
-**Windows 的狀態（請先看這段）**：沒有 Windows 實機測試過。語音辨識這一層是在 macOS 上模擬 Windows 驗證的（只裝 Windows 版會裝的套件的乾淨環境、把 `sys.platform` 改成 `win32`、確認 `win_amd64` 的安裝檔存在）。本專案其餘部分（執行 macOS 動作、前景視窗、桌面角色的 macOS 專用處理）不能在 Windows 跑，Windows 全流程不在目前範圍。麥克風驅動（WASAPI）、主控台編碼（cp950）、防毒軟體擋 8765 埠、Windows 版 sherpa-onnx 的實際速度，都還沒有驗證。
+**Windows 的狀態**：見下面「Windows（初期支援）」。
+
+## Windows（初期支援）
+
+**目前能做的只有啟動**：X-ASR 與收音會起來，Ctrl+C 會收掉子程序。**操作電腦的功能還不能用**（開關 App、音量、找檔案、前景視窗、點歌、看畫面仍是 macOS 指令，會回 ❌）。桌面角色沒有在 Windows 測過。
+
+和 macOS 的差別：語音辨識用 X-ASR（預設），埠號是 8767。
+
+安裝（PowerShell，在專案根目錄）：
+
+```powershell
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe sounddevice websockets onnxruntime numpy alembic tokenizers pytest sherpa-onnx==2.0.2
+copy .env.example .env            # Fast Path 以外的句子需要填 AI_API_KEY
+```
+
+模型放 `AI_models/`：X-ASR 見上面「備用辨識引擎」、Silero VAD 見「4-1」。
+
+啟動：`.venv\Scripts\python.exe main.py`
+
+已知限制：拼音矯正與簡轉繁依賴 macOS 的 ICU，在 Windows 不會作用；`pytest` 在 Windows 上還有失敗項目；語音辨識的實際準確度沒有用真人語音驗收過。
 
 ## 環境需求
 
