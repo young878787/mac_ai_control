@@ -57,3 +57,4 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0048](0048-windows-desktop-windows.md) | Windows 的桌面角色：工具視窗、不搶 Alt+Space，移動時固定大小 | 採用 | 桌面 | — | `test:desktop/test/app/platform.test.js` |
 | [0049](0049-ci-offline-pytest.md) | CI 在 Windows 與 macOS 跑離線 pytest | 採用 | 工具鏈 | — | — |
 | [0050](0050-windows-own-window-front.md) | Windows 在助手自己的視窗打字時，對象是它後面的視窗 | 採用 | 前景 | — | `test:tests/unit/windows/test_windows_front.py`、`test:tests/unit/windows/test_windows_uia.py`、`test:desktop/test/app/platform.test.js` |
+| [0051](0051-motion-library-gate.md) | 動作詞庫與硬檢查：意圖對多個變體，通過檢查才能播放 | 採用 | 桌面 | — | `test:desktop/test/gate/library.test.js`、`test:desktop/test/gate/checks.test.js`、`test:desktop/test/app/repertoire.test.js` |

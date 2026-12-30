@@ -20,7 +20,7 @@ const LISTEN_SWAY_GAIN = 0.35;                      // 聆聽時漂移縮小到 
 // 近期降權與同一劇本不連續的上限（參考專案）：recent 長度 4、每出現一次權重 ×0.3；視線方向歷史長度 2
 const RECENT_ACTIONS = 4;
 const RECENT_GAZE = 2;
-const RECENT_DECAY = 0.3;
+export const RECENT_DECAY = 0.3;
 // 好奇歪頭相對目前歪斜（headZ，正規化）的最大變化量，約 18 度（參考專案）
 const TILT_MAX_DELTA = 0.78;
 // 視線方向的範圍 [[x 範圍], [y 範圍]]（參考專案 GAZE_DIRECTION_RANGES）
@@ -65,6 +65,17 @@ const zeroTarget = () => Object.fromEntries(AXES.map(axis => [axis, 0]));
  * @typedef {{ target: Target, moveMs: number | null, delayMs: number }} Step 一個步驟：送出後 delayMs 才輪到下一步；moveMs＝null 沿用上一個（只換眼神）
  * @typedef {{ pose?: string, mode?: string, motion?: string, inputOpen?: boolean }} Inputs
  */
+
+/** 依權重抽一個 */
+export function pickWeighted(names, weights, random) {
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  let roll = random() * total;
+  for (let i = 0; i < names.length; i++) {
+    roll -= weights[i];
+    if (roll < 0) return names[i];
+  }
+  return names[names.length - 1];
+}
 
 /**
  * @param {{ random: () => number }} options random：[0,1) 的亂數函式（帶 seed，由呼叫端注入）
@@ -173,21 +184,11 @@ export function createAttention({ random }) {
   /** 眼睛方向的歷史獨立於身體方向；剛用過的方向降權 */
   function sampleGaze() {
     const names = Object.keys(GAZE_DIRECTION_RANGES);
-    const direction = pickWeighted(names, names.map(name => RECENT_DECAY ** recentGaze.filter(d => d === name).length));
+    const direction = pickWeighted(names, names.map(name => RECENT_DECAY ** recentGaze.filter(d => d === name).length), random);
     recentGaze.push(direction);
     if (recentGaze.length > RECENT_GAZE) recentGaze.shift();
     const [xRange, yRange] = GAZE_DIRECTION_RANGES[direction];
     return [range(xRange), range(yRange)];
-  }
-
-  function pickWeighted(names, weights) {
-    const total = weights.reduce((sum, w) => sum + w, 0);
-    let roll = random() * total;
-    for (let i = 0; i < names.length; i++) {
-      roll -= weights[i];
-      if (roll < 0) return names[i];
-    }
-    return names[names.length - 1];
   }
 
   /** 移動步驟：頭身走到 pose，delay＝移動時間＋停留 */
@@ -210,7 +211,7 @@ export function createAttention({ random }) {
         || (name === 'curious_tilt' && recent[recent.length - 1] === name));
     });
     const weights = names.map(name => IDLE_ACTIONS[name][0] * RECENT_DECAY ** recent.filter(r => r === name).length);
-    const chosen = pickWeighted(names, weights);
+    const chosen = pickWeighted(names, weights, random);
     recent.push(chosen);
     if (recent.length > RECENT_ACTIONS) recent.shift();
     startedAt[chosen] = now;

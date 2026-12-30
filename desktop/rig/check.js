@@ -3,7 +3,8 @@
 import { CONTRACT, DEFAULT_LAYOUT, REQUIRED } from './contract.js';
 
 const KINDS = { motions: '動作', expressions: '表情', gestures: '手勢', params: '參數' };
-const PROFILE_KEYS = [...Object.keys(KINDS), 'layout', 'once'];
+const PARAM_LISTS = ['gestureOnly', 'locked', 'mouth'];   // 選填：動作詞庫的檢查器用（ADR 0051），內容是模型裡的參數名稱
+const PROFILE_KEYS = [...Object.keys(KINDS), 'layout', 'once', ...PARAM_LISTS];
 const HINT = '在 desktop/rig/ 新增 profile 並在 rig/index.js 依模型檔名登錄（範例 rig/hiyori.js）';
 
 /** profile 只能改名稱與版面：多的 key、契約沒有的語意名稱、不完整的 layout 都算錯 */
@@ -16,6 +17,10 @@ function checkProfile(profile, errors) {
     }
   }
   for (const name of profile.once || []) if (!Object.hasOwn(CONTRACT.motions, name)) errors.push(`profile 的 once 有契約沒有的動作：${name}`);
+  for (const key of PARAM_LISTS) {
+    const list = profile[key];
+    if (list !== undefined && !(Array.isArray(list) && list.every(id => typeof id === 'string' && id))) errors.push(`profile 的 ${key} 要是參數名稱的陣列`);
+  }
   const l = profile.layout;
   if (l && !(l.region?.w > 0 && l.region?.h > 0 && l.height > 0 && l.headFraction > 0)) errors.push('profile 的 layout 要有 region（x、y、w、h）、height、headFraction');
   if (l && l.headCenter !== undefined && !(typeof l.headCenter === 'number' && l.headCenter > 0 && l.headCenter < 1)) errors.push('profile 的 layout.headCenter（選填）要在 0～1 之間');
@@ -27,7 +32,8 @@ function checkProfile(profile, errors) {
  * @param {{ motions: string[], expressions: string[], gestures: string[] }} vocab domain 用到的語意名稱
  * @param {any} [profile] 選填：motions／expressions／gestures／params 只寫和約定不同的名稱，layout、once 照 rig/hiyori.js（layout.headCenter 選填）
  * @returns {{ rig: { motions: Record<string,string>, expressions: Record<string,string>, gestures: Record<string,string>,
- *             params: Record<string,string>, layout: any, once: string[] }, warnings: string[] }}
+ *             params: Record<string,string>, layout: any, once: string[], gestureOnly: string[], locked: string[], mouth: string[] }, warnings: string[] }}
+ *   gestureOnly＝只有手勢層能寫的參數（手臂切換）、locked＝動作檔不能寫的參數、mouth＝張嘴（LipSync）以外的嘴形參數：動作詞庫的檢查器用（dev/motion-gate/）
  */
 export function checkRig(model, vocab, profile = null) {
   const errors = [], warnings = [];
@@ -39,6 +45,7 @@ export function checkRig(model, vocab, profile = null) {
 
   const { width, height } = model.canvas;
   const rig = { motions: {}, expressions: {}, gestures: {}, params: {}, once: profile?.once ?? [],
+    gestureOnly: profile?.gestureOnly ?? [], locked: profile?.locked ?? [], mouth: profile?.mouth ?? [],
     layout: profile?.layout ? { headCenter: DEFAULT_LAYOUT.headCenter, ...profile.layout }
       : { ...DEFAULT_LAYOUT, region: { x: 0, y: 0, w: 2048, h: 2048 * height / width } } };   // region 以「畫布寬＝2048」表示（animator.js）
   for (const kind of Object.keys(KINDS)) rig[kind] = { ...CONTRACT[kind], ...profile?.[kind] };

@@ -108,6 +108,7 @@ test('profile 改不了等級、也不能亂寫：多的 key、契約沒有的�
     [{ motions: { nood: 'Nod' } }, /motions 有契約沒有的語意名稱：nood/],
     [{ params: { angleX: '' } }, /params\.angleX 要寫模型裡的名稱/],
     [{ once: ['wave'] }, /once 有契約沒有的動作：wave/],
+    [{ locked: 'ParamX' }, /locked 要是參數名稱的陣列/], [{ gestureOnly: [''] }, /gestureOnly 要是參數名稱的陣列/], [{ mouth: [1] }, /mouth 要是參數名稱的陣列/],
     [{ layout: { height: 420 } }, /layout 要有 region/],
     [{ motions: { toString: 'Nod' } }, /契約沒有的語意名稱：toString/],
   ];

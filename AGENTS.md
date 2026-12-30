@@ -18,6 +18,7 @@ Apple Silicon Mac 與 Windows 10 上的語音助手：麥克風 → macos-stt（
 | 測試指令、基線、分層與 fixture、L3 實測程序 | `docs/guides/testing.md` |
 | 真實環境測試的黑箱隔離：守則、選哪種隔離、哪些入口不可代跑、回報寫法 | `docs/guides/blackbox-testing.md` |
 | 寫提示詞：人性化（Chat 角色、旁白）；非人性化（工具調用、指令語法） | `docs/guides/chat-prompt.md`、`docs/guides/prompt-spec.md` |
+| 設計角色動作：需求寫法、硬檢查與門檻、怎麼修、入庫指令 | `docs/guides/character-motion.md`（0051） |
 | Lint 設定與 ESLint 自訂規則、CI | `ruff.toml`、`desktop/eslint.config.js`、`desktop/eslint-rules/`（測試 `desktop/test/lint/eslint-rules.test.js`）、`.github/workflows/lint.yml`；分工見 ADR 0025 |
 | Python 專案規則（紅線的語法檢查） | `sgconfig.yml`、`rules/`（測試 `rule-tests/`） |
 | Python 模組依賴（分層、例外、結構債） | `.importlinter`、`docs/flows/module-deps.md`（0026） |

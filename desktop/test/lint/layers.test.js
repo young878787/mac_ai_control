@@ -18,7 +18,8 @@ const MAY_IMPORT = {
   shared: [], rig: [], domain: ['shared'],
   engine: ['rig'], animation: ['engine', 'rig'],
   view: ['shared', 'domain', 'rig', 'engine', 'animation'],
-  main: ['domain', 'shared'], preload: [], dev: ['domain', 'shared', 'rig'],
+  main: ['domain', 'shared'], preload: [],
+  dev: ['domain', 'shared', 'rig', 'engine', 'animation'],            // 動作檢查器要用正式的每幀順序與物理，另寫一份會走樣（ADR 0051）
 };
 const PURE = new Set(['shared', 'rig', 'domain']);                    // 純資料／純邏輯：不碰 DOM、PIXI、Node、Electron
 const NO_DOM = new Set(['shared', 'rig', 'domain', 'engine', 'animation']);   // 畫面行程裡只有 view 可以碰 DOM
@@ -95,6 +96,9 @@ test('檢查本身有效：故意違規的來源會被抓到', () => {
     ['main/x.js', "import { a } from '../renderer/role/app.js';", 'import view'],
     ['main/x.js', "import { a } from '../rig/fullrig03.js';", 'import rig'],
     ['dev/x.js', "import { a } from '../main/bus.js';", 'import main'],
+    ['dev/x.js', "import { a } from '../renderer/role/app.js';", 'import view'],
+    ['main/x.js', "import { a } from '../dev/motion-gate/checks.js';", 'import dev'],
+    ['renderer/animation/x.js', "import { a } from '../../dev/motion-gate/checks.js';", 'import dev'],
     ['preload/x.cjs', "const { a } = require('../domain/character.js');", 'import domain'],
     ['stray.js', "export const a = 1;", '不屬於任何層'],
     ['domain/x.js', "import {\n  a,\n  b,\n} from '../renderer/engine/stage.js';", 'import engine'],
@@ -116,6 +120,7 @@ test('檢查本身有效：合規的來源不會誤報', () => {
     ['renderer/chat/chat-app.js', "const x = document.body; window.chat.ready();"],
     ['main/index.js', "import fs from 'node:fs';\nimport { app } from 'electron';\nimport { a } from '../domain/chat-log.js';\nimport { b } from '../shared/contract.js';"],
     ['dev/x.js', "import fs from 'node:fs';\nimport { a } from '../domain/character.js';"],
+    ['dev/motion-gate/x.js', "import { a } from '../../renderer/animation/animator.js';\nimport { b } from '../../renderer/engine/physics-clock.js';"],
     ['preload/role.cjs', "const { contextBridge, ipcRenderer } = require('electron');"],
     ['domain/x.js', "const url = 'app://ui/domain/x.js';"],
   ];

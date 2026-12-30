@@ -21,6 +21,7 @@
     "dev",
     "rig",
     "main",
-    "preload"
+    "preload",
+    "types"
   ]
 }
