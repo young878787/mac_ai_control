@@ -4,7 +4,7 @@
 
 > **狀態（2026-12-30）：程式已實作，只有「成功（沒有文字回覆）」這個意圖會抽詞庫。** 詞庫是空的（沒有核可清單）時照舊點頭＋開心。
 >
-> **第一批已入庫（2026-12-30）**：使用者把 18 支候選都標「好」，核可 11 支（活潑 7、傲嬌 4），只在開發用的電腦（`data/motions/RushiaHD/`）。沒入庫的 7 支：`bow`、`shrug` 沒有重點，`cheer_left` 起勢太急而且和 `fist_pump` 太像，`one_arm` 銜接，`peek_right` 過度拉伸與銜接；`giggle`、`open_arms` 通過檢查，但和 `chin_bob`、`double_hop` 太像。現況與修法用 `npm run lint:motion` 看。
+> **第一批已入庫（2026-12-30）**：18 支候選核可 16 支（活潑 12、傲嬌 4），只在開發用的電腦（`data/motions/RushiaHD/`）。使用者把 18 支都標「好」；其中 `bow`、`shrug`、`cheer_left`、`one_arm`、`peek_right` 原版被檢查器擋下，修過的版本由使用者同意不看就入庫，不算使用者看過的正樣本。`giggle`、`open_arms` 通過檢查，但和 `chin_bob`、`double_hop` 太像，沒有入庫。現況用 `npm run lint:motion` 看。
 
 ## 1. 名詞
 
