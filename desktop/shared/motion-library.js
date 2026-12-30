@@ -1,4 +1,4 @@
-// 動作詞庫（ADR 0051）：檢查器（dev/motion-gate/）寫、主程序（main/motion-library.js）讀的共同約定。
+// 動作詞庫（ADR 0051）：檢查器（dev/motion-gate/）寫、主程序（main/motion/library.js）讀的共同約定。
 // 純資料與純函式：讀檔與雜湊由呼叫端傳進來，指紋的算法只寫在這裡，才不會兩邊算出不同的結果。
 
 export const INTENTS = Object.freeze(['success']);                       // 目前只實驗「成功」

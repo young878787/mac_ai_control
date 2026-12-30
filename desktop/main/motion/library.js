@@ -3,8 +3,8 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EXPRESSIONS, GESTURES } from '../domain/character.js';
-import { checkerFingerprint, CLIPS, MANIFEST, modelFingerprint, performanceProblems } from '../shared/motion-library.js';
+import { EXPRESSIONS, GESTURES } from '../../domain/character.js';
+import { checkerFingerprint, CLIPS, MANIFEST, modelFingerprint, performanceProblems } from '../../shared/motion-library.js';
 
 const VOCAB = { expressions: Object.values(EXPRESSIONS), gestures: Object.values(GESTURES).filter(g => g !== GESTURES.none) };
 /** 這個模型的詞庫資料夾：<repo>/data/motions/<模型檔名>（不進版控）；root＝desktop/ */

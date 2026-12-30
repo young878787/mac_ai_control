@@ -12,7 +12,7 @@ import { WIN_H, WIN_W } from './windows/role-window.js';
  *           telemetry: ReturnType<typeof import('./telemetry.js').createTelemetry>,
  *           state: { paused: boolean, notice: object | null },
  *           modelPath: string,
- *           library: ReturnType<typeof import('./motion-library.js').loadMotionLibrary> }} deps
+ *           library: ReturnType<typeof import('./motion/library.js').loadMotionLibrary> }} deps
  */
 export function setupIpc({ role, cw, bus, telemetry, state, modelPath, library }) {
   /** 畫面送來的訊息：成功送到後端的打字指令也記進聊天室 */

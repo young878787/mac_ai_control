@@ -1,4 +1,4 @@
-// 詞庫：只有核可過、而且演出檔、模型、檢查器都沒變的才載入（main/motion-library.js）；核可要全部條件成立（dev/motion-gate/library.js）。
+// 詞庫：只有核可過、而且演出檔、模型、檢查器都沒變的才載入（main/motion/library.js）；核可要全部條件成立（dev/motion-gate/library.js）。
 // 用暫存資料夾裡的假模型與假檢查器，不需要模型檔。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { BAD, createLibrary, GOOD } from '../../dev/motion-gate/library.js';
-import { loadMotionLibrary } from '../../main/motion-library.js';
+import { loadMotionLibrary } from '../../main/motion/library.js';
 import { CHECKER_FILES, checkerFingerprint, CLIPS, MANIFEST, modelFingerprint, performanceProblems, PERFORMANCE_MAX_S } from '../../shared/motion-library.js';
 import { goodClip } from '../support/motion-gate.js';
 

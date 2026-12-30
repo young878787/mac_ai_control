@@ -107,7 +107,7 @@ export const shapeOf = (performance, view) => view.shape({ clip: stageClip(perfo
 /** 和其他變體比距離；others：[{ name, shape }]。太像的每一支一筆失敗 */
 export function checkDistinct(shape, others) {
   return others.map(o => ({ name: o.name, d: distance(shape, o.shape) })).filter(o => o.d < LIMITS.distance)
-    .map(o => failure('變體太像', `和 ${o.name} 的距離`, { where: o.name, value: round(o.d, 3), limit: `≥ ${LIMITS.distance}` }));
+    .map(o => failure('變體太像', `和 ${o.name} 的距離`, { where: o.name, value: round(o.d, 4), limit: `≥ ${LIMITS.distance}` }));
 }
 
 /** 一行說明：項目、秒數、部位、量到的值與門檻 */
