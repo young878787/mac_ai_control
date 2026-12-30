@@ -11,9 +11,10 @@ import { WIN_H, WIN_W } from './windows/role-window.js';
  *           bus: { send(msg: any): boolean },
  *           telemetry: ReturnType<typeof import('./telemetry.js').createTelemetry>,
  *           state: { paused: boolean, notice: object | null },
- *           modelPath: string }} deps
+ *           modelPath: string,
+ *           library: ReturnType<typeof import('./motion-library.js').loadMotionLibrary> }} deps
  */
-export function setupIpc({ role, cw, bus, telemetry, state, modelPath }) {
+export function setupIpc({ role, cw, bus, telemetry, state, modelPath, library }) {
   /** 畫面送來的訊息：成功送到後端的打字指令也記進聊天室 */
   function submit(msg) {
     const sent = bus.send(msg);
@@ -26,7 +27,7 @@ export function setupIpc({ role, cw, bus, telemetry, state, modelPath }) {
   }
 
   // ---------- 角色視窗 ----------
-  ipcMain.handle('config', () => ({ model: modelPath ? '/model/' + path.basename(modelPath) : '', winW: WIN_W, winH: WIN_H }));
+  ipcMain.handle('config', () => ({ model: modelPath ? '/model/' + path.basename(modelPath) : '', winW: WIN_W, winH: WIN_H, library }));
   ipcMain.on('ready', () => {
     role.ready();
     if (state.notice && role.alive()) role.win.webContents.send('bus', state.notice);

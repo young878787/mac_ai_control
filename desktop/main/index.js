@@ -1,6 +1,6 @@
 // Electron 主程序的組裝根：只負責把各模組接起來並啟動。
 // 與後端的連線由主程序持有（token 不進畫面程序），事件再轉給畫面。各模組職責：
-//   bus 連線與重連｜role-window 角色視窗｜chat-window 聊天室視窗｜ipc 畫面來的訊息｜telemetry ui.jsonl｜debug 開發用鉤子｜app-protocol 檔案白名單
+//   bus 連線與重連｜role-window 角色視窗｜chat-window 聊天室視窗｜ipc 畫面來的訊息｜motion-library 核可的動作｜telemetry ui.jsonl｜debug 開發用鉤子｜app-protocol 檔案白名單
 import { app, globalShortcut, protocol } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +11,7 @@ import { createBus } from './bus.js';
 import { createChatWindow } from './windows/chat-window.js';
 import { createDebug } from './debug.js';
 import { setupIpc } from './ipc.js';
+import { libraryDir, loadMotionLibrary } from './motion-library.js';
 import { loadSettings } from './settings.js';
 import { shortcutNotice, windowProfile } from './platform.js';
 import { createRoleWindow } from './windows/role-window.js';
@@ -59,7 +60,8 @@ app.whenReady().then(() => {
       return new Response(body, { headers: { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' } });
     } catch { return new Response('not found', { status: 404 }); }
   });
-  setupIpc({ role, cw, bus, telemetry, state, modelPath: MODEL_PATH });
+  setupIpc({ role, cw, bus, telemetry, state, modelPath: MODEL_PATH,
+    library: loadMotionLibrary({ dir: libraryDir(ROOT, MODEL_PATH), modelPath: MODEL_PATH, root: ROOT }) });
   role.create();
   cw.create();
   bus.connect();

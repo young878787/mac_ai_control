@@ -62,7 +62,11 @@ export function summarize(result) {
   return [...text].length > 80 ? [...text].slice(0, 79).join('') + '…' : text;
 }
 
-export function createController() {
+/**
+ * @param {{ perform?: (intent: string) => { motion: string, seconds: number, expression: string, gesture: { name: string, at: number, off: number } | null } | null }} [opts]
+ *   perform：意圖 → 詞庫抽出來的一筆演出（domain/repertoire.js）；motion 是動作的語意名稱，at／off 是秒。回傳 null＝沒有詞庫，照固定的動作與表情演
+ */
+export function createController({ perform = () => null } = {}) {
   const s = {
     pose: 'peek',            // peek＝潛伏在下緣；out＝出場
     mode: 'idle',            // idle／listening／executing／success／failure
@@ -70,6 +74,7 @@ export function createController() {
     session: { active: false, endsAt: 0, lengthMs: 60000 },
     expression: { name: EXPRESSIONS.neutral, until: 0 },
     gesture: { name: GESTURES.none, until: 0 },   // until＝0：直到被別的事件收回
+    nextGesture: null,       // 詞庫演出裡還沒到時間的手勢：{ name, at, until }
     thinkAt: null,           // 執行中：到這個時間還沒結果就托腮
     talkUntil: null,         // 說話動作播到這個時間回到 Idle
     failStreak: 0,           // 連續失敗次數（成功、會話結束、退場時歸零）
@@ -105,6 +110,7 @@ export function createController() {
     effects.push({ type: 'expression', name });
   }
   function setGesture(effects, name, now, ms = 0) {
+    s.nextGesture = null;
     if (name === GESTURES.none && s.gesture.name === GESTURES.none) return;
     s.gesture = { name, until: ms ? now + ms : 0 };
     effects.push({ type: 'gesture', name });
@@ -112,7 +118,21 @@ export function createController() {
   /** 播放動作；說話動作以外的動作會取消說話的結束時間（否則之後會把新動作切回 Idle） */
   function playMotion(effects, name, now, talkMs = 0) {
     s.talkUntil = name === MOTIONS.talk ? now + talkMs : null;
+    s.nextGesture = null;
     effects.push({ type: 'motion', name });
+  }
+  /** 演詞庫裡的一筆演出：表情維持到動作播完；抽不到就回傳 false */
+  function playPerformance(effects, intent, now) {
+    const p = perform(intent);
+    if (!p) return false;
+    playMotion(effects, p.motion, now);
+    setExpression(effects, p.expression, now, Math.max(EXPRESSION_MS, p.seconds * 1000));
+    if (p.gesture) {
+      const at = now + p.gesture.at * 1000, until = now + p.gesture.off * 1000;
+      if (at > now) s.nextGesture = { name: p.gesture.name, at, until };
+      else setGesture(effects, p.gesture.name, now, until - now);
+    }
+    return true;
   }
   /**
    * greet：'voice'＝語音喚醒／會話開始（驚訝）；'click'＝點頭部（星星眼＋揮手）；false＝不打招呼
@@ -213,10 +233,11 @@ export function createController() {
         const replyChars = (ev.replies || []).reduce((n, r) => n + [...String(r).trim()].length, 0);
         if (replyChars) {                                     // 有文字回覆：說話（沒有聲音）
           playMotion(effects, MOTIONS.talk, now, Math.min(TALK_MAX_MS, Math.max(TALK_MIN_MS, replyChars * TALK_PER_CHAR_MS)));
-        } else {
+          setExpression(effects, EXPRESSIONS.happy, now, EXPRESSION_MS);
+        } else if (!playPerformance(effects, 'success', now)) {   // 詞庫沒有演出：點頭＋開心
           playMotion(effects, MOTIONS.nod, now);
+          setExpression(effects, EXPRESSIONS.happy, now, EXPRESSION_MS);
         }
-        setExpression(effects, EXPRESSIONS.happy, now, EXPRESSION_MS);
       } else {
         s.mode = 'failure';
         s.failStreak++;
@@ -260,6 +281,11 @@ export function createController() {
         if (s.mode === 'success' || s.mode === 'failure') s.mode = 'idle';
       }
       if (s.gesture.until && now >= s.gesture.until) setGesture(effects, GESTURES.none, now);
+      if (s.nextGesture && now >= s.nextGesture.at) {
+        const { name, until } = s.nextGesture;
+        s.nextGesture = null;
+        if (now < until) setGesture(effects, name, now, until - now);
+      }
       if (s.thinkAt !== null && now >= s.thinkAt) {
         s.thinkAt = null;
         if (s.mode === 'executing') setGesture(effects, GESTURES.chinRest, now);   // 直到結果出來

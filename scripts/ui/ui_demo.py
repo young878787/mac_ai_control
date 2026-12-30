@@ -112,9 +112,19 @@ def play(bus: UiBus, wait, capture) -> None:
     capture("13-click-body")
 
 
+def library_motions() -> set[str]:
+    """核可過的詞庫動作（ADR 0051）；沒有核可清單就是空的，成功仍然只能是點頭＋開心"""
+    role = Path(config.UI_MODEL_PATH).name.removesuffix(".model3.json")
+    manifest = config.ROOT / "data" / "motions" / role / "manifest.json"
+    if not manifest.exists():
+        return set()
+    return {f"library/{Path(name).stem}" for name in json.loads(manifest.read_text(encoding="utf-8"))["entries"]}
+
+
 def check_capture(capture_dir: Path) -> bool:
     """逐張比對 EXPECTED（R2）與 ATTENTION（擬人化 R1）；None 表示那一欄不檢查"""
     ok = True
+    library = library_motions()
     for name, want in ATTENTION.items():
         got = json.loads((capture_dir / f"{name}.json").read_text(encoding="utf-8"))["state"].get("attention")
         if got is None:  # 程序層關閉（app.js 的 PROCEDURAL = false）沒有導演，略過情境比對
@@ -126,6 +136,8 @@ def check_capture(capture_dir: Path) -> bool:
         s = json.loads((capture_dir / f"{name}.json").read_text(encoding="utf-8"))["state"]
         got = (s["motion"], s["snap"]["expression"], s["gesture"], s["poseT"] > 0.5)
         want = (motion, expression, gesture, out)
+        if name == "05-success" and got[0] in library:  # 抽到詞庫的演出：表情與手勢由那支動作決定，只看有出場
+            want = (got[0], None, None, out)
         passed = all(w is None or g == w for g, w in zip(got, want)) and s["snap"]["gesture"] == s["gesture"]
         ok &= passed
         print(f"{'PASS' if passed else 'FAIL'}  {name}：動作 {got[0]}、表情 {got[1]}、手勢 {got[2]}、出場 {got[3]}"
