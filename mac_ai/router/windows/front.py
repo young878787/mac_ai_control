@@ -8,6 +8,7 @@ import sys
 import time
 from ctypes import wintypes
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional
 
 from mac_ai.config import CONTEXT_TIMEOUT_S, ROOT
@@ -237,21 +238,26 @@ def app_name(exe: str) -> str:
     return _EXE_TO_APP.get(base.lower()) or _start_exes.get(ntpath.normcase(exe)) or ntpath.splitext(base)[0]
 
 
-def _is_own(exe: str) -> bool:
-    """本專案目錄底下的程式（桌面角色的 Electron）"""
+def _is_own(exe: str, folder: Path = ROOT) -> bool:
+    """本專案目錄底下的程式（桌面角色的 Electron、從 .venv 直接開的主控台）"""
     try:
-        root, path = (ntpath.normcase(ntpath.abspath(p)) for p in (ROOT, exe))
+        root, path = (ntpath.normcase(ntpath.abspath(p)) for p in (folder, exe))
         return ntpath.commonpath([path, root]) == root
     except ValueError:  # 不同磁碟
         return False
 
 
-def _behind_own() -> Optional[Window]:
-    """助手自己的視窗後面、使用者原本在用的視窗：由前到後第一個沒縮小的 App 視窗。它是置頂視窗（子母畫面、工作管理員）
+def _is_role(w: Window) -> bool:
+    """桌面角色或聊天室的視窗"""
+    return bool(w.exe) and _is_own(w.exe, ROOT / "desktop")
+
+
+def _behind_role() -> Optional[Window]:
+    """桌面角色或聊天室後面、使用者原本在用的視窗：由前到後第一個沒縮小的 App 視窗。它是置頂視窗（子母畫面、工作管理員）
     或被自己的對話框擋著時，看不出使用者在用哪一個，回 None"""
     u = _user32()
     for w in windows():
-        if (w.exe and _is_own(w.exe)) or u.IsIconic(w.hwnd):
+        if _is_role(w) or u.IsIconic(w.hwnd):
             continue
         unsure = u.GetWindowLongW(w.hwnd, _GWL_EXSTYLE) & _WS_EX_TOPMOST or not u.IsWindowEnabled(w.hwnd)
         return None if unsure else w
@@ -259,9 +265,9 @@ def _behind_own() -> Optional[Window]:
 
 
 def target() -> Optional[Window]:
-    """指令的對象：最前面的視窗；使用者正在助手自己的視窗打字時，是它後面的那一個（ADR 0050）"""
+    """指令的對象：最前面的視窗；使用者正在桌面角色或聊天室打字時，是它後面的那一個（ADR 0050）"""
     w = foreground()
-    return _behind_own() if w is not None and w.exe and _is_own(w.exe) else w
+    return _behind_role() if w is not None and _is_role(w) else w
 
 
 def is_front(hwnd: int) -> bool:
@@ -276,10 +282,10 @@ def use_yield(ask: Callable[[], None]) -> None:
 
 
 def reach(hwnd: int) -> bool:
-    """送按鍵前讓這個視窗真的到最前面：焦點在助手自己的視窗時請它讓出來，等不到回 False。
+    """送按鍵前讓這個視窗真的到最前面：焦點在桌面角色或聊天室時請它讓出來，等不到回 False。
     別的 App 在最前面時不處理，不替使用者切換視窗"""
     w = foreground()
-    if w is not None and not (w.exe and _is_own(w.exe)):
+    if w is not None and not _is_role(w):
         return w.hwnd == hwnd
     if _ask_yield is not None:
         _ask_yield()
@@ -287,12 +293,12 @@ def reach(hwnd: int) -> bool:
 
 
 def read_front() -> Optional[FrontContext]:
-    """讀最前面的 App（實測 p50 0.04 ms）；最前面是助手自己時讀它後面的 App。讀不到、桌面、工作列都回 None"""
+    """讀最前面的 App（實測 p50 0.04 ms）；最前面是桌面角色或聊天室時讀它後面的 App。讀不到、桌面、工作列、助手的主控台都回 None"""
     try:
         w = target()
     except OSError:
         return None
-    if w is None or not w.exe:
+    if w is None or not w.exe or _is_own(w.exe):
         return None
     name = app_name(w.exe)
     return FrontContext(name, APP_KIND.get(name, "other"), w.pid, w.hwnd)

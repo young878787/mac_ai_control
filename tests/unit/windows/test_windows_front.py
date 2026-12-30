@@ -169,6 +169,16 @@ def test_unsure_window_behind_the_own_window_is_none(fake, over):
     assert front.read_front() is None
 
 
+def test_console_of_the_assistant_is_not_the_chat_window(fake):
+    """從 .venv 直接開的主控台也在專案目錄底下：點著它說「關閉視窗」不可關掉後面的 App，也不可跳過它"""
+    _own_in_front(fake)
+    fake.add(3, 20, str(config.ROOT / ".venv" / "Scripts" / "python.exe"), cls="ConsoleWindowClass")
+    fake.add(4, 30, "/a/chrome.exe")
+    assert front.read_front() is None
+    fake.front = 3
+    assert front.read_front() is None
+
+
 def test_other_app_in_front_never_looks_behind(fake):
     fake.add(1, 10, OWN, ex=TOOL | TOPMOST)
     fake.add(2, 20, "/w/explorer.exe", cls="Shell_TrayWnd", ex=TOPMOST)
