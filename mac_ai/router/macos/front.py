@@ -34,6 +34,10 @@ def parse_front(info: str) -> Optional[FrontContext]:
     return FrontContext(app, APP_KIND.get(app, "other"), int(pid[1]) if pid else 0)
 
 
+def use_yield(ask: Callable[[], None]) -> None:
+    """macOS 的桌面角色是 panel，打字時前景 App 不變，不需要讓出焦點"""
+
+
 def read_front(run: Optional[Runner] = None) -> Optional[FrontContext]:
     """讀最前面的 App。用 lsappinfo（實測兩次呼叫合計約 15 ms；osascript 問 System Events 要 220 ms 以上）。
     讀不到、逾時一律回傳 None（呼叫端退回預設行為，不猜）"""

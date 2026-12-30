@@ -4,7 +4,7 @@ import { BrowserWindow, screen } from 'electron';
 import path from 'node:path';
 import { createChat } from '../../domain/chat-log.js';
 import { forwardConsole } from '../console.js';
-import { windowProfile } from '../platform.js';
+import { handBackFocus, windowProfile } from '../platform.js';
 import { loadSettings, saveSettings } from '../settings.js';
 
 const CHAT_W = 420, CHAT_H = 600, CHAT_MIN_W = 320, CHAT_MIN_H = 400, CHAT_MAX = 1400, CHAT_GAP = 8, CHAT_MARGIN_BOTTOM = 16;
@@ -115,6 +115,8 @@ export function createChatWindow({ root, role }) {
       if (shown) win.webContents.send('chat-show', { auto: lastOpen ? lastOpen.auto : true, side: 'left' });
     },
     focus() { if (shown && alive()) win.focus(); },
+    /** 後端要對使用者的 App 送按鍵：把焦點還回去，不然按鍵會打進聊天室 */
+    yieldFocus() { if (alive()) handBackFocus(win, windowProfile().chatLevel); },
     hidden() { hideNow(); },
     painted(ms) { if (lastOpen && lastOpen.paintMs === null && Number.isFinite(ms)) lastOpen.paintMs = Math.round(ms * 10) / 10; },
   };

@@ -188,6 +188,26 @@ def test_host_is_read_from_the_window_behind_the_own_window(fake, monkeypatch):
     assert front.read_host("Google Chrome") == "www.youtube.com"
 
 
+@pytest.mark.parametrize("gives, want", [(3, True), (2, False), (1, False)])  # 使用者的 App、工作列、沒有讓出
+def test_reach_asks_the_own_window_to_hand_over_and_checks_who_got_it(fake, monkeypatch, gives, want):
+    _own_in_front(fake)
+    fake.add(3, 20, "/a/chrome.exe")
+    asked = []
+    monkeypatch.setattr(front, "_YIELD_WAIT_S", 0.0)
+    monkeypatch.setattr(front, "_ask_yield", None)
+    assert front.reach(3) is False  # 沒有開桌面角色介面：不等別人、不送
+    front.use_yield(lambda: (asked.append(1), setattr(fake, "front", gives)))
+    assert front.reach(3) is want and asked == [1]
+
+
+def test_reach_leaves_other_apps_alone(fake, monkeypatch):
+    monkeypatch.setattr(front, "_ask_yield", lambda: pytest.fail("別的 App 在最前面時不該要求讓出"))
+    fake.add(3, 20, "/a/chrome.exe")
+    fake.add(4, 30, "/a/Code.exe")
+    fake.front = 4
+    assert front.reach(4) is True and front.reach(3) is False
+
+
 def test_windows_lists_only_user_visible_app_windows_front_to_back(fake):
     fake.add(1, 10, "/a/chrome.exe", title="前")
     fake.add(2, 10, "/a/chrome.exe", visible=False)

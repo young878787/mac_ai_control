@@ -27,6 +27,7 @@ _SW_MINIMIZE, _SW_RESTORE = 6, 9
 _WM_CLOSE = 0x0010
 _ERROR_ACCESS_DENIED = 5
 _ACTIVATE_WAIT_S = 0.3  # 切到前景後最多等這麼久確認
+_YIELD_WAIT_S = 0.5  # 請桌面角色讓出焦點後最多等這麼久
 _GWL_EXSTYLE = -20
 _WS_EX_TOOLWINDOW, _WS_EX_TOPMOST = 0x80, 0x8
 _STORE_HOST = "applicationframehost.exe"  # 商店 App 的外框程序；真正的程序在 CoreWindow 子視窗
@@ -38,6 +39,7 @@ BROWSERS = ("Google Chrome", "Microsoft Edge")  # 支援分頁操作、點歌、
 _UIA_CLASS_NAME, _UIA_HAS_KEYBOARD_FOCUS, _UIA_VALUE, _TREE_DESCENDANTS = 30012, 30008, 30045, 4
 _ADDRESS_BAR = "OmniboxViewViews"  # Chrome、Edge 網址列的類別名稱，和介面語言無關
 _EXE_TO_APP = {exe.lower(): name for name, w in WINDOWS_APPS.items() if w for exe in w.get("exe", [])}
+_ask_yield: Optional[Callable[[], None]] = None  # 請桌面角色讓出焦點（use_yield 注入；沒有開桌面角色時是 None）
 _start_exes: Dict[str, str] = {}  # 執行檔（normcase）→ 開始功能表的標準名稱；apps 掃描成功後登記
 _WNDENUMPROC = ctypes.CFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
@@ -262,9 +264,26 @@ def target() -> Optional[Window]:
     return _behind_own() if w is not None and w.exe and _is_own(w.exe) else w
 
 
-def reach(hwnd: int) -> bool:
+def is_front(hwnd: int) -> bool:
     """按鍵會不會送到這個視窗：它要真的在最前面。target() 可能是聊天室後面的視窗，這時按鍵會打進聊天室"""
     return _user32().GetForegroundWindow() == hwnd
+
+
+def use_yield(ask: Callable[[], None]) -> None:
+    """登記「請桌面角色讓出焦點」的做法。這裡是背景程式，Windows 不讓它切換前景，只能由擁有焦點的視窗自己交出去"""
+    global _ask_yield
+    _ask_yield = ask
+
+
+def reach(hwnd: int) -> bool:
+    """送按鍵前讓這個視窗真的到最前面：焦點在助手自己的視窗時請它讓出來，等不到回 False。
+    別的 App 在最前面時不處理，不替使用者切換視窗"""
+    w = foreground()
+    if w is not None and not (w.exe and _is_own(w.exe)):
+        return w.hwnd == hwnd
+    if _ask_yield is not None:
+        _ask_yield()
+    return wait_until(lambda: is_front(hwnd), _YIELD_WAIT_S)
 
 
 def read_front() -> Optional[FrontContext]:

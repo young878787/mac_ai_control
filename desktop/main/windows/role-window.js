@@ -2,11 +2,12 @@
 import { BrowserWindow, screen } from 'electron';
 import path from 'node:path';
 import { forwardConsole } from '../console.js';
-import { windowProfile } from '../platform.js';
+import { handBackFocus, windowProfile } from '../platform.js';
 import { loadSettings, saveSettings } from '../settings.js';
 
 export const WIN_W = 360, WIN_H = 560;
 const MARGIN_RIGHT = 24, X_SLACK = 60;
+const LEVEL = 'screen-saver';        // 置頂層級
 const GAZE_POLL_MS = 33;             // 出場時把游標位置傳給畫面（視線用）的間隔
 
 /** @param {{ root: string }} opts root＝desktop/ */
@@ -37,7 +38,7 @@ export function createRoleWindow({ root }) {
         webPreferences: { preload: path.join(root, 'preload', 'role.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true,
           backgroundThrottling: false },
       });
-      win.setAlwaysOnTop(true, 'screen-saver');
+      win.setAlwaysOnTop(true, LEVEL);
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       win.setIgnoreMouseEvents(true, { forward: true });
       place();
@@ -56,7 +57,7 @@ export function createRoleWindow({ root }) {
     /** 輸入框開著時要拿鍵盤焦點，關了就還給前景 App */
     focus(on) {
       if (!win) return;
-      if (on) win.focus(); else win.blur();
+      if (on) win.focus(); else handBackFocus(win, LEVEL);
     },
     dragStart() { dragStart = win.getBounds(); },
     dragMove(dx) {

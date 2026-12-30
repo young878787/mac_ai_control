@@ -169,7 +169,7 @@ def _press(front: FrontContext, binding: dict, still_front: Callable[[], bool]) 
         return "ime"
     ups = [_event(vk, True) for vk in reversed(codes)]
     downs = [_event(vk, False) for vk in codes]
-    if not still_front() or not win.reach(front.window):  # 放在最後：離送出越近越好
+    if not still_front() or not win.is_front(front.window):  # 放在最後：離送出越近越好
         return "front_changed"
     if _send(downs + ups):
         return "ok"

@@ -34,6 +34,7 @@ class Keyboard:
         monkeypatch.setattr(front, "is_open", lambda h: not self.closes)
         self.chat_focused = False  # 聊天室有鍵盤焦點：對象仍是 now，但按鍵會打進聊天室
         monkeypatch.setattr(front, "reach", lambda h: not self.chat_focused)
+        monkeypatch.setattr(front, "is_front", lambda h: not self.chat_focused)
         monkeypatch.setattr(os_front, "read_front", lambda: self.now)
 
     def focus(self, app, window=70):
@@ -156,8 +157,7 @@ def test_keys_are_never_typed_into_the_own_chat_window(kb, monkeypatch):
 
 def test_focus_taken_back_by_the_chat_window_at_the_last_moment_blocks_the_key(kb, monkeypatch):
     kb.focus(CHROME)
-    reads = iter([True])
-    monkeypatch.setattr(front, "reach", lambda h: next(reads, False))
+    monkeypatch.setattr(front, "is_front", lambda h: False)
     assert say("往下捲").startswith("❌ 最前面的") and kb.sent == []
 
 

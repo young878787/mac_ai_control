@@ -388,6 +388,20 @@ def test_endpoint_classifier_follows_the_gate(monkeypatch, enabled, expected):
     assert captured["classifier"]("露西婭") == expected
 
 
+def test_voice_loop_lets_windows_ask_the_desktop_to_hand_focus_back(bus, monkeypatch):
+    from mac_ai.router.windows import front
+    monkeypatch.setattr(config, "WINDOWS", True)
+    monkeypatch.setattr(front, "_ask_yield", None)
+    stop = threading.Event()
+    stop.set()
+    with open_client(bus) as ws:
+        assert recv_json(ws)["type"] == "hello"
+        run_voice_loop(FakeAudio(), lambda c: None, stop, say=lambda m: None, gate=WakeGate(enabled=True), endpoint_mode="server", bus=bus)
+        front._ask_yield()
+        kind = recv_until(ws, "yield_focus")[-1]["type"]
+    assert f"msg.type === '{kind}'" in (config.ROOT / "desktop" / "main" / "index.js").read_text(encoding="utf-8")
+
+
 # ---------- 搜尋結果清單：choose 訊息、result.choices、佇列 ----------
 def _choose(**over):
     return json.dumps({"type": "choose", "list_id": 3, "n": 2, "action": "reveal", **over})
