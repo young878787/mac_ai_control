@@ -41,7 +41,7 @@ export function loadMotionLibrary({ dir, modelPath, root, log = console.warn }) 
       if (sha256(bytes) !== entry.sha256) { skip(name, '內容和核可時不同'); continue; }
       const performance = JSON.parse(bytes.toString('utf8')), problems = performanceProblems(performance, VOCAB);
       if (problems.length) { skip(name, problems.join('；')); continue; }
-      loaded.push({ name: name.slice(0, -'.json'.length), ...performance });
+      loaded.push({ ...performance, name: name.slice(0, -'.json'.length) });
     } catch (e) { skip(name, `讀不到（${e.message}）`); }
   }
   for (const name of Object.keys(entries)) if (!files.includes(name)) skip(name, '核可過，但檔案不見了');

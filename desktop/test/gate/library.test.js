@@ -49,6 +49,13 @@ test('核可過而且沒變：載入同一份內容，名稱是檔名', (t) => {
   assert.deepEqual(s.log, []);
 });
 
+test('演出檔自己寫了 name：名稱仍然是檔名', (t) => {
+  const s = setup(t), result = inspected(s.write('a.json', performance({ name: 'b' })), 0);
+  s.library.mark(GOOD, [result]);
+  s.library.approve([result], [], s.prints());
+  assert.deepEqual(s.load().map(p => p.name), ['a']);
+});
+
 test('演出檔改 1 byte：只有那一支載入不到，記一行', (t) => {
   const s = approved(t), bytes = fs.readFileSync(s.clip('a.json'));
   bytes[bytes.length - 2] ^= 1;
