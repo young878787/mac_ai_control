@@ -28,7 +28,7 @@ _WM_CLOSE = 0x0010
 _ERROR_ACCESS_DENIED = 5
 _ACTIVATE_WAIT_S = 0.3  # 切到前景後最多等這麼久確認
 _GWL_EXSTYLE = -20
-_WS_EX_TOOLWINDOW = 0x80
+_WS_EX_TOOLWINDOW, _WS_EX_TOPMOST = 0x80, 0x8
 _STORE_HOST = "applicationframehost.exe"  # 商店 App 的外框程序；真正的程序在 CoreWindow 子視窗
 _CORE_WINDOW = "Windows.UI.Core.CoreWindow"
 # explorer.exe 的桌面與工作列：不是檔案總管視窗。對它們送 WM_CLOSE 會跳出關機對話框，一律當成沒有前景
@@ -59,7 +59,7 @@ def _user32():
     lib.GetClassNameW.argtypes = lib.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     lib.EnumWindows.argtypes = [_WNDENUMPROC, wintypes.LPARAM]
     lib.EnumChildWindows.argtypes = [wintypes.HWND, _WNDENUMPROC, wintypes.LPARAM]
-    lib.IsWindowVisible.argtypes = lib.IsWindow.argtypes = lib.IsIconic.argtypes = [wintypes.HWND]
+    lib.IsWindowVisible.argtypes = lib.IsWindow.argtypes = lib.IsIconic.argtypes = lib.IsWindowEnabled.argtypes = [wintypes.HWND]
     lib.GetWindow.argtypes, lib.GetWindow.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
     lib.GetWindowLongW.argtypes = lib.ShowWindow.argtypes = lib.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
     lib.SetForegroundWindow.argtypes = [wintypes.HWND]
@@ -244,13 +244,36 @@ def _is_own(exe: str) -> bool:
         return False
 
 
+def _behind_own() -> Optional[Window]:
+    """助手自己的視窗後面、使用者原本在用的視窗：由前到後第一個沒縮小的 App 視窗。它是置頂視窗（子母畫面、工作管理員）
+    或被自己的對話框擋著時，看不出使用者在用哪一個，回 None"""
+    u = _user32()
+    for w in windows():
+        if (w.exe and _is_own(w.exe)) or u.IsIconic(w.hwnd):
+            continue
+        unsure = u.GetWindowLongW(w.hwnd, _GWL_EXSTYLE) & _WS_EX_TOPMOST or not u.IsWindowEnabled(w.hwnd)
+        return None if unsure else w
+    return None
+
+
+def target() -> Optional[Window]:
+    """指令的對象：最前面的視窗；使用者正在助手自己的視窗打字時，是它後面的那一個（ADR 0050）"""
+    w = foreground()
+    return _behind_own() if w is not None and w.exe and _is_own(w.exe) else w
+
+
+def reach(hwnd: int) -> bool:
+    """按鍵會不會送到這個視窗：它要真的在最前面。target() 可能是聊天室後面的視窗，這時按鍵會打進聊天室"""
+    return _user32().GetForegroundWindow() == hwnd
+
+
 def read_front() -> Optional[FrontContext]:
-    """讀最前面的 App（實測 p50 0.04 ms）。讀不到、桌面、工作列、本專案自己的視窗都回 None"""
+    """讀最前面的 App（實測 p50 0.04 ms）；最前面是助手自己時讀它後面的 App。讀不到、桌面、工作列都回 None"""
     try:
-        w = foreground()
+        w = target()
     except OSError:
         return None
-    if w is None or not w.exe or _is_own(w.exe):
+    if w is None or not w.exe:
         return None
     name = app_name(w.exe)
     return FrontContext(name, APP_KIND.get(name, "other"), w.pid, w.hwnd)
@@ -273,7 +296,7 @@ def read_host(app: str) -> str:
     if app not in BROWSERS:
         return ""
     try:
-        w = foreground()
+        w = target()
         if w is None or app_name(w.exe) != app:
             return ""
         with com():

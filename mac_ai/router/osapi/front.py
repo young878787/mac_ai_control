@@ -14,7 +14,7 @@ def _impl():
 
 
 def read_front() -> Optional[FrontContext]:
-    """最前面的 App；讀不到、逾時、或是本專案自己的視窗（桌面角色）回 None"""
+    """最前面的 App；讀不到、逾時回 None。最前面是桌面角色自己時，macOS 回 None，Windows 回它後面的 App（ADR 0050）"""
     return _impl().read_front()
 
 

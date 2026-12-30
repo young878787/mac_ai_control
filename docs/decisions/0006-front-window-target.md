@@ -1,6 +1,6 @@
 # 0006 以前景視窗為對象；「按鈕」＝常用功能
 
-- 狀態：採用（被 [0043](0043-osapi-platform-layer.md) 修改：前景的讀法依平台不同，對象順序不變）
+- 狀態：採用（被 [0043](0043-osapi-platform-layer.md) 修改：前景的讀法依平台不同，對象順序不變；被 [0050](0050-windows-own-window-front.md) 修改：Windows 上桌面角色自己在前景時，改用它後面的視窗）
 - 日期：2026-11-14
 - 來源：[前景視窗上下文與常用功能](../plans/completed/2026-11-14-front-window-context.md) §2 D1～D5
 

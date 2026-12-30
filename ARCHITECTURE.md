@@ -95,7 +95,7 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 | `mac_ai/router/macos/capture.py` | 截圖：`screencapture`（瀏覽器視窗截不到時退回整個主螢幕）、`sips` 縮圖與轉 JPEG、查 Chrome 載入狀態 |
 | `mac_ai/router/macos/base/proc.py` | 外部指令的共用呼叫 `_run`（逾時、結束碼、錯誤訊息）；只依賴標準庫 |
 | **`router/windows/`：Windows 底層**（ctypes、comtypes、winrt，不走 PowerShell） | |
-| `mac_ai/router/windows/front.py` | 前景視窗、視窗列舉、執行檔 → 標準名稱、COM 初始化；桌面、工作列與本專案自己的視窗當成沒有前景。瀏覽器 host 用 UI Automation 讀網址列 |
+| `mac_ai/router/windows/front.py` | 前景視窗、視窗列舉、執行檔 → 標準名稱、COM 初始化；桌面與工作列當成沒有前景；最前面是本專案自己的視窗時，對象是它後面的視窗（[0050](docs/decisions/0050-windows-own-window-front.md)）。瀏覽器 host 用 UI Automation 讀網址列 |
 | `mac_ai/router/windows/apps.py` | 開始功能表（`shell:AppsFolder`）的 App：名稱、AUMID、執行檔（AUMID 只留在這一層）。開 App：已開著就切到最前面，否則用 AUMID 啟動；關 App：對每個視窗送 `WM_CLOSE`，不結束程序，視窗還在或程式留在背景都如實回報 |
 | `mac_ai/router/windows/audio.py` | 預設輸出裝置的音量與靜音（Core Audio），設定後讀回確認 |
 | `mac_ai/router/windows/display.py` | 亮度（內建螢幕走 WMI、外接走 DDC/CI，全部螢幕一起調）、深色模式（寫使用者主題設定並廣播），設定後讀回確認 |

@@ -1,4 +1,5 @@
 """Windows 的前景讀取與視窗列舉（假的 user32／kernel32／dwmapi，兩個平台都能跑）"""
+import contextlib
 import types
 
 import pytest
@@ -7,6 +8,8 @@ from mac_ai import config
 from mac_ai.router.text.context import FrontContext
 from mac_ai.router.windows import front
 
+OWN = str(config.ROOT / "desktop" / "node_modules" / "electron" / "dist" / "electron.exe")
+TOOL, TOPMOST = 0x80, 0x8
 STORE_HOST = r"C:\Windows\System32\ApplicationFrameHost.exe"
 
 
@@ -52,6 +55,12 @@ class FakeOs:
 
     def GetWindowLongW(self, hwnd, _):
         return self.windows[hwnd]["ex"]
+
+    def IsIconic(self, hwnd):
+        return self.windows[hwnd].get("iconic", False)
+
+    def IsWindowEnabled(self, hwnd):
+        return self.windows[hwnd].get("enabled", True)
 
     # dwmapi
     def DwmGetWindowAttribute(self, hwnd, _, ref, size):
@@ -121,13 +130,62 @@ def test_unreadable_front_is_none(fake, monkeypatch):
     fake.add(11, 900)
     fake.front = 11
     assert front.read_front() is None  # 讀不到執行檔（權限不足）
-    fake.exes[900] = str(config.ROOT / "desktop" / "node_modules" / "electron" / "dist" / "electron.exe")
-    assert front.read_front() is None  # 自己的桌面角色
+    fake.exes[900] = OWN
+    assert front.read_front() is None  # 只有自己的桌面角色，沒有別的視窗
 
     def boom():
         raise OSError("壞了")
     monkeypatch.setattr(front, "foreground", boom)
     assert front.read_front() is None
+
+
+# ---------- 最前面是助手自己的視窗（在聊天室或輸入框打字）：對象是它後面使用者原本的視窗 ----------
+def _own_in_front(fake):
+    fake.add(1, 10, OWN, title="聊天室", ex=TOOL | TOPMOST)
+    fake.add(2, 10, OWN, title="角色", ex=TOPMOST)  # 就算沒有工具視窗樣式也要跳過
+    fake.front = 1
+
+
+def test_own_window_in_front_points_to_the_window_behind_it(fake):
+    _own_in_front(fake)
+    fake.add(3, 20, "/w/explorer.exe", cls="Shell_TrayWnd", ex=TOPMOST)
+    fake.add(4, 30, "/a/chrome.exe", iconic=True)
+    fake.add(5, 40, "/a/Code.exe")
+    fake.add(6, 30, "/a/chrome.exe")
+    assert front.read_front() == FrontContext("Visual Studio Code", "editor", 40, 5)
+
+
+@pytest.mark.parametrize("over", [
+    {"ex": TOPMOST},      # 子母畫面、工作管理員：看不出使用者在用哪一個
+    {"enabled": False},   # 被自己的對話框（存檔、確認）擋著
+    {"exe": ""},          # 讀不到執行檔（權限較高）：不可跳過它去動更後面的
+    {"iconic": True},     # 只剩縮到最小的
+])
+def test_unsure_window_behind_the_own_window_is_none(fake, over):
+    _own_in_front(fake)
+    fake.add(3, 20, **{"exe": "/a/chrome.exe", **over})
+    if "iconic" not in over:
+        fake.add(4, 30, "/a/Code.exe")
+    assert front.read_front() is None
+
+
+def test_other_app_in_front_never_looks_behind(fake):
+    fake.add(1, 10, OWN, ex=TOOL | TOPMOST)
+    fake.add(2, 20, "/w/explorer.exe", cls="Shell_TrayWnd", ex=TOPMOST)
+    fake.add(3, 30, "/a/chrome.exe")
+    fake.add(4, 40, "/a/Taskmgr.exe", ex=TOPMOST)
+    fake.front = 2
+    assert front.read_front() is None  # 使用者點了工作列：維持讀不到
+    fake.front = 4
+    assert front.read_front().window == 4  # 置頂視窗自己在最前面照常使用
+
+
+def test_host_is_read_from_the_window_behind_the_own_window(fake, monkeypatch):
+    _own_in_front(fake)
+    fake.add(3, 20, "/a/chrome.exe")
+    monkeypatch.setattr(front, "com", contextlib.nullcontext)
+    monkeypatch.setattr(front, "_address", lambda hwnd: {3: "www.youtube.com/watch"}[hwnd])
+    assert front.read_host("Google Chrome") == "www.youtube.com"
 
 
 def test_windows_lists_only_user_visible_app_windows_front_to_back(fake):
