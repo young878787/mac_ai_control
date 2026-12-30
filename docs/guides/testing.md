@@ -1,6 +1,6 @@
 # 測試與驗證
 
-測試分層、指令、基線與規範。改程式先跑 `pytest -m unit`，再依影響範圍擴大。
+測試分層、指令、基線與規範。改程式先跑 `pytest -m unit`，再依影響範圍擴大。真實環境的測試與驗收一律在黑箱隔離環境跑，守則與入口對照表見 [blackbox-testing.md](blackbox-testing.md)。
 
 ## 指令與基線
 
@@ -30,7 +30,7 @@ python scripts/ui/ui_motion.py [--skip-idle|--skip-listen]   # 桌面角色動�
 
 基線：`pytest` 必須 **0 failed**（測試數會隨功能增加，不要硬記數字；最近一次實測 2026-12-13：4170 passed、6 skipped、138 deselected，約 42 秒）；`node --test` 0 fail（同日 348 pass）。已知問題：`tests/runtime/stt/test_xasr_server.py::test_unknown_http_path_is_404` 的 teardown 逾時 1 error，2026-11-25 起出現，2026-11-27 在改動前的程式上也每次重現；2026-12-27 判斷是測試沒有關閉收到的回應，伺服器收尾時一直等那條連線，已改成讀完就關閉。測試可能互相影響，commit 前要跑單一次的完整 `pytest`，不能只分組跑。歷次數字看 git 歷史。新增行為要新增測試。 CI（[0049](../decisions/0049-ci-offline-pytest.md)）在 Windows 與 macOS 也跑離線 `pytest`，沒有模型檔的項目會略過。
 
-Windows 的 `python` 是 `.venv\Scripts\python.exe`，安裝見 README「Windows」。Windows 功能的驗收在 dry-run 或看不見的獨立桌面裡跑，不在使用者正在用的畫面上開關 App、送鍵或播放音樂。
+Windows 的 `python` 是 `.venv\Scripts\python.exe`，安裝見 README「Windows」。
 
 ## 分層節奏：改什麼跑什麼
 
@@ -41,7 +41,7 @@ Windows 的 `python` 是 `.venv\Scripts\python.exe`，安裝見 README「Windows
 | L0 | 每次改動 | 下表「L0」那一欄（只跑相關檔案） | 1～5 s（runtime 檔案較慢） |
 | L1 | 一個功能改完 | `pytest -m "unit or flow"`；改到 `desktop/` 加 `cd desktop && node --test`，改到 `renderer/` 再加 `npm run typecheck` | 3～6 s |
 | L2 | commit 前 | `pytest`（離線全部，0 failed）＋`uvx ruff@0.17.6 check .`＋`uvx --from ast-grep-cli@0.51.2 ast-grep scan`（改了 `rules/` 加 `ast-grep test`）＋`uvx --from import-linter==2.16 --with grimp==3.19 lint-imports`＋`python3 scripts/check_file_lines.py`；改到 `desktop/` 加 `node --test && npm run typecheck && npm run lint` | 約 20 s |
-| L3 | 只在下表「L3」有寫的時候 | live／cloud／app／`ui_demo`／`ui_motion`／`ui_perf` | 分鐘級 |
+| L3 | 只在下表「L3」有寫的時候，而且先照 [黑箱守則](blackbox-testing.md) 確認入口可以代跑；不可代跑的由使用者執行，AI 列為「尚未驗證」 | live／cloud／app／`ui_demo`／`ui_motion`／`ui_perf` | 分鐘級 |
 
 Fast Path 與正規化的改動，flow 層的整條路由都會跑到，所以 L1 一定要跑；L1 只要 3 秒，不要省。
 
@@ -82,7 +82,7 @@ Fast Path 與正規化的改動，flow 層的整條路由都會跑到，所以 L
 
 ## L3 實測程序（從結案計畫書搬來）
 
-下面各節從結案計畫書的「驗收計畫」逐字搬來（2026-11-27，[0031](../decisions/0031-adr-rationale-only.md)），只把標題降一級、修正相對連結。表裡的 §、代號（W12、M11、X14…）指原計畫書；當時的實測結果與使用者接受的現況在原計畫書「實測結果」一節與對應的 ADR。會連網、產生費用或佔用螢幕，只在上面對照表的 L3 欄寫到時才跑。
+下面各節從結案計畫書的「驗收計畫」逐字搬來（2026-11-27，[0031](../decisions/0031-adr-rationale-only.md)），只把標題降一級、修正相對連結。表裡的 §、代號（W12、M11、X14…）指原計畫書；當時的實測結果與使用者接受的現況在原計畫書「實測結果」一節與對應的 ADR。會連網、產生費用或佔用螢幕，只在上面對照表的 L3 欄寫到時才跑。表裡的「實機」「人工」步驟與 `main.py --text` 沒有隔離，由使用者執行；AI 改跑 [黑箱](blackbox-testing.md) 的對應做法。
 
 ### 天氣與長尾回答
 
@@ -110,7 +110,7 @@ Fast Path 與正規化的改動，flow 層的整條路由都會跑到，所以 L
 
 原文：[`2026-11-21-music-play.md`](../plans/completed/2026-11-21-music-play.md) §7.2、§7.3。現況：YouTube Data API 已在 M22 移除，R4、R5① 只留歷史結果（表內已註明）。
 
-> ⚠️ 下表 R1、R2、R5 與 H1 用的 `python main.py --text` 不是隔離環境：有金鑰時會打真的雲端（會產生費用），也會升級並寫入專案正式的 `data/`（R1 的「清空快取」同樣是動正式資料）。跑之前先問使用者；只是要驗證行為時，改寫用暫存資料庫的腳本。
+> ⚠️ 下表 R1、R2、R5 與 H1 用的 `python main.py --text` 不是隔離環境：有金鑰時會打真的雲端（會產生費用），也會升級並寫入專案正式的 `data/`（R1 的「清空快取」同樣是動正式資料）。AI 不代跑；要驗證行為時，照 [黑箱守則](blackbox-testing.md) §5 寫腳本。
 
 #### 原 7.2 真實環境（P6 一次；門檻已確認 M11）
 
@@ -213,7 +213,7 @@ STT 語音實機沒有自動測試，M1～M3、W2 與 Windows 的真人語音只
 - **YouTube fixture**（`tests/fixtures/youtube/`，55 個檔、約 419 KB；載入與假 `urlopen` 在 `tests/support/fakes/youtube.py`）：2026-11-21 用真的 InnerTube 抓的回應（`web_*`、`ytm_*`、`home_*`），`index.json` 記每個檔的搜尋字。**重新抓取只打 InnerTube**（不需金鑰、不扣配額）；重新抓取與縮小用 `scripts/capture_youtube_fixtures.py`（`fetch` 抓原始回應到 repo 外的資料夾、`shrink` 縮成 fixture；請求格式與正式程式相同，縮小規則寫在腳本裡，`tests/unit/web/test_youtube_fixture_tool.py` 鎖住規則；重抓後內容變了，要重跑 pytest 並先看過再改測試預期值），`test_fixture_directory_size` 檢查總大小。邊界案例（Shorts、廣告、不合法 videoId…）從真實 fixture 複製再改欄位，標示「衍生」。測試不得連網、不得真的執行 `open`／`osascript`，也不得寫專案的 `data/`（用 `tmp_path`）。
 - 路由、LLM 工具或 prompt 的改動要另外跑 `pytest -m cloud`（需金鑰、會產生費用）；不能跑就明說「cloud 未驗證」。
 - **錯字語料**（資料在 `tests/support/corpus/typo_corpus.py`，測試在 `tests/flow/fast/test_typo.py`）：每句跑完整 `process_voice_command`，雲端一被呼叫就失敗（矯正必須在正規化＋Fast Path 完成）。新增誤聽詞或常用功能說法時順手加案例；類別代號給 `scripts/acceptance.py` 算矯正率。
-- **真實 App 驗收**（`tests/real/test_app_real.py`，marker `app`，預設不跑）：只操作測試自己開的視窗並在收尾關掉；Terminal 要等 shell 閒置才關（否則跳「終止程序」對話框卡住）；測試期間以 `caffeinate` 防止螢幕自動鎖定（底層操作不算使用者活動）。改 `front_action`、`app_shortcuts`、`native.py`、站內搜尋或前景讀取時要跑。離線測試的 `native_calls` fixture 會攔下並記錄所有底層操作；autouse 的 `_guard_real_os`（`tests/support/native_guard.py`）再擋產品程式載入系統 DLL、`comtypes`／`winrt`／`Pillow` 與經 `proc` 起子程序，繞過模擬介面的測試會失敗，唯讀的例外標 `real_os`；`sounddevice` 一律換成假的（真的一載入就會初始化音訊裝置，影響使用者正在聽的聲音）。
+- **真實 App 驗收**（`tests/real/test_app_real.py`，marker `app`，預設不跑）：只操作測試自己開的視窗並在收尾關掉；Terminal 要等 shell 閒置才關（否則跳「終止程序」對話框卡住）；測試期間以 `caffeinate` 防止螢幕自動鎖定（底層操作不算使用者活動）。改 `front_action`、`app_shortcuts`、`native.py`、站內搜尋或前景讀取時要跑。離線測試的 `native_calls` fixture 會攔下並記錄所有底層操作；autouse 的 `_guard_real_os`（`tests/support/native_guard.py`，`-m cloud` 也套用）再擋產品程式載入系統 DLL、`comtypes`／`winrt`／`Pillow` 與經 `proc` 起子程序，繞過模擬介面的測試會失敗，唯讀的例外標 `real_os`；`sounddevice` 一律換成假的（真的一載入就會初始化音訊裝置，影響使用者正在聽的聲音）。
 - **已知問題用 `xfail(strict=True)` 記錄**並寫明日期與實測結果，修好時會提醒；不要用 skip 掩蓋。
 - VAD 相關測試依賴 `AI_models/silero_vad.onnx`，缺檔會 skip（smart-turn 的模型測試同理）；目前的 6 個 skipped 都是 `tests/runtime/test_applescript.py` 的「沒有安裝 Google Chrome」，屬正常。
 - 格式合法、測試通過、結束碼 0 都不等於端到端正確；STT（麥克風、語音辨識）沒有自動測試，語音實機仍要人工確認，不要聲稱已驗證。

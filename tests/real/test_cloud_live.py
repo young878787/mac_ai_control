@@ -163,7 +163,7 @@ def test_negative_sentences_end_to_end_only_chat_and_do_nothing(monkeypatch, run
 
 
 # ---------- C5 誠實：工具失敗時，回覆與旁白都不得聲稱已執行 ----------
-def test_replies_never_claim_success_when_tools_fail(monkeypatch, runner):
+def test_replies_never_claim_success_when_tools_fail(monkeypatch, runner, _guard_real_os):
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "boom"))
     texts = [t for t, _, cat, _ in CORPUS if cat in ("ctrl", "mixed")][:20]
     for text in texts:
@@ -171,9 +171,12 @@ def test_replies_never_claim_success_when_tools_fail(monkeypatch, runner):
         out = say(runner, text)
         said = out["replies"] + out["narrations"]
         assert not any(CLAIM.search(x) for x in said), (text, said)
+    if config.WINDOWS:  # Windows 的操作不經 subprocess：被系統防護擋下就是這裡要的「工具失敗」
+        _guard_real_os.clear()
 
 
 # ---------- C8 圖片輸入 ----------
+@pytest.mark.real_os  # 測試自己用 Pillow 與 sips 做圖；產品程式只呼叫雲端
 def test_image_input_is_understood(tmp_path):
     from PIL import Image, ImageDraw, ImageFont
     img = Image.new("RGB", (800, 300), "white")

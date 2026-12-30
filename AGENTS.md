@@ -16,6 +16,7 @@ Apple Silicon Mac 與 Windows 10 上的語音助手：麥克風 → macos-stt（
 | 為什麼這樣做（實測依據、使用者決定）；ADR 只記理由 | 先看索引 `docs/decisions/README.md`（狀態、被誰修改、強制方式），再開 `docs/decisions/NNNN-*.md`（0031） |
 | 「快」「準」守則全文（**現行規則以此為準**）、常見修改怎麼做、不要碰的東西 | `docs/guides/coding-style.md` |
 | 測試指令、基線、分層與 fixture、L3 實測程序 | `docs/guides/testing.md` |
+| 真實環境測試的黑箱隔離：守則、選哪種隔離、哪些入口不可代跑、回報寫法 | `docs/guides/blackbox-testing.md` |
 | 寫提示詞：人性化（Chat 角色、旁白）；非人性化（工具調用、指令語法） | `docs/guides/chat-prompt.md`、`docs/guides/prompt-spec.md` |
 | Lint 設定與 ESLint 自訂規則、CI | `ruff.toml`、`desktop/eslint.config.js`、`desktop/eslint-rules/`（測試 `desktop/test/lint/eslint-rules.test.js`）、`.github/workflows/lint.yml`；分工見 ADR 0025 |
 | Python 專案規則（紅線的語法檢查） | `sgconfig.yml`、`rules/`（測試 `rule-tests/`） |
@@ -39,7 +40,7 @@ python3 scripts/check_file_lines.py   # 程式檔行數上限 800、單一資料
 python main.py --text 打開小算盤   # 不起服務直接跑一句（沒命中 Fast Path 會打真的雲端）
 ```
 
-live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `docs/guides/testing.md`。視覺驗收以腳本的 PASS／FAIL 為準，人眼最準但不是通過條件（0018）。
+live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `docs/guides/testing.md`；跑之前先看紅線 20。視覺驗收以腳本的 PASS／FAIL 為準，人眼最準但不是通過條件（0018）。
 
 ## 紅線（細節見 coding-style.md，理由見 ADR；〔擋：…〕是違反時會擋下的檢查）
 
@@ -62,6 +63,7 @@ live／cloud／app 實測與驗收腳本只在對照表寫到時才跑，見 `do
 17. 程式檔（含測試）不超過 800 行（`scripts/check_file_lines.py`）。超過時依職責拆到既有模組；需要新模組先向使用者提計畫，確認後再拆；不得調高上限或加排除。（0028）〔擋：`script:scripts/check_file_lines.py`〕
 18. 桌面角色的前端（`renderer/`、`domain/`、`dev/`）不寫死模型：模型裡的名稱只從解析後的 rig 拿，模型差異寫在 `desktop/rig/`（契約或 profile），不出現特定模型的名字。（0033、0034）〔擋：`eslint:model-agnostic`、`test:desktop/test/lint/model-agnostic.test.js`〕
 19. 單一資料夾直接底下的程式檔（含測試）不超過 9 個（`scripts/check_file_lines.py`；子資料夾、`__init__.py`、`conftest.py`、`mac_ai/db/migrations/versions/` 不算）。超過時依用途分到子資料夾；新增 `mac_ai/` 子套件先向使用者提計畫（屬於哪一層、名稱、`.importlinter` 位置），確認後再拆；不得調高上限或加排除。（0041）〔擋：`script:scripts/check_file_lines.py`、`test:tests/unit/repo/test_check_file_lines.py`〕
+20. 真實環境測試一律在黑箱隔離環境跑：不在使用者的電腦上真的開關 App、送鍵、改設定、播放音樂、開麥克風或開視窗，不寫正式 `data/`；另開的子程序要自己裝防護。`main.py` 與 `pytest -m app` 沒有隔離，不可代跑；黑箱測不到的列為「尚未驗證」，不可說成實機通過。守則與入口對照表見 `docs/guides/blackbox-testing.md`。〔擋：`test:tests/unit/exec/test_dry_run.py`、`test:tests/runtime/test_cloud_guard.py`（只擋離線測試、雲端實測與 dry-run，入口能不能跑靠文字）〕
 
 ## 不要碰
 

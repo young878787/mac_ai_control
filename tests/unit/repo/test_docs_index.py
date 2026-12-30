@@ -2,7 +2,7 @@
 
 - 索引（docs/decisions/README.md）：每份 ADR 剛好一列；標題、狀態、被修改／取代和檔案一致；強制方式引用的規則、契約、檔案都存在。
 - AGENTS.md 紅線的〔擋：…〕和索引用同一套引用寫法。
-- AGENTS.md、testing.md、coding-style.md、索引裡的 repo 路徑與相對連結都存在。
+- AGENTS.md、testing.md、blackbox-testing.md、coding-style.md、索引裡的 repo 路徑與相對連結都存在。
 
 每項檢查都在現有文件上跑一次（必須 0 個問題），再用寫在這裡的片段確認反例會被抓到。
 """
@@ -16,7 +16,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 DECISIONS = ROOT / "docs" / "decisions"
 INDEX = DECISIONS / "README.md"
-GUIDES = [ROOT / "AGENTS.md", ROOT / "docs" / "guides" / "testing.md", ROOT / "docs" / "guides" / "coding-style.md"]
+GUIDES = [ROOT / "AGENTS.md", ROOT / "docs" / "guides" / "testing.md",
+          ROOT / "docs" / "guides" / "blackbox-testing.md", ROOT / "docs" / "guides" / "coding-style.md"]
 
 
 # ---------- ADR 檔案 ----------

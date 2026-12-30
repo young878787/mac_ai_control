@@ -69,9 +69,9 @@ def windows(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _guard_real_os(request, monkeypatch):
-    """離線測試不得碰到真的作業系統：產品程式載入系統 DLL、comtypes／winrt／Pillow、經 proc 起子程序都會被擋下，而且這個測試判失敗。
-    需要這些操作的測試用 sh、find_env、native_calls 等模擬介面；真的硬體在 tests/real。回傳被擋下的操作（測防護本身時用 clear() 清掉）"""
-    if any(request.node.get_closest_marker(m) for m in ("app", "live", "cloud", "real_os")):
+    """離線測試與雲端實測（-m cloud）不得碰到真的作業系統：產品程式載入系統 DLL、comtypes／winrt／Pillow、經 proc 起子程序都會被擋下，而且這個測試判失敗。
+    需要這些操作的測試用 sh、find_env、native_calls 等模擬介面；真的要碰的標 app、live 或 real_os。回傳被擋下的操作（測防護本身時用 clear() 清掉）"""
+    if any(request.node.get_closest_marker(m) for m in ("app", "live", "real_os")):
         yield []
         return
     blocked: list = []
