@@ -41,6 +41,7 @@ const bus = createBus({
   onClose: () => telemetry.flush(),
   onMessage(msg, recv) {
     if (msg.type.startsWith('debug_')) { debug.hook(msg); return; }
+    if (msg.type === 'yield_focus') { role.focus(false); cw.yieldFocus(); return; }   // 只有 Windows 的後端會送
     if (msg.type === 'hello' || msg.type === 'paused') state.paused = msg.type === 'hello' ? !!msg.paused : !!msg.value;
     telemetry.record(msg, recv);
     if (role.alive()) role.win.webContents.send('bus', msg);

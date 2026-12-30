@@ -13,7 +13,7 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0003](0003-client-endpoint-detection.md) | 端點偵測在本端做（Silero VAD＋句子完整度） | 採用 | 語音 | 0035 | `test:tests/unit/stt/test_completeness.py`、`test:tests/unit/stt/test_endpoint.py` |
 | [0004](0004-wake-session.md) | 喚醒詞與 60 秒滑動會話；桌面角色用 Electron | 採用 | 語音 | — | `test:tests/unit/stt/test_wake.py` |
 | [0005](0005-local-first-find.md) | 找東西本機優先，找不到才轉交模型 | 採用 | 找檔案 | 0023、0046 | `test:tests/unit/exec/test_find.py`、`test:tests/flow/answer/test_route_find.py` |
-| [0006](0006-front-window-target.md) | 以前景視窗為對象；「按鈕」＝常用功能 | 採用 | 前景 | 0043 | `test:tests/unit/exec/test_context.py`、`test:tests/flow/front/test_route_context.py` |
+| [0006](0006-front-window-target.md) | 以前景視窗為對象；「按鈕」＝常用功能 | 採用 | 前景 | 0043、0050 | `test:tests/unit/exec/test_context.py`、`test:tests/flow/front/test_route_context.py` |
 | [0007](0007-no-model-for-negation.md) | 否定或敘述句不呼叫任何模型（G1） | 採用 | 路由 | 0036、0037、0038、0042 | `test:tests/flow/fast/test_route_guard.py` |
 | [0008](0008-native-front-action.md) | 常用功能以底層 API 直接執行（native.py） | 採用 | 前景 | 0044 | `test:tests/unit/exec/test_native.py`、`test:tests/unit/exec/test_context.py` |
 | [0009](0009-cloud-optional.md) | 雲端是選用的加分：Slow Path 先問雲端，失敗退回本機 | 採用 | 雲端 | 0024、0037、0039、0042 | `test:tests/flow/slow/test_route_cloud.py` |
@@ -50,9 +50,10 @@ ADR 只記「為什麼」：背景、實測、使用者的決定（[0031](0031-a
 | [0041](0041-dir-file-limit.md) | 單一資料夾程式檔上限 9；router 依用途分成子套件、契約改成套件分層 | 採用 | 工具鏈 | 0043 | `script:scripts/check_file_lines.py`、`test:tests/unit/repo/test_check_file_lines.py`、`contract:C2`、`test:tests/unit/repo/test_docs_flows.py` |
 | [0042](0042-single-route-chat-agent.md) | 移除本機 LLM：Fast Path → Chat → Agent 單一路線 | 採用 | 路由 | 0047 | `test:tests/flow/slow/test_route_slow.py`、`test:tests/flow/slow/test_route_cloud.py`、`test:tests/flow/fast/test_route_guard.py`、`test:tests/flow/front/test_route_screen.py`、`test:tests/runtime/test_import_footprint.py` |
 | [0043](0043-osapi-platform-layer.md) | 作業系統操作經 osapi 選平台實作；App 清單改背景更新 | 採用 | 工具鏈 | — | `contract:C2`、`contract:C4`、`contract:C5`、`test:tests/unit/windows/test_osapi.py`、`test:tests/runtime/test_import_footprint.py`、`test:tests/unit/exec/test_find.py` |
-| [0044](0044-windows-front-action.md) | Windows 的常用功能：白名單按鍵，送出前逐項確認 | 採用 | 前景 | — | `test:tests/unit/windows/test_windows_uia.py` |
+| [0044](0044-windows-front-action.md) | Windows 的常用功能：白名單按鍵，送出前逐項確認 | 採用 | 前景 | 0050 | `test:tests/unit/windows/test_windows_uia.py` |
 | [0045](0045-windows-browser-and-music.md) | Windows 的瀏覽器分頁與音樂：只動最前面的瀏覽器，音樂走系統播放控制 | 採用 | 點歌 | — | `test:tests/unit/windows/test_windows_media.py` |
 | [0046](0046-windows-file-search.md) | Windows 的檔案搜尋與開檔：索引加直接掃描，只開白名單類型 | 採用 | 找檔案 | — | `test:tests/unit/windows/test_windows_find.py` |
 | [0047](0047-windows-prompts-and-capture.md) | 提示詞每個平台一份；Windows 截圖失敗不改傳整個桌面 | 採用 | 路由 | — | `rule:prompt-prefix-immutable`、`test:tests/unit/llm/test_windows_prompts.py`、`test:tests/unit/windows/test_windows_capture.py`、`test:tests/flow/slow/test_route_windows.py` |
 | [0048](0048-windows-desktop-windows.md) | Windows 的桌面角色：工具視窗、不搶 Alt+Space，移動時固定大小 | 採用 | 桌面 | — | `test:desktop/test/app/platform.test.js` |
 | [0049](0049-ci-offline-pytest.md) | CI 在 Windows 與 macOS 跑離線 pytest | 採用 | 工具鏈 | — | — |
+| [0050](0050-windows-own-window-front.md) | Windows 在助手自己的視窗打字時，對象是它後面的視窗 | 採用 | 前景 | — | `test:tests/unit/windows/test_windows_front.py`、`test:tests/unit/windows/test_windows_uia.py`、`test:desktop/test/app/platform.test.js` |

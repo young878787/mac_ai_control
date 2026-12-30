@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Sequence
 
 from mac_ai import config
+from mac_ai.router.osapi import front as os_front
 from mac_ai.stt import latency_log
 from mac_ai.stt.client import SttClient
 from mac_ai.stt.completeness import classify
@@ -314,6 +315,7 @@ def run_voice_loop(audio, execute: Callable[[str], object], stop: threading.Even
     router = CommandRouter(gate, commands, say, show_partial, publish=publish, on_quit=stop.set)
     if bus is not None:
         bus.bind(router.on_ui_message, router.hello_state)
+        os_front.use_yield(lambda: bus.publish({"type": "yield_focus"}))
     worker = threading.Thread(target=command_worker, args=(commands, execute, stop, publish, choose, _write_command_log), daemon=True)
     worker.start()
     if maintenance is not None:  # 點歌定時整理：計時器把工作排進同一個佇列，由 worker 執行

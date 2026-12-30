@@ -32,6 +32,9 @@ class Keyboard:
         monkeypatch.setattr(front, "minimize", lambda h: self.log.append(("minimize", h)) or True)
         monkeypatch.setattr(front, "request_close", lambda h: self.log.append(("close", h)) or "")
         monkeypatch.setattr(front, "is_open", lambda h: not self.closes)
+        self.chat_focused = False  # 聊天室有鍵盤焦點：對象仍是 now，但按鍵會打進聊天室
+        monkeypatch.setattr(front, "reach", lambda h: not self.chat_focused)
+        monkeypatch.setattr(front, "is_front", lambda h: not self.chat_focused)
         monkeypatch.setattr(os_front, "read_front", lambda: self.now)
 
     def focus(self, app, window=70):
@@ -139,6 +142,23 @@ def test_nothing_happens_when_the_front_window_changed(kb, monkeypatch, text, pi
     reads = iter([first])
     monkeypatch.setattr(os_front, "read_front", lambda: next(reads, later))
     assert say(text).startswith("❌ 最前面的") and kb.sent == [] and kb.log == []
+
+
+def test_keys_are_never_typed_into_the_own_chat_window(kb, monkeypatch):
+    monkeypatch.setattr(front, "read_front", lambda: kb.now)  # 分頁操作直接讀這裡
+    kb.focus(CHROME)
+    kb.chat_focused = True
+    for text in ("往下捲", "上一頁", "重新整理", "開新分頁"):
+        assert say(text).startswith("⚠️ 沒辦法把焦點切回 Google Chrome"), text
+    assert kb.sent == []
+    assert say("最小化").startswith("✅") and say("關閉視窗").startswith("✅")  # 對視窗編號下指令，不需要焦點
+    assert kb.log == [("minimize", 70), ("close", 70)] and kb.sent == []
+
+
+def test_focus_taken_back_by_the_chat_window_at_the_last_moment_blocks_the_key(kb, monkeypatch):
+    kb.focus(CHROME)
+    monkeypatch.setattr(front, "is_front", lambda h: False)
+    assert say("往下捲").startswith("❌ 最前面的") and kb.sent == []
 
 
 def test_held_modifier_blocks_the_key(kb):

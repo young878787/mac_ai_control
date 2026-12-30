@@ -66,7 +66,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
       - run: uv venv --python 3.12 .venv
-      - run: uv pip install --python ${{ matrix.python }} sounddevice websockets onnxruntime numpy alembic tokenizers pytest sherpa-onnx==2.0.2 ${{ matrix.extra }}   # 與 README 的安裝指令相同
+      - run: uv pip install --python ${{ matrix.python }} sounddevice websockets onnxruntime numpy alembic tokenizers==0.23.3 pytest sherpa-onnx==2.0.2 ${{ matrix.extra }}   # 與 README 的安裝指令相同
       - run: ${{ matrix.python }} -m pytest -q
 
   desktop:

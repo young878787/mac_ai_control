@@ -161,13 +161,15 @@ def _press(front: FrontContext, binding: dict, still_front: Callable[[], bool]) 
         return "error"
     if "min_version" in binding and not _new_enough(front.pid, binding["min_version"]):
         return "old_version"
+    if not win.reach(front.window):
+        return "no_focus"
     if any(_user32().GetAsyncKeyState(vk) & 0x8000 for vk in _HELD_KEYS):
         return "held"  # 會和使用者按著的鍵組成別的快捷鍵
     if keys[-1] in _IME_KEYS and _ime_grabs(front.window):
         return "ime"
     ups = [_event(vk, True) for vk in reversed(codes)]
     downs = [_event(vk, False) for vk in codes]
-    if not still_front():  # 放在最後：離送出越近越好
+    if not still_front() or not win.is_front(front.window):  # 放在最後：離送出越近越好
         return "front_changed"
     if _send(downs + ups):
         return "ok"

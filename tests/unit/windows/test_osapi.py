@@ -78,8 +78,8 @@ def test_unmocked_windows_calls_are_blocked(windows, monkeypatch, tmp_path, _gua
         "shrink": lambda: capture.shrink(tmp_path / "x", tmp_path / "y", 10), "to_jpeg": lambda: capture.to_jpeg(tmp_path / "x", tmp_path / "y", 80),
         "sleep": power.sleep, "lock": power.lock, "start_awake": lambda: power.start_awake(1),
     }
-    # stop_awake 沒有清醒要求時不碰系統；can_open 只看檔名與路徑；wording、loading_probe 是固定的回答
-    assert set(entry_calls) == {f for funcs in ENTRY.values() for f in funcs} - {"stop_awake", "can_open", "wording", "loading_probe"}
+    # stop_awake 沒有清醒要求時不碰系統；can_open 只看檔名與路徑；wording、loading_probe 是固定的回答；use_yield 只登記
+    assert set(entry_calls) == {f for funcs in ENTRY.values() for f in funcs} - {"stop_awake", "can_open", "wording", "loading_probe", "use_yield"}
     for name, call in entry_calls.items():
         _guard_real_os.clear()
         result = call()  # 照產品的失敗處理走，不拋例外

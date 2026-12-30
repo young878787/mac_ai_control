@@ -106,7 +106,7 @@ python -m mac_ai.stt.xasr_server         # 只起辨識伺服器（127.0.0.1:876
 
 ```powershell
 uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe sounddevice websockets onnxruntime numpy alembic tokenizers pytest sherpa-onnx==2.0.2 comtypes "Pillow>=11.2.1" winrt-runtime winrt-Windows.Foundation winrt-Windows.Foundation.Collections winrt-Windows.Media.Control winrt-Windows.Storage.Streams
+uv pip install --python .venv\Scripts\python.exe sounddevice websockets onnxruntime numpy alembic tokenizers==0.23.3 pytest sherpa-onnx==2.0.2 comtypes "Pillow>=11.2.1" winrt-runtime winrt-Windows.Foundation winrt-Windows.Foundation.Collections winrt-Windows.Media.Control winrt-Windows.Storage.Streams
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }   # Fast Path 以外的句子需要填 AI_API_KEY
 ```
 
@@ -176,7 +176,7 @@ cd ..
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install sounddevice websockets pytest onnxruntime numpy alembic tokenizers
+pip install sounddevice websockets pytest onnxruntime numpy alembic tokenizers==0.23.3
 ```
 
 開發時的版本：`sounddevice 0.5.6`、`websockets 17.4`、`pytest 9.2.0`、`onnxruntime 1.31.1`、`numpy 2.5.4`、`tokenizers 0.23.3`（前景 Chat 的情緒模型讀分詞器用；模型檔放 `AI_models/cmu_emo_bert/onnx/`，缺少時 Chat 照常、不帶情緒直覺）、`alembic 1.20.1`（連帶 `SQLAlchemy 2.1.9`、`Mako 1.4.3`；只在啟動時準備點歌偏好資料庫用，之後可以移除，見 [0019](docs/decisions/0019-music-play.md)）。若虛擬環境是用 `uv` 建的（沒有 `pip`），改用 `uv pip install` 安裝同一組套件。

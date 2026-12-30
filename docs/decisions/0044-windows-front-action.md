@@ -1,6 +1,6 @@
 # 0044 Windows 的常用功能：白名單按鍵，送出前逐項確認
 
-- 狀態：採用（修改 [0008](0008-native-front-action.md)：第 3 點的按鍵範圍只適用 macOS，Windows 另有白名單）
+- 狀態：採用（修改 [0008](0008-native-front-action.md)：第 3 點的按鍵範圍只適用 macOS，Windows 另有白名單；被 [0050](0050-windows-own-window-front.md) 修改：送鍵前還要確認對象真的在最前面）
 - 日期：2026-12-27
 - 來源：[Windows 計畫](../plans/completed/2026-12-27-windows-port.md) W3、§3.2、§4.2；使用者 2026-12-27 的決定
 

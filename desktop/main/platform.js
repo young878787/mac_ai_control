@@ -12,6 +12,21 @@ export function windowProfile(platform = process.platform) {
     : { type: 'panel', chatLevel: 'floating', shortcut: 'Alt+Space' };
 }
 
+/**
+ * 把鍵盤焦點還給使用者原本的 App。Windows 的 blur() 是交給視窗順序上的下一個可見視窗，置頂視窗的下一個是工作列或另一個自己的視窗，
+ * 所以先取消置頂（排到一般視窗的最上面，下一個就是使用者的 App）、交出去，再恢復。沒有焦點時不動，免得搶走別人的焦點。
+ * @param {{ isFocused(): boolean, blur(): void, setAlwaysOnTop(flag: boolean, level?: any): void }} win
+ * @param {string} level 恢復置頂時的層級
+ * @param {string} [platform]
+ */
+export function handBackFocus(win, level, platform = process.platform) {
+  if (platform !== 'win32') { win.blur(); return; }
+  if (!win.isFocused()) return;
+  win.setAlwaysOnTop(false);
+  win.blur();
+  win.setAlwaysOnTop(true, level);
+}
+
 /** 快捷鍵註冊不到時給角色畫面的訊息（當成一則失敗的結果，由泡泡顯示） */
 export function shortcutNotice(shortcut) {
   return { type: 'result', command: '', ok: false, steps: [],

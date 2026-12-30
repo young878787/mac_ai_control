@@ -124,13 +124,14 @@ flowchart TD
 - `control_mac_app` 開瀏覽器或編輯器 → 記下 `last_browser`／`last_editor`，成功時重置前景快取；失敗 → `ctx.failed`。
 - `web_search_or_open_url`／`browser_tab`／`open_project`／`read_screen`：前置失敗就 ⏭️ 略過；對象依序是明說 → 同句剛開 → 前景 → 預設。
 - `LOCAL_TOOLS`（`open_folder`、`find_file`、`federated_search`、`pick_choice`、`context_search`、`front_action`、`play_media`、`music_replace`、`music_feedback`、`music_top`、`get_weather`、`remember_home`、`web_answer`、`open_source`、`volume_step`、`keep_awake`）→ 依功能在 `find_tools`、`front_tools`、`music_tools`、`answer_tools`、`system_tools`（由 `local_actions` 登錄）。
-- `front_action` → `osapi.uia`：macOS 走 `native.py`（視窗、選單、按鈕、App 指令；最後才送按鍵，送前重讀前景 pid）；Windows 走 `windows/uia.py`（關閉、最小化對視窗下指令，其餘送白名單按鍵；送前確認權限、修飾鍵、輸入法，最後重讀前景的行程與視窗編號，任何一項不符就不送，[0044](../decisions/0044-windows-front-action.md)）。
+- `front_action` → `osapi.uia`：macOS 走 `native.py`（視窗、選單、按鈕、App 指令；最後才送按鍵，送前重讀前景 pid）；Windows 走 `windows/uia.py`（關閉、最小化對視窗下指令，其餘送白名單按鍵；送前確認權限、修飾鍵、輸入法，最後重讀前景的行程與視窗編號，並確認它真的在最前面，任何一項不符就不送；焦點在桌面角色自己的視窗時先請它讓出（`yield_focus`），[0044](../decisions/0044-windows-front-action.md)、[0050](../decisions/0050-windows-own-window-front.md)）。
 - `read_screen` → `osapi.capture` 截圖，看圖走雲端；macOS 截不到瀏覽器視窗時退回整個主螢幕，Windows 直接回 ❌、不送圖片（[0047](../decisions/0047-windows-prompts-and-capture.md)）；只有背景 Agent 會呼叫（規劃或補的），Fast Path 不接看畫面的說法。沒有雲端或 `CLOUD_VISION_ENABLED` 關閉時不截圖，回 ❌。
 
 結果 → result 事件 →（`--ui`）`ui_bus` WebSocket :8766 → `desktop/main/`（`bus.js` 是唯一持有連線與 token 的地方）：
 
 - 角色視窗：Electron＋Live2D＋泡泡；有 expand 時，泡泡只顯示「詳細內容在對話視窗」。
 - 聊天室：紀錄與開關邏輯在 `desktop/domain/chat-log.js`（只放記憶體，重開清空），視窗在 `desktop/main/windows/chat-window.js`，畫面在 `desktop/renderer/chat/chat-app.js`。這是獨立視窗，平常隱藏；隱藏時不推紀錄，展開前才補送。有 expand 時 `showInactive` 展開，無互動 20 秒（`AUTO_CLOSE_MS`）收回。
+- `yield_focus` 事件（只有 Windows，`windows/front.py` 的 `reach` 送按鍵前要求）：主程序讓有焦點的角色或聊天室視窗把焦點還給使用者的 App，不轉給畫面（[0050](../decisions/0050-windows-own-window-front.md)）。
 - 背景任務的 `task`／`narration` 事件也走同一條匯流排（見 [agent-tasks.md](agent-tasks.md) M）。
 
 ## F. 點歌與播放控制
