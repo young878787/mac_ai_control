@@ -140,15 +140,15 @@ main.py ─┬─ macos-stt（獨立 repo，.app bundle 內 start.py serve，WS 
 
 | 目錄 | 層 | 內容 | 可以 import |
 |---|---|---|---|
-| `shared/` | 資料 | 與後端的合約（訊息型別、上限、expand 原因）；後端是來源 | 無 |
-| `rig/` | 資料 | `contract.js`：所有模型共用的契約（語意名稱→約定的模型名稱、標準參數 ID、必要或選用）；`check.js` 的 `checkRig` 拿模型對契約檢查並回傳解析後的 rig；各模型的 profile 選填，只寫和約定不同的名稱、版面、只播一次的動作（`fullrig03.js`、`hiyori.js`），由 `index.js` 的 `rigFor` 依模型檔名挑 | 無 |
-| `domain/` | 純邏輯 | 角色狀態機（只說語意名稱）、注意力導演 `attention.js`（情境→注視計畫，亂數注入）、聊天室紀錄、幀率閘門；時間注入，不碰 DOM／PIXI／Node／Electron | `shared/` |
+| `shared/` | 資料 | 與後端的合約（訊息型別、上限、expand 原因）；後端是來源。`motion-library.js`：動作詞庫的格式、調性比例與指紋算法（檢查器寫、主程序讀） | 無 |
+| `rig/` | 資料 | `contract.js`：所有模型共用的契約（語意名稱→約定的模型名稱、標準參數 ID、必要或選用）；`check.js` 的 `checkRig` 拿模型對契約檢查並回傳解析後的 rig；各模型的 profile 選填，只寫和約定不同的名稱、版面、只播一次的動作、動作檢查器要知道的參數（`fullrig03.js`、`hiyori.js`），由 `index.js` 的 `rigFor` 依模型檔名挑 | 無 |
+| `domain/` | 純邏輯 | 角色狀態機（只說語意名稱）、注意力導演 `attention.js`（情境→注視計畫，亂數注入）、演出抽選 `repertoire.js`（意圖→動作詞庫的一支，[0051](docs/decisions/0051-motion-library-gate.md)）、聊天室紀錄、幀率閘門；時間注入，不碰 DOM／PIXI／Node／Electron | `shared/` |
 | `renderer/engine/` | 渲染 | `stage`（Cubism Core 就緒、PIXI 應用程式、讀像素）、`load-model`（載模型並依固定順序裝修補、讀動作表情檔）、`loop`（rAF／停格計時器、逐幀統計）、PIXI／pixi-live2d-display 的修補（`compat/`，含 `render-orders`）、物理時鐘、頂點內插 | `rig/` |
 | `renderer/animation/` | 動畫 | 程序層（擬人化）：`mixer`（彈簧、角度上限）、`ambient`（頭身曲線、掃視、漂移）、`face`（眨眼、眼皮與眉毛事件）、`procedural`（依參數所有權寫參數陣列）、`animator`（語意名稱→動作／表情／手勢三個佇列、進退場、每個計算幀的參數疊加到物理與 pose3 部件切換）；時間、亂數與語意名稱由外部注入，不 import `domain/`（導演的計畫與 `idle`／`none` 名稱由 `app.js` 轉交） | `engine/`、`rig/` |
 | `renderer/role/`、`renderer/chat/` | 畫面 | DOM 與事件接線，唯一能碰 `document` 的層。`role/app.js` 只做組裝（`applyEffects`、每幀順序、後端事件）；`pointer`（點擊穿透、拖曳）、`probe`（`window.__ui` 與動作軌跡）、`widgets` | 以上全部 |
-| `main/` | main 行程 | 視窗、平台差異（`platform.js`）、匯流排連線（唯一持有 token）、IPC、`ui.jsonl`、除錯鉤子 | `domain/`、`shared/` |
+| `main/` | main 行程 | 視窗、平台差異（`platform.js`）、匯流排連線（唯一持有 token）、IPC、`ui.jsonl`、除錯鉤子、動作詞庫的載入（`motion/library.js`：只載入核可後演出檔、模型、檢查器都沒變的，內容經 `config` 頻道交給畫面） | `domain/`、`shared/` |
 | `preload/` | sandbox | 只做 contextBridge；sandbox 不能共用常數檔，頻道名稱靠測試比對 | 無 |
-| `dev/` | 量測 | 軌跡指標，正式執行不載入 | `domain/`、`shared/`、`rig/` |
+| `dev/` | 量測 | 軌跡指標、動作詞庫的硬檢查與命令列（`motion-gate/`，用正式的動畫器與物理離線重播），正式執行不載入 | `domain/`、`shared/`、`rig/`、`renderer/engine/`、`renderer/animation/` |
 
 - 依賴只能往下。`domain/` 與 `engine/` 互不認識，只透過 effect 物件（資料）和 rig（資料）溝通。規則由 `desktop/test/lint/layers.test.js` 掃原始碼檢查，**新檔先決定屬於哪一層**，放在規則以外的位置會直接失敗。
 - 畫面行程能讀到的檔案只有 `main/app-protocol.js` 的 `appRoutes` 列的（`renderer/`、`domain/`、`shared/`、`rig/`、`vendor/`、`/model/` 與兩個函式庫單檔）；新增目錄給畫面用時，要加進白名單並在 `protocol.test.js` 補案例，`main/`、`preload/`、`dev/` 不得加。

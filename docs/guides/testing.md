@@ -195,6 +195,8 @@ STT 語音實機沒有自動測試，M1～M3、W2 與 Windows 的真人語音只
 |---|---|---|
 | 演出常數、注意力導演（`renderer/animation/`、`domain/attention.js`） | `node --test`（`motion-sim.test.js` 用 `dev/motion-metrics.js` 同一份指標模擬 T2／T3） | `python scripts/ui/ui_demo.py --capture <dir>`（逐張比對動作、表情、手勢、情境）；改到幀迴圈、更新頻率或時序時才跑 `python scripts/ui/ui_motion.py`（閒置 10 分鐘＋聆聽 10 輪，標準不縮短） |
 | 模型、契約（`rig/contract.js`）、rig profile、語意名稱 | `node --test`（`rig.test.js`、`model-agnostic.test.js`） | `ui_demo.py --capture <dir>` |
+| 動作詞庫的檢查器（`dev/motion-gate/`） | `node --test`（`test/gate/`，不需要模型檔）；改到 `CHECKER_FILES` 另跑 `node dev/motion-gate/cli.js selftest`（需要模型檔，約 1～1.5 分鐘，不開視窗） | 不用 |
+| 詞庫載入、抽選（`main/motion/library.js`、`domain/repertoire.js`） | `node --test`（`library.test.js`、`repertoire.test.js`） | `ui_demo.py --capture <dir>`（成功那張抽到詞庫的動作也算對） |
 | 渲染迴圈、幀率、緩衝 | `node --test`（`frame-rate`／`render-buffers`／`physics-clock`） | `python scripts/ui/ui_perf.py`（CPU、RSS、幀間隔） |
 | 聊天室、輸入框、選擇清單 | `node --test`（`chat`／`ipc-channels`） | `ui_demo.py --chat-test`／`--focus-test N`／`--choices-test`／`--interact-test` |
 
