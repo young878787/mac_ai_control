@@ -14,6 +14,7 @@ import { createView } from './view.js';
 const SELF = fileURLToPath(import.meta.url);
 const USAGE = `用法：node dev/motion-gate/cli.js <指令> [--model <model3.json>]
   check <檔案…>     逐支跑硬檢查，列出原因、秒數、部位、量到的值與門檻
+  lint              掃整個詞庫，列出每支動作的違規與修法；和核可過的太像只提醒。有違規結束碼 1（npm run lint:motion）
   preview <檔案…>   產生預覽動畫（APNG）與 index.html，用瀏覽器開；不顯示檢查結果
   mark 好|不要 <檔案…>  記下使用者看過預覽後的標記（連同檢查結果，但不顯示）
   baseline          標記和檢查結果的對照；標「好」卻被擋的列出原因
@@ -88,6 +89,15 @@ const commands = {
     const results = await runPool(modelPath, 'inspect', need(files));
     for (const r of results) console.log(`${failed(r).length ? '不通過' : '通過'} ${path.basename(r.file)}${list(failed(r))}`);
     return results.some(r => failed(r).length) ? 1 : 0;
+  },
+  async lint(modelPath) {
+    const library = createLibrary(libraryDir(modelPath)), report = library.lint(await runPool(modelPath, 'inspect', library.clips()));
+    for (const { name, errors, warnings } of report) {
+      if (errors.length + warnings.length) console.log(`${name}${list([...errors.map(e => `✗ ${e}`), ...warnings.map(w => `⚠ ${w}`)])}`);
+    }
+    const count = (key) => report.reduce((n, r) => n + r[key].length, 0), errors = count('errors');
+    console.log(`${report.length} 支：違規 ${errors} 項（${report.filter(r => r.errors.length).length} 支），提醒 ${count('warnings')} 項（檢查器 v${VERSION}）`);
+    return errors ? 1 : 0;
   },
   async preview(modelPath, files) {
     const dir = createLibrary(libraryDir(modelPath)).previewDir();

@@ -13,6 +13,25 @@ const BASELINE = 'baseline.json', PREVIEW = 'preview';
 const PREVIEW_HZ = 30, PREVIEW_EVERY = 2;       // 模擬 30 fps，每 2 幀存一張
 const LEAD_S = 0.6, TAIL_S = 0.8;                // 預覽在動作前後留的待機
 const VOCAB = { expressions: Object.values(EXPRESSIONS), gestures: Object.values(GESTURES).filter(g => g !== GESTURES.none) };
+/** 每一項沒過時先試什麼（手冊 §6）；鍵是 checks.js 的項目名稱 */
+export const HINTS = Object.freeze({
+  檔案: '照訊息修動作檔的格式、參數或範圍',
+  時長: '總長改到 0.8～4 秒',
+  淡入淡出: '淡入淡出用 0.35 秒',
+  跳格: '刪掉多餘的關鍵影格，改用起訖速度為 0 的曲線',
+  開頭不歸位: '所有曲線的起點設回預設值',
+  結尾不歸位: '所有曲線的終點設回預設值',
+  抖動: '刪掉多餘的關鍵影格，改用起訖速度為 0 的曲線',
+  起勢太急: '拉長蓄力到重點的時間',
+  收回太急: '拉長收回，至少留 0.6 秒',
+  看不見: '加大手臂外張，再加頭身；不要只加表情',
+  沒有重點: '縮短蓄力到重點的時間，不是加大幅度',
+  手臂閃現: '手勢維持拉長到 1 秒以上',
+  網格翻面: '降低那一秒帶動這個部位的參數幅度',
+  過度拉伸: '降低那一秒帶動這個部位的參數幅度',
+  銜接: '降低重點幅度或停留時間；淡入淡出用 0.35 秒',
+  變體太像: '換動作的部位或方向；只改幅度、快慢不會過',
+});
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 /** 先寫暫存檔再改名：寫到一半中斷不會留下壞掉的清單 */
@@ -70,6 +89,21 @@ export function createLibrary(dir) {
     },
     /** 核可過、檔案還在的演出（和新的比距離用），不含 except */
     approved: (except) => Object.keys(entries()).filter(name => !except.includes(name) && fs.existsSync(clipPath(name))).map(clipPath),
+    /** 詞庫資料夾裡所有的演出檔 */
+    clips: () => (fs.existsSync(at(CLIPS)) ? fs.readdirSync(at(CLIPS)).filter(name => name.endsWith('.json')).sort().map(clipPath) : []),
+    /**
+     * 整個詞庫的違規與修法，不改任何檔案。errors＝硬檢查沒過，要修；warnings＝還沒核可、和核可過的太像，留著也沒關係，但不能入庫
+     * @param {any[]} results inspect 的結果 @returns {{ name: string, errors: string[], warnings: string[] }[]}
+     */
+    lint(results) {
+      const manifest = entries(), withHint = (f) => `${describe(f)}\n    修法：${HINTS[f.check]}`;
+      const isApproved = (r) => manifest[path.basename(r.file)]?.sha256 === r.sha256;
+      const accepted = results.filter(r => r.shape && isApproved(r));
+      return results.map(r => {
+        const same = r.shape && !isApproved(r) ? accepted.filter(o => o.intent === r.intent).map(o => ({ name: path.basename(o.file), shape: o.shape })) : [];
+        return { name: path.basename(r.file), errors: [...r.problems, ...r.failures.map(withHint)], warnings: checkDistinct(r.shape, same).map(withHint) };
+      });
+    },
     /**
      * 逐支核可：格式、硬檢查、使用者標過「好」、和同意圖的變體夠不一樣，全部成立才寫進清單。
      * @param {any[]} results inspect 的結果 @param {any[]} others 已核可的 inspect 結果 @returns {{ name: string, reasons: string[] }[]}

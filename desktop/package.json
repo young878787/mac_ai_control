@@ -9,6 +9,7 @@
     "start": "electron .",
     "test": "node --test",
     "lint": "eslint .",
+    "lint:motion": "node dev/motion-gate/cli.js lint",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.renderer.json"
   },
   "dependencies": {

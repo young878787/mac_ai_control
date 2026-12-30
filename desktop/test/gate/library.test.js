@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BAD, createLibrary, GOOD } from '../../dev/motion-gate/library.js';
+import { BAD, createLibrary, GOOD, HINTS } from '../../dev/motion-gate/library.js';
 import { loadMotionLibrary } from '../../main/motion/library.js';
 import { CHECKER_FILES, checkerFingerprint, CLIPS, MANIFEST, modelFingerprint, performanceProblems, PERFORMANCE_MAX_S } from '../../shared/motion-library.js';
 import { goodClip } from '../support/motion-gate.js';
@@ -161,6 +161,25 @@ test('標「好」之後改過內容：標記不算數；同一批裡太像的�
   assert.deepEqual(first.reasons, []);
   assert.match(second.reasons.join(), /變體太像/);
   assert.deepEqual(Object.keys(s.library.entries()), ['a.json']);
+});
+
+test('lint：沒過的列違規並附修法，和核可過的太像只提醒；核可過的不和自己比，改過內容就重新比', (t) => {
+  const s = approved(t), lint = (...results) => s.library.lint(results), a = inspected(s.clip('a.json'), 0), b = inspected(s.clip('b.json'), 3);
+  assert.deepEqual(lint(a, b).map(r => [r.errors, r.warnings]), [[[], []], [[], []]]);
+  const slow = { check: '沒有重點', at: 0.5, where: 'face', value: 0.8, limit: '≥ 1.6', message: '最快一幀的位移' };
+  const report = lint(a, b, inspected(s.write('c.json'), 0, { failures: [slow] }), inspected(s.write('d.json'), 1, { problems: ['weight 要是大於 0 的數字'] }));
+  assert.match(report[2].errors.join(), /^沒有重點｜第 0\.5 秒 face.*0\.8（門檻 ≥ 1\.6）\n +修法：縮短/);
+  assert.match(report[2].warnings.join(), /^變體太像｜a\.json.*\n +修法：/);
+  assert.deepEqual([report[3].errors, report[3].warnings], [['weight 要是大於 0 的數字'], []]);
+  s.write('b.json', performance({ weight: 5 }));
+  assert.match(lint(a, inspected(s.clip('b.json'), 0))[1].warnings.join(), /a\.json/);
+  assert.deepEqual(s.library.clips().map(file => path.basename(file)), ['a.json', 'b.json', 'c.json', 'd.json']);
+});
+
+test('每一項硬檢查都有修法，沒有多餘的', () => {
+  const source = fs.readFileSync(new URL('../../dev/motion-gate/checks.js', import.meta.url), 'utf8');
+  const names = [...source.matchAll(/\b(?:failure|over|under|add)\('([^']+)'/g)].map(m => m[1]);
+  assert.deepEqual([...new Set(names)].sort(), Object.keys(HINTS).sort());
 });
 
 test('演出格式：意圖、調性、權重、表情、手勢、長度上限', () => {
